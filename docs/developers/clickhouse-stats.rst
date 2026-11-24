@@ -7,6 +7,7 @@ ClickHouse stats
    clickhouse-activity
    clickhouse-listening-activity
    clickhouse-artists
+   clickhouse-release-groups
 
 Refreshing stats
 ----------------
@@ -33,11 +34,11 @@ Serving stats
 -------------
 
 Set the Consul key ``prefer_clickhouse_stats`` to the JSON boolean ``true`` to
-serve user top artists, daily activity and listening activity from
-ClickHouse-generated CouchDB documents. If the requested user's document is
-missing or fails to load or validate, the server reads the Spark stats for
-the same user and range. With the key unset or set to ``false``, the server
-reads Spark stats directly.
+serve user top artists, top release groups, daily activity and listening
+activity from ClickHouse-generated CouchDB documents. If the requested user's
+document is missing or fails to load or validate, the server reads the Spark
+stats for the same user and range. With the key unset or set to ``false``, the
+server reads Spark stats directly.
 
 The daily and listening activity endpoints temporarily include ``payload.source`` in
 successful responses. Its value is ``clickhouse`` or ``spark``, depending on
