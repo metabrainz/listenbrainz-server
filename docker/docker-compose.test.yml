@@ -41,6 +41,17 @@ services:
   rabbitmq:
     image: rabbitmq:3.8.16
 
+  typesense:
+    image: typesense/typesense:0.25.2
+    command: --data-dir=/data --api-key=listenbrainz-test --thread-pool-size=4
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8108; printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   garage:
     build:
       context: ./garage
@@ -79,6 +90,8 @@ services:
       rabbitmq:
         condition: service_started
       garage:
+        condition: service_healthy
+      typesense:
         condition: service_healthy
 
   listen_writer:

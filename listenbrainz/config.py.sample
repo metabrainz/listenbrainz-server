@@ -268,7 +268,9 @@ CLICKHOUSE_DATABASE = "default"
 CLICKHOUSE_USERNAME = "listenbrainz"
 CLICKHOUSE_PASSWORD = "listenbrainz"
 CLICKHOUSE_MAPPER_QUEUE = "clickhouse_mapper"
+CLICKHOUSE_MAPPED_QUEUE = "clickhouse_mapped"
 CLICKHOUSE_DELETE_QUEUE = "clickhouse_deletes"
+CLICKHOUSE_MAPPER_FUZZY = False
 
 # FTP settings for dump download
 FTP_SERVER_URI = "ftp.eu.metabrainz.org"
