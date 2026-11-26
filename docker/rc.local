@@ -88,6 +88,12 @@ then
     rm -f /etc/service/listen_outbox/down
 fi
 
+if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-mapper-${DEPLOY_ENV}" ]
+then
+    log Enabling clickhouse-mapper
+    rm -f /etc/service/clickhouse_mapper/down
+fi
+
 if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-query-worker-${DEPLOY_ENV}" ]
 then
     log Enabling clickhouse query worker

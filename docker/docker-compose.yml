@@ -188,6 +188,17 @@ services:
       - rabbitmq
       - lb_db
 
+  clickhouse_mapper:
+    restart: on-failure
+    image: web
+    command: python3 -m "listenbrainz.clickhouse.ingestion.mapper"
+    volumes:
+      - ..:/code/listenbrainz:z
+    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
+    depends_on:
+      - rabbitmq
+      - lb_db
+
   clickhouse_query_worker:
     image: web
     profiles: [clickhouse]

@@ -337,7 +337,9 @@ CLICKHOUSE_DATABASE = '''{{ keyOrDefault (printf "docker-server-configs/LB/confi
 CLICKHOUSE_USERNAME = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_username" (env "DEPLOY_ENV")) "default" }}'''
 CLICKHOUSE_PASSWORD = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_password" (env "DEPLOY_ENV")) "" }}'''
 CLICKHOUSE_MAPPER_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapper_queue" (env "DEPLOY_ENV")) "clickhouse_mapper" }}'''
+CLICKHOUSE_MAPPED_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapped_queue" (env "DEPLOY_ENV")) "clickhouse_mapped" }}'''
 CLICKHOUSE_DELETE_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_delete_queue" (env "DEPLOY_ENV")) "clickhouse_deletes" }}'''
+CLICKHOUSE_MAPPER_FUZZY = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapper_fuzzy" (env "DEPLOY_ENV")) "no" }}'''.lower() == "yes"
 
 # FTP settings for dump download
 FTP_SERVER_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/ftp_server_uri" (env "DEPLOY_ENV")) "ftp.eu.metabrainz.org" }}'''
