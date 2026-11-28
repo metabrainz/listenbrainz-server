@@ -1065,6 +1065,32 @@ def move_recordings(db_conn, playlist: model_playlist.Playlist, position_from: i
     add_recordings_to_playlist(db_conn, playlist, removed, position_to)
 
 
+def replace_recordings_in_playlist(db_conn, playlist: model_playlist.Playlist,
+                                   recordings: List[model_playlist.WritablePlaylistRecording]):
+    """Replace all the recordings in a playlist with the given recordings, in their given order.
+
+    The old recordings are deleted and the new ones inserted in the same transaction, so the
+    playlist is never left partly replaced. An empty list removes all the recordings.
+
+    Arguments:
+        db_conn: database connection
+        playlist: The playlist to replace the recordings of. It only needs to have an id.
+        recordings: The new recordings for the playlist
+
+    Returns:
+        The provided playlist with its recordings set to the new ones
+    """
+    delete = text("""
+        DELETE FROM playlist.playlist_recording
+              WHERE playlist_id = :playlist_id
+    """)
+    db_conn.execute(delete, {"playlist_id": playlist.id})
+    playlist.recordings = insert_recordings(db_conn, playlist.id, recordings, 0)
+    set_last_updated(db_conn, playlist.id)
+    db_conn.commit()
+    return playlist
+
+
 def get_playlist_recordings_metadata(mb_curs, listens_curs, playlist: Playlist) -> Playlist:
     """ Retrieve metadata for all recordings in a playlist from the database. """
     mbids = [str(item.mbid) for item in playlist.recordings]

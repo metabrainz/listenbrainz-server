@@ -33,6 +33,7 @@ from listenbrainz.webserver.views.api import serialize_playlists
 playlist_api_bp = Blueprint('playlist_api_v1', __name__)
 
 MAX_RECORDINGS_PER_ADD = 100
+MAX_RECORDINGS_PER_REPLACE = 1000
 DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL = 25
 
 supported_services = {
@@ -782,6 +783,75 @@ def delete_playlist_item(playlist_mbid):
     except Exception as e:
         current_app.logger.error("Error while deleting recordings from playlist: {}".format(e))
         raise APIInternalServerError("Failed to delete recordings from the playlist. Please try again.")
+
+    return jsonify({'status': 'ok'})
+
+
+@playlist_api_bp.post("/<playlist_mbid>/item/replace")
+@crossdomain
+@ratelimit()
+def replace_playlist_items(playlist_mbid):
+    """
+    Replace all the recordings in an existing playlist with the recordings in the posted playlist, in
+    their given order. This avoids having to delete every item and add them back in batches. The playlist
+    must be in JSPF format with MusicBrainz extensions, which is defined here: https://musicbrainz.org/doc/jspf .
+    Only the track identifiers are used; the playlist's title, description and other fields are not changed.
+
+    Posting an empty ``track`` list removes all the recordings from the playlist. You may send at most
+    :data:`~webserver.views.playlist_api.MAX_RECORDINGS_PER_REPLACE` recordings in one call to this endpoint.
+
+    .. code-block:: json
+
+        {
+            "playlist": {
+                "track": [
+                    {"identifier": ["https://musicbrainz.org/recording/e8f9b188-f819-4e43-ab0f-4bd26ce9ff56"]}
+                ]
+            }
+        }
+
+    :reqheader Authorization: Token <user token>
+    :statuscode 200: the recordings were replaced.
+    :statuscode 400: invalid JSON sent, see error message for details.
+    :statuscode 401: invalid authorization. See error message for details.
+    :statuscode 403: forbidden. the requesting user was not allowed to carry out this operation.
+    :statuscode 404: the playlist doesn't exist or isn't visible to the requesting user.
+    :resheader Content-Type: *application/json*
+    """
+
+    user = validate_auth_header()
+
+    if not is_valid_uuid(playlist_mbid):
+        log_raise_400("Provided playlist ID is invalid.")
+
+    playlist = db_playlist.get_by_mbid(db_conn, playlist_mbid, False)
+    if playlist is None or not playlist.is_visible_by(user["id"]):
+        raise APINotFound("Cannot find playlist: %s" % playlist_mbid)
+
+    if not playlist.is_modifiable_by(user["id"]):
+        raise APIForbidden("You are not allowed to replace the recordings in this playlist.")
+
+    data = request.json
+    validate_playlist(data)
+
+    if "track" not in data["playlist"]:
+        log_raise_400("JSPF playlist must contain a track list. Send an empty list to remove all recordings.")
+
+    tracks = data["playlist"]["track"]
+    if len(tracks) > MAX_RECORDINGS_PER_REPLACE:
+        log_raise_400("You may only send max %d recordings per call." % MAX_RECORDINGS_PER_REPLACE)
+
+    # validate_playlist has already checked that every track has a valid recording MBID
+    precordings = [
+        WritablePlaylistRecording(mbid=UUID(get_track_recording_mbid(track)), added_by_id=user["id"])
+        for track in tracks
+    ]
+
+    try:
+        db_playlist.replace_recordings_in_playlist(db_conn, playlist, precordings)
+    except Exception as e:
+        current_app.logger.error("Error while replacing recordings in playlist: {}".format(e))
+        raise APIInternalServerError("Failed to replace the recordings in the playlist. Please try again.")
 
     return jsonify({'status': 'ok'})
 
