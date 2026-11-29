@@ -21,9 +21,9 @@ class LibrefmImporter(BaseLastfmImporter):
             api_base_url=current_app.config["LIBREFM_API_URL"],
         )
 
-    def get_user_recent_tracks(self, session, user, page):
+    def get_user_recent_tracks(self, session, user, page, until: int = None):
         time.sleep(1)
-        return super().get_user_recent_tracks(session, user, page)
+        return super().get_user_recent_tracks(session, user, page, until)
 
     def handle_no_tracks_error(self, session, user):
         """ Libre.fm returns error code 7 both when a user has no listens in the requested
@@ -85,10 +85,6 @@ class LibrefmImporter(BaseLastfmImporter):
 
         if not isinstance(data.get("user"), dict):
             raise ExternalServiceAPIError("Unexpected Libre.fm user response.")
-
-    def get_total_pages(self, session, user):
-        response = super().get_user_recent_tracks(session, user, page=1)
-        return int(response["recenttracks"]["@attr"]["totalPages"])
 
 
 if __name__ == "__main__":

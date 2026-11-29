@@ -89,8 +89,15 @@ class BaseLastfmImporter(ListensImporter):
             body = f"received an HTML page instead of an API response (HTTP {response.status_code})"
         return ExternalServiceAPIError("Error from the API while getting listens: %s" % body)
 
-    def get_user_recent_tracks(self, session, user, page):
-        """ Get user's recently played tracks from last.fm api. """
+    def get_user_recent_tracks(self, session, user, page, until: int = None):
+        """ Get user's recently played tracks from last.fm api.
+
+        Args:
+            session: the requests session to use
+            user: the user whose listens are to be fetched
+            page: the page to fetch, page 1 has the newest listens
+            until: if given, only fetch listens made before this unix timestamp
+        """
         latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
         params = {
             "method": "user.getrecenttracks",
@@ -101,6 +108,8 @@ class BaseLastfmImporter(ListensImporter):
             "from": int(latest_listened_at.timestamp()) + 1,
             "page": page
         }
+        if until is not None:
+            params["to"] = until
         response = session.get(self.api_base_url, params=params)
         match response.status_code:
             case 200:
@@ -144,11 +153,6 @@ class BaseLastfmImporter(ListensImporter):
         from other causes, such as a missing user. """
         return {"recenttracks": {"@attr": {"totalPages": "0"}, "track": []}}
 
-    def get_total_pages(self, session, user):
-        response = self.get_user_recent_tracks(session, user, page=1)
-        return int(response["recenttracks"]["@attr"]["totalPages"])
-
-
     def process_one_user(self, user: dict) -> int:
         """ Get recently played songs for this user and submit them to ListenBrainz.
 
@@ -176,11 +180,24 @@ class BaseLastfmImporter(ListensImporter):
             initial_imported_listens = user["status"]["count"] if user["status"] else 0
             self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
 
-            pages = self.get_total_pages(session, user)
+            first_page = self.get_user_recent_tracks(session, user, page=1)
+            pages = int(first_page["recenttracks"]["@attr"]["totalPages"])
+
+            # Pages are counted from the newest listen, so every listen submitted while we are paging
+            # would shift older ones onto pages we have already fetched, and they would never be
+            # imported. Bound the other pages by the newest listen there is now, anything newer is
+            # picked up on the next run.
+            until = None
+            if pages > 1:
+                newest = max((int(track["date"]["uts"]) for track in first_page["recenttracks"]["track"]
+                              if "date" in track), default=None)
+                if newest is not None:
+                    until = newest + 1
 
             for page in range(pages, 0, -1):
                 current_app.logger.info("Processing page %s", page)
-                response = self.get_user_recent_tracks(session, user, page)
+                # a single page is already complete, fetching it again could push listens off it
+                response = first_page if pages == 1 else self.get_user_recent_tracks(session, user, page, until)
                 now_playing_listen, listens, latest_listened_at = self.parse_and_validate_listen_items(
                     self.convert_scrobble_to_listen,
                     response["recenttracks"]["track"]

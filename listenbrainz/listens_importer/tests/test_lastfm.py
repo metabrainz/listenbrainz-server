@@ -141,6 +141,53 @@ class LastfmImporterTestCase(DatabaseTestCase):
             self.assertEqual(success2, 1)
             self.assertEqual(failure2, 1)
 
+    def test_listens_submitted_during_import_do_not_hide_older_ones(self):
+        """Pages are counted from the newest listen, so a listen submitted while the importer is paging
+        shifts older ones onto a page that was already fetched."""
+        first_ts = 1700000000
+        # newest first, like the Last.fm API: three pages of 200
+        history = [first_ts + i for i in reversed(range(450))]
+        original = set(history)
+
+        def recent_tracks(request, context):
+            if request.qs["user"][0] != "lastfm_user_success":
+                return {"recenttracks": {"@attr": {"totalPages": "0"}, "track": []}}
+            start = int(request.qs["from"][0])
+            end = int(request.qs["to"][0]) if "to" in request.qs else None
+            page, limit = int(request.qs["page"][0]), int(request.qs["limit"][0])
+            matching = [ts for ts in history if ts >= start and (end is None or ts < end)]
+            tracks = [
+                {"name": f"Track {ts}", "artist": {"#text": "Artist"}, "album": {"#text": ""},
+                 "date": {"uts": str(ts)}}
+                for ts in matching[(page - 1) * limit:page * limit]
+            ]
+            # the user keeps listening while the import runs
+            if len(history) < 453:
+                history.insert(0, history[0] + 1)
+            return {"recenttracks": {"@attr": {"totalPages": str(-(-len(matching) // limit))}, "track": tracks}}
+
+        with self.app.app_context(), requests_mock.Mocker() as m:
+            m.get(self.app.config["LASTFM_API_URL"], json=recent_tracks)
+            importer = BaseLastfmImporter(
+                name="TestLastfmImporter",
+                user_friendly_name="Test Last.fm",
+                service=LastfmService(),
+                api_base_url=self.app.config["LASTFM_API_URL"],
+                api_key=self.app.config["LASTFM_API_KEY"]
+            )
+            imported = set()
+
+            def submit(user, listens, listen_type):
+                imported.update(listen["listened_at"] for listen in listens)
+
+            with patch.object(importer, "submit_listens_to_listenbrainz", side_effect=submit):
+                # the second run picks up everything submitted during the first one
+                importer.process_all_users()
+                importer.process_all_users()
+
+        self.assertEqual(sorted(original - imported), [])
+        self.assertEqual(sorted(set(history) - imported), [])
+
 
 class LastfmRecentTracksTestCase(unittest.TestCase):
 
