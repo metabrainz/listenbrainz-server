@@ -448,19 +448,19 @@ function HomePage() {
               without access to your data, is you.
             </p>
             <p>
-              Not any more! ListenBrainz was created because we believe in your
+              Not anymore! ListenBrainz was created because we believe in your
               right to your data. It is free, has no advertising, and you can
               migrate your data out at any time.
             </p>
             <p>
               The MetaBrainz Foundation is a registered non-profit, making it
               impossible for us to be bought or traded. Our team and volunteer
-              contributers from across the globe are proud to consider
-              ListenBrainz and it&apos;s sister sites enshittification-proof
-              projects, immune to the the crapifying that takes place when
-              business interests inevitably subsume and monetize projects that
-              initially focussed on high-quality offerings to attract users. In
-              fact Cory Doctorow, the coiner of the term &quot;
+              contributors from across the globe are proud to consider
+              ListenBrainz and its sister sites enshittification-proof projects;
+              immune to the crapifying that takes place when business interests
+              inevitably subsume and monetize projects that initially focused on
+              high-quality offerings to attract users. In fact, Cory Doctorow,
+              the coiner of the term &quot;
               <Link
                 to="https://en.wikipedia.org/wiki/Enshittification"
                 target="_blank"
