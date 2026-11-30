@@ -154,6 +154,12 @@ COPY ./docker/services/clickhouse_result_consumer/clickhouse_result_consumer.ser
 COPY ./docker/services/clickhouse_result_consumer/clickhouse_result_consumer.finish /etc/service/clickhouse_result_consumer/finish
 RUN touch /etc/service/clickhouse_result_consumer/down
 
+# listen-outbox
+COPY ./docker/services/listen_outbox/consul-template-listen-outbox.conf /etc/consul-template-listen-outbox.conf
+COPY ./docker/services/listen_outbox/listen_outbox.service /etc/service/listen_outbox/run
+COPY ./docker/services/listen_outbox/listen_outbox.finish /etc/service/listen_outbox/finish
+RUN touch /etc/service/listen_outbox/down
+
 # ClickHouse query worker
 COPY ./docker/services/clickhouse_query_worker/consul-template-clickhouse-query-worker.conf /etc/consul-template-clickhouse-query-worker.conf
 COPY ./docker/services/clickhouse_query_worker/clickhouse_query_worker.service /etc/service/clickhouse_query_worker/run

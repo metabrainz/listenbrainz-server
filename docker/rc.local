@@ -82,6 +82,12 @@ then
     rm -f /etc/service/clickhouse_result_consumer/down
 fi
 
+if [ "${CONTAINER_NAME}" = "listenbrainz-listen-outbox-${DEPLOY_ENV}" ]
+then
+    log Enabling listen-outbox
+    rm -f /etc/service/listen_outbox/down
+fi
+
 if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-query-worker-${DEPLOY_ENV}" ]
 then
     log Enabling clickhouse query worker

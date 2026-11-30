@@ -80,7 +80,8 @@ class TimescaleTestCase(unittest.TestCase):
                     f"expected {expected_db_name!r}"
                 )
             connection.execute(sqlalchemy.text(
-                "TRUNCATE TABLE listen, listen_user_metadata, listen_delete_metadata, deleted_user_listen_history"
+                "TRUNCATE TABLE listen, listen_user_metadata, listen_delete_metadata, deleted_user_listen_history, "
+                "listen_event_outbox"
             ))
             # request scoped connections of earlier tests can still hold read locks on the mapping
             # tables, DELETE does not wait for those unlike TRUNCATE
