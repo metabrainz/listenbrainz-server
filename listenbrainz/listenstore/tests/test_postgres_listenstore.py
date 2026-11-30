@@ -348,6 +348,8 @@ class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
         with listens_db.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT count(*) FROM listen")).scalar(), 5)
             self.assertEqual(connection.execute(text("SELECT status FROM listen_delete_metadata")).scalar(), "pending")
+            self.assertEqual(connection.exec_driver_sql(
+                "SELECT count(*) FROM listen_event_outbox WHERE kind = 'delete'").scalar_one(), 0)
         delete_listens()
         with listens_db.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT count(*) FROM listen")).scalar(), 4)

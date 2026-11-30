@@ -166,12 +166,14 @@ class PostgresListenStore:
             return []
 
         submit = []
+        user_names = {}
         created = datetime.now(tz=timezone.utc)
         for listen in listens:
             listened_at, user_id, recording_msid, data = listen.to_db_row()
             submit.append((listened_at, created, user_id, recording_msid, data))
+            user_names[user_id] = listen.user_name
 
-        return listens_db.insert(submit)
+        return listens_db.insert(submit, user_names)
 
     def _fetch_mapping_metadata(self, rows, conn) -> dict:
         """ Resolve the recording mbid and its MusicBrainz metadata for the given listens database rows.
@@ -510,8 +512,11 @@ class PostgresListenStore:
         Raises: ListenStoreException if unable to queue the deletion in the listens DB
         """
         query = """
-            INSERT INTO listen_delete_metadata(user_id, listened_at, recording_msid) 
-                 VALUES (:user_id, :listened_at, :recording_msid)
+            INSERT INTO listen_delete_metadata(user_id, listened_at, recording_msid, listen_created, status)
+                 SELECT :user_id, :listened_at, :recording_msid, l.created,
+                        CASE WHEN l.created IS NULL THEN 'invalid' ELSE 'pending' END::listen_delete_metadata_status_enum
+                   FROM (SELECT (SELECT created FROM listen WHERE user_id = :user_id
+                                  AND listened_at = :listened_at AND recording_msid = :recording_msid) AS created) l
         """
         try:
             with listens_db.engine.begin() as connection:
