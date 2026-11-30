@@ -456,7 +456,7 @@ function HomePage() {
               The MetaBrainz Foundation is a registered non-profit, making it
               impossible for us to be bought or traded. Our team and volunteer
               contributors from across the globe are proud to consider
-              ListenBrainz and its sister sites enshittification-proof projects;
+              ListenBrainz and its sister sites enshittification-proof projects,
               immune to the crapifying that takes place when business interests
               inevitably subsume and monetize projects that initially focused on
               high-quality offerings to attract users. In fact, Cory Doctorow,
