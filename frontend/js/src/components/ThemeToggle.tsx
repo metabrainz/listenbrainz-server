@@ -15,9 +15,11 @@ function ThemeIcon({ preference }: { preference: ThemePreference }) {
     icon = "moon";
   }
   return (
-    <span
+    <img
       aria-hidden="true"
+      alt=""
       className={`theme-icon-image ${icon}-theme-icon`}
+      src={`/static/img/theme/${icon}.svg`}
     />
   );
 }

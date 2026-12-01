@@ -43,9 +43,9 @@
       <a {{ 'class=active' if active_about_section is defined }} href="/about/">About</a>
       <a href="https://community.metabrainz.org/c/listenbrainz" target="_blank" rel="noopener noreferrer">Community</a>
       <button type="button" class="theme-toggle" onclick="window.ListenBrainzTheme.cycle()" data-legacy-theme-toggle aria-label="Theme" title="Theme">
-        <span class="theme-icon-image sun-theme-icon" data-theme-icon="light" aria-hidden="true"></span>
-        <span class="theme-icon-image moon-theme-icon" data-theme-icon="dark" aria-hidden="true" hidden></span>
-        <span class="theme-icon-image system-theme-icon" data-theme-icon="system" aria-hidden="true" hidden></span>
+        <img class="theme-icon-image sun-theme-icon" data-theme-icon="light" src="/static/img/theme/sun.svg" alt="" aria-hidden="true">
+        <img class="theme-icon-image moon-theme-icon" data-theme-icon="dark" src="/static/img/theme/moon.svg" alt="" aria-hidden="true" hidden>
+        <img class="theme-icon-image system-theme-icon" data-theme-icon="system" src="/static/img/theme/system.svg" alt="" aria-hidden="true" hidden>
       </button>
       <form class="search-bar" role="search" method="GET" action="/search">
           <input type="text" name="search_term" class="form-control input-sm" placeholder="Search users" required>

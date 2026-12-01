@@ -117,11 +117,7 @@ body {
         }
 
         .theme-icon-image {
-          background-color: currentcolor;
           display: inline-block;
-          mask-position: center;
-          mask-repeat: no-repeat;
-          mask-size: contain;
 
           &.sun-theme-icon,
           &.system-theme-icon {
@@ -129,18 +125,9 @@ body {
             width: 1.2em;
           }
 
-          &.sun-theme-icon {
-            mask-image: url("/static/img/theme/sun.svg");
-          }
-
           &.moon-theme-icon {
             height: 0.93em;
-            mask-image: url("/static/img/theme/moon.svg");
             width: 0.93em;
-          }
-
-          &.system-theme-icon {
-            mask-image: url("/static/img/theme/system.svg");
           }
 
           &[hidden] {
