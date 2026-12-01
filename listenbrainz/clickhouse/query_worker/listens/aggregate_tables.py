@@ -1,6 +1,8 @@
 """ClickHouse tables maintained from signed listen changes."""
 from dataclasses import dataclass
 
+from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS
+
 
 @dataclass(frozen=True)
 class ListenAggregate:
@@ -24,4 +26,91 @@ HOURLY_COUNTS = ListenAggregate(
     """,
 )
 
-LISTEN_AGGREGATES = (HOURLY_COUNTS,)
+# Both views must resolve an incoming credit to the same integer ID.
+ARTIST_SOURCE_COLUMNS = ("user_id", "listened_at", "artist_credit_mbids", "artist_name")
+RESOLVED_ARTISTS = """
+    WITH credits AS (
+        SELECT user_id, listened_at, delta, artist_name,
+               arrayJoin(emptyArrayToSingle(arrayMap(x -> toString(x), artist_credit_mbids))) AS artist_mbid
+          FROM {source}
+    ), resolved AS (
+        SELECT user_id, listened_at, delta, artist_mbid,
+               if(isNull(mb_artist_id),
+                  bitOr(reinterpretAsUInt128(sipHash128(artist_mbid, lowerUTF8(artist_name))),
+                        bitShiftLeft(toUInt128(1), 127)),
+                  toUInt128(assumeNotNull(mb_artist_id))) AS artist_id,
+               coalesce(canonical_name, artist_name) AS display_name
+          FROM credits ANY LEFT JOIN {artist_lookup} ON artist_mbid = mbid
+    )
+"""
+
+DAILY_ARTIST_COUNTS = ListenAggregate(
+    name="user_artist_stats_daily",
+    source_columns=ARTIST_SOURCE_COLUMNS,
+    columns="user_id UInt32, day Date, artist_id UInt128, listen_count Int64",
+    engine="SummingMergeTree PARTITION BY toYear(day) ORDER BY (user_id, day, artist_id)",
+    select=RESOLVED_ARTISTS + """
+        SELECT user_id, toDate(listened_at, 'UTC') AS day, artist_id, sum(delta) AS listen_count
+          FROM resolved
+         GROUP BY user_id, day, artist_id
+    """,
+)
+
+ARTIST_METADATA = ListenAggregate(
+    name="artist_metadata",
+    source_columns=ARTIST_SOURCE_COLUMNS,
+    columns="""artist_id UInt128, artist_mbid SimpleAggregateFunction(min, String),
+               display_name SimpleAggregateFunction(min, String)""",
+    engine="AggregatingMergeTree ORDER BY artist_id",
+    select=RESOLVED_ARTISTS + """
+        SELECT artist_id, min(artist_mbid) AS artist_mbid, min(display_name) AS display_name
+          FROM resolved
+         WHERE delta > 0
+         GROUP BY artist_id
+    """,
+)
+
+RELEASE_GROUP_SOURCE_COLUMNS = ("user_id", "listened_at", "release_mbid", "release_name", "artist_name",
+                                "artist_credit_mbids")
+# The flag keeps real MusicBrainz UUIDs separate from hashes of submitted credits.
+RESOLVED_RELEASE_GROUPS = """
+    WITH resolved AS (
+        SELECT user_id, listened_at, delta, release_name, artist_name, artist_credit_mbids,
+               (isNotNull(group_mbid), coalesce(group_mbid, reinterpretAsUUID(sipHash128(
+                    lowerUTF8(ifNull(release_name, '')), lowerUTF8(artist_name), artist_credit_mbids
+               )))) AS release_group_id
+          FROM {source} ANY LEFT JOIN {release_group_lookup} USING (release_mbid)
+         WHERE if(isNull(group_mbid), notEmpty(release_name), has_title)
+    )
+"""
+
+DAILY_RELEASE_GROUP_COUNTS = ListenAggregate(
+    name="user_release_group_stats_daily",
+    source_columns=RELEASE_GROUP_SOURCE_COLUMNS,
+    columns="user_id UInt32, day Date, release_group_id Tuple(Bool, UUID), listen_count Int64",
+    engine="SummingMergeTree PARTITION BY toYear(day) ORDER BY (user_id, day, release_group_id)",
+    select=RESOLVED_RELEASE_GROUPS + """
+        SELECT user_id, toDate(listened_at, 'UTC') AS day, release_group_id, sum(delta) AS listen_count
+          FROM resolved GROUP BY user_id, day, release_group_id
+    """,
+)
+
+# Canonical metadata is seeded once from MusicBrainz. Only unmapped groups need
+# labels from the listen stream. The ordered artist MBIDs are part of their key.
+RELEASE_GROUP_METADATA = ListenAggregate(
+    name="release_group_metadata",
+    source_columns=RELEASE_GROUP_SOURCE_COLUMNS,
+    columns=f"""release_group_id Tuple(Bool, UUID), release_group_name SimpleAggregateFunction(min, String),
+                artist_name SimpleAggregateFunction(min, String), artist_mbids Array(UUID), artists {ARTISTS},
+                caa_id Nullable(Int64), caa_release_mbid Nullable(UUID)""",
+    engine="AggregatingMergeTree ORDER BY release_group_id",
+    select=RESOLVED_RELEASE_GROUPS + """
+        SELECT release_group_id, min(assumeNotNull(release_name)) AS release_group_name,
+               min(resolved.artist_name) AS artist_name, any(artist_credit_mbids) AS artist_mbids
+          FROM resolved WHERE delta > 0 AND NOT release_group_id.1
+         GROUP BY release_group_id
+    """,
+)
+
+LISTEN_AGGREGATES = (HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
+                     DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA)

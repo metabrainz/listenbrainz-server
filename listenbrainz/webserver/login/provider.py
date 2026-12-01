@@ -1,7 +1,7 @@
 from flask import current_app, request, session
 import requests
 
-from listenbrainz.domain.musicbrainz import MusicBrainzService, MUSICBRAINZ_SCOPES
+from listenbrainz.domain.musicbrainz import MusicBrainzService
 from listenbrainz.webserver import db_conn
 from listenbrainz.webserver.utils import generate_string
 from listenbrainz.webserver.timescale_connection import _ts as ts
@@ -79,7 +79,8 @@ def get_authentication_uri(login_hint=None):
     }
     if login_hint in LOGIN_HINTS:
         kwargs["login_hint"] = login_hint
-    return MusicBrainzService().get_authorize_url(MUSICBRAINZ_SCOPES, **kwargs)
+    service = MusicBrainzService()
+    return service.get_authorize_url(service.scopes, **kwargs)
 
 
 def validate_post_login():
