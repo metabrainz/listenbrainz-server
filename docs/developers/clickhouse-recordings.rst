@@ -27,8 +27,8 @@ Daily recording counts
 
 ``recording_id`` hashes the exact submitted track, artist and release names,
 recording and release MBIDs, and ordered artist MBIDs. ``recording_metadata``
-stores those fields by ID. This preserves each edition and spelling when
-the worker sums signed counts over a range.
+stores those fields by ID. Daily counts therefore distinguish releases and
+preserve the submitted spelling of each name.
 
 ``release_group_id`` uses the same pinned mapping and fallback hash as
 :doc:`clickhouse-release-groups`. An untitled, unmapped release uses an empty
