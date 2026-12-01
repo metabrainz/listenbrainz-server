@@ -21,7 +21,8 @@ tokens and then sends the user back to the application that started the flow::
     your app  ──▶  listenbrainz.org/connect/spotify/  ──▶  accounts.spotify.com
                        (confirmation page)                          │
     your app  ◀──  listenbrainz.org/settings/…/callback/  ◀─────────┘
-.. figure:: ../images/connect-music-services.svg
+
+.. figure:: ../images/connect-music-services.*
     :alt: Your backend requests a single-use ListenBrainz URL using a MetaBrainz OAuth token. The user confirms the connection on ListenBrainz, authorizes Spotify if needed, and returns to your application with the result.
     :width: 100%
 
@@ -104,11 +105,10 @@ The response contains a single use url:
         "expires_in": 600
     }
 
-Redirect the user's browser to that url within ``expires_in`` seconds. ListenBrainz shows
-them the confirmation page there; once they confirm, it sends them on to the music service
-and returns them to your ``redirect_uri`` as described below. The url can only be used once
-— it is spent when the user answers the confirmation, either way — and it does **not** log
-the user in to ListenBrainz.
+Redirect the user's browser to that url. The user must confirm on ListenBrainz within
+``expires_in`` seconds of ticket creation. Once they confirm, ListenBrainz sends them on to
+the music service and returns them to your ``redirect_uri`` as described below. Confirming
+or declining consumes the url. It does **not** log the user in to ListenBrainz.
 
 For 40 minutes after you created it, opening a used or expired url sends the browser back
 to your ``redirect_uri``: with the result you were already sent if the flow finished,
@@ -119,9 +119,11 @@ So your ``redirect_uri`` can receive the same result more than once, and from an
 holding the url. Handle repeats, and only act on a ``state`` that belongs to the browser's
 session with your application.
 
-Errors from the POST are returned as JSON with a ``4xx``/``5xx`` status: ``401`` if the
-access token is missing, invalid, expired or lacks the scope, ``400`` if the request itself
-is malformed and ``503`` if we could not reach the MetaBrainz introspection endpoint.
+Errors from the POST are returned as JSON. You receive ``401`` if the access token is
+missing, invalid, expired or lacks the required scope. You also receive ``401`` if the
+token owner has no ListenBrainz account or has an unverified email address when verification
+is required. A malformed request returns ``400``. If ListenBrainz cannot reach the MetaBrainz
+introspection endpoint, it returns ``503``.
 
 Returning to your application
 -----------------------------

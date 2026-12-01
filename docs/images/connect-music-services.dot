@@ -1,4 +1,5 @@
-// Regenerate from docs/: dot -Tsvg images/connect-music-services.dot -o images/connect-music-services.svg
+// Regenerate from docs/images/:
+// dot connect-music-services.dot -Tsvg -o connect-music-services.svg -Tpdf -o connect-music-services.pdf
 digraph connect_music_services {
     graph [rankdir=TB, bgcolor="white", pad=0.25, nodesep=0.35, ranksep=0.45,
            fontname="sans-serif", fontsize=14];
@@ -9,8 +10,8 @@ digraph connect_music_services {
     request [label="Your application's backend\nPOST /connect/spotify/\nMetaBrainz OAuth token\nScope: listenbrainz:connect-services\nredirect_uri, state, permissions, force",
              fillcolor="#dbeafe"];
     validate [label="ListenBrainz validates the request\nIntrospects token with MetaBrainz; checks scope\nand resolves the ListenBrainz account"];
-    post_error [label="Return JSON error to backend\n401: token or scope\n400: malformed request\n503: introspection unavailable", fillcolor="#fee2e2"];
-    ticket [label="ListenBrainz returns single-use URL\nYour app redirects the user's browser\nOpen within 600 seconds"];
+    post_error [label="Return JSON error to backend\n401: token, scope or account eligibility\n400: malformed request\n503: introspection unavailable", fillcolor="#fee2e2"];
+    ticket [label="ListenBrainz returns single-use URL\nYour app redirects the user's browser\nUser must confirm within 600 seconds of issue"];
     confirm [label="ListenBrainz: mandatory confirmation\nShows application, return host and account\nConfirm or decline consumes the URL\nDoes not log the user into ListenBrainz", fillcolor="#fef3c7"];
     granted [shape=diamond, style=filled, label="Requested permissions\nalready granted\nand force is false?", fillcolor="#fef3c7"];
     authorize [label="ListenBrainz creates OAuth session state\nBrowser redirects to Spotify\nUser approves or declines permissions", fillcolor="#dcfce7"];
