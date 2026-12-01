@@ -56,6 +56,41 @@ const EXPANDED_WIDTH = 1280;
 const EXPANDED_HEIGHT = 720;
 const PADDING = 10;
 const PADDING_TOP = 30;
+const DRAG_BOUND_PADDING = 10;
+
+/**
+ * How far the player can be dragged from where it starts, 10px above the
+ * BrainzPlayer bar in the bottom-right corner. x and y are 0 there and become
+ * negative towards the left and the top. The bounds keep the whole player,
+ * including its move/expand/close buttons, inside the viewport, and keep it
+ * out of the side navigation, which is drawn above the player.
+ */
+export const getDragBounds = (
+  viewportWidth: number,
+  viewportHeight: number,
+  width: number,
+  height: number
+) => {
+  const sidebarWidth = viewportWidth > SIDEBAR_BREAKPOINT ? SIDEBAR_WIDTH : 0;
+  return {
+    // Math.min(0, …) rather than -Math.max(0, …), which would give -0
+    left: Math.min(
+      0,
+      sidebarWidth + DRAG_BOUND_PADDING * 2 + width - viewportWidth
+    ),
+    top: Math.min(
+      0,
+      PLAYER_HEIGHT +
+        PADDING +
+        BUTTON_HEIGHT +
+        height +
+        DRAG_BOUND_PADDING -
+        viewportHeight
+    ),
+    right: -DRAG_BOUND_PADDING,
+    bottom: -DRAG_BOUND_PADDING,
+  };
+};
 
 // For some reason Youtube types do not document getVideoData,
 // which we need to determine if there was no search results
@@ -474,23 +509,34 @@ export default class YoutubePlayer
   };
 
   handleWindowResize = () => {
-    const { isExpanded, width, height } = this.state;
+    const { isExpanded, width, height, x, y } = this.state;
+    let newWidth = width;
+    let newHeight = height;
     if (isExpanded) {
-      const { width: newWidth, height: newHeight } = this.calculateDimensions();
-      this.setState({
-        width: newWidth,
-        height: newHeight,
-      });
+      ({ width: newWidth, height: newHeight } = this.calculateDimensions());
     } else {
-      const maxSafeWidth = this.getMaxAvailableWidth();
       const maxSafeHeight =
         window.innerHeight - (PLAYER_HEIGHT + BUTTON_HEIGHT + PADDING_TOP);
-      if (width > maxSafeWidth || height > maxSafeHeight) {
-        this.setState({
-          width: Math.min(width, maxSafeWidth),
-          height: Math.min(height, maxSafeHeight),
-        });
-      }
+      newWidth = Math.min(width, this.getMaxAvailableWidth());
+      newHeight = Math.min(height, maxSafeHeight);
+    }
+    // The drag bounds only apply while dragging, so a smaller window could
+    // leave a player that was dragged up or left partly off screen.
+    const bounds = getDragBounds(
+      document.body.clientWidth,
+      window.innerHeight,
+      newWidth,
+      newHeight
+    );
+    const newX = Math.max(bounds.left, x);
+    const newY = Math.max(bounds.top, y);
+    if (
+      newWidth !== width ||
+      newHeight !== height ||
+      newX !== x ||
+      newY !== y
+    ) {
+      this.setState({ width: newWidth, height: newHeight, x: newX, y: newY });
     }
   };
 
@@ -542,10 +588,12 @@ export default class YoutubePlayer
       height: "100%",
     };
 
-    const draggableBoundPadding = 10;
-    // width of screen - padding on each side - youtube player width
-    const leftBound =
-      document.body.clientWidth - draggableBoundPadding * 2 - width;
+    const dragBounds = getDragBounds(
+      document.body.clientWidth,
+      window.innerHeight,
+      width,
+      height
+    );
     const isCurrentDataSource =
       store.get(currentDataSourceNameAtom) === this.name;
     const isPlayerVisible = isCurrentDataSource && !hidePlayer;
@@ -562,11 +610,7 @@ export default class YoutubePlayer
         onDrag={this.onDrag}
         onStart={this.onInteractionStart}
         onStop={this.onInteractionStop}
-        bounds={{
-          left: -leftBound,
-          right: -draggableBoundPadding,
-          bottom: -draggableBoundPadding,
-        }}
+        bounds={dragBounds}
       >
         <div
           className={`youtube-wrapper${!isPlayerVisible ? " hidden" : ""}`}

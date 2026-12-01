@@ -3,6 +3,7 @@ import { render, screen, act, waitFor } from "@testing-library/react";
 import { Provider as JotaiProvider } from "jotai";
 import YoutubePlayer, {
   YoutubePlayerProps,
+  getDragBounds,
 } from "../../../src/common/brainzplayer/YoutubePlayer";
 import {
   currentDataSourceNameAtom,
@@ -107,6 +108,61 @@ describe("YoutubePlayer", () => {
     await setupComponent();
     expect(screen.getByTestId("youtube-wrapper")).toBeInTheDocument();
     expect(screen.getByTestId("youtube-player")).toBeInTheDocument();
+  });
+
+  describe("getDragBounds", () => {
+    it("keeps a 350x200 player on screen and out of the side navigation", () => {
+      // 1440 - 200 (side nav) - 2 * 10 (padding) - 350 = 870
+      // 900 - (60 + 10) (BrainzPlayer bar) - (30 + 200) (buttons + player) - 10 = 590
+      expect(getDragBounds(1440, 900, 350, 200)).toEqual({
+        left: -870,
+        top: -590,
+        right: -10,
+        bottom: -10,
+      });
+    });
+
+    it("lets the player use the full width when the side navigation is off screen", () => {
+      // 800 - 2 * 10 - 350 = 430
+      expect(getDragBounds(800, 900, 350, 200).left).toBe(-430);
+    });
+
+    it("does not let a player that already fills the space move further", () => {
+      // 360 - 20 - 350 < 0 and 300 - 70 - 230 - 10 < 0
+      const bounds = getDragBounds(360, 300, 350, 200);
+      expect(bounds.left).toBe(0);
+      expect(bounds.top).toBe(0);
+    });
+  });
+
+  it("keeps a player that was dragged to the top on screen when the window gets shorter", async () => {
+    const originalHeight = window.innerHeight;
+    Object.defineProperty(document.body, "clientWidth", {
+      configurable: true,
+      value: 1440,
+    });
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 900,
+    });
+    const instance = await setupComponent();
+    // dragged to the top-left limit of a 900px high window
+    act(() => instance.setState({ x: -500, y: -590 }));
+
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: 600,
+    });
+    act(() => instance.handleWindowResize());
+
+    // 600 - 70 - 230 - 10 = 290
+    expect(instance.state.y).toBe(-290);
+    expect(instance.state.x).toBe(-500);
+
+    Object.defineProperty(window, "innerHeight", {
+      configurable: true,
+      value: originalHeight,
+    });
   });
 
   describe("Player State Changes", () => {
