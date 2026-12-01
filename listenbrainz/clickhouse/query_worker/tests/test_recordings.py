@@ -32,17 +32,17 @@ class RecordingDumpTestCase(DumpImportTestCase):
 class RecordingsTestCase(ActivityTestCase):
     query_name = "clickhouse.recordings"
 
-    def test_recordings_share_the_release_group_key_and_preserve_editions(self):
-        recording, edition, reissue, group = (str(UUID(int=i)) for i in range(4))
+    def test_recordings_share_the_release_group_key_and_count_releases_separately(self):
+        recording, release, reissue, group = (str(UUID(int=i)) for i in range(4))
         create_release_caches(self.client)
-        self.client.insert("release_metadata_cache", [(edition, group), (reissue, group)],
+        self.client.insert("release_metadata_cache", [(release, group), (reissue, group)],
                            column_names=["release_mbid", "release_group_mbid"])
         self.client.insert("release_group_metadata_cache", [(group, "Album")],
                            column_names=["release_group_mbid", "title"])
         self.client.command(f"""
             INSERT INTO listens (user_id, listened_at, recording_mbid, recording_name, artist_name,
                                  release_mbid, release_name) VALUES
-            (1, '2024-01-01', '{recording}', 'Song', 'Band', '{edition}', 'Album'),
+            (1, '2024-01-01', '{recording}', 'Song', 'Band', '{release}', 'Album'),
             (1, '2024-01-01 01:00:00', '{recording}', 'Song', 'Band', '{reissue}', 'Album'),
             (1, '2024-01-01 02:00:00', NULL, 'Unmapped', 'Band', NULL, 'Demo')
         """)
@@ -62,9 +62,9 @@ class RecordingsTestCase(ActivityTestCase):
         self.assertEqual(len(groups), 2)
         doc = couchdb.fetch_exact_data(self.refresh(["all_time"])[-1]["database"], "1")
         self.assertEqual(doc["count"], 3)
-        self.assertEqual({row["release_mbid"] for row in doc["data"]}, {edition, reissue, None})
+        self.assertEqual({row["release_mbid"] for row in doc["data"]}, {release, reissue, None})
         self.client.command("TRUNCATE TABLE release_metadata_cache")
-        delete_matching_listens(self.client, "listens", f"release_mbid = '{edition}'", LIVE_STREAM)
+        delete_matching_listens(self.client, "listens", f"release_mbid = '{release}'", LIVE_STREAM)
         self.assertEqual(check_group_counts()[-1], ((True, UUID(group)), 1))
         doc = couchdb.fetch_exact_data(self.refresh(["all_time"])[-1]["database"], "1")
         self.assertEqual({row["release_mbid"] for row in doc["data"]}, {reissue, None})

@@ -115,8 +115,8 @@ RELEASE_GROUP_METADATA = ListenAggregate(
 
 RECORDING_SOURCE_COLUMNS = ("user_id", "listened_at", "recording_name", "recording_mbid", "artist_name",
                             "artist_credit_mbids", "release_name", "release_mbid")
-# The API distinguishes submitted editions even when both map to the same group.
-# Hash the exact spelling so a deletion retracts the label that was submitted.
+# The API counts the same recording separately on different releases within a release group.
+# Hash track, artist and release names as submitted so a deletion decrements the count for that exact spelling.
 RECORDING_ID = """reinterpretAsUInt128(sipHash128(
     recording_name, ifNull(toString(recording_mbid), ''), artist_name, artist_credit_mbids,
     ifNull(release_name, ''), ifNull(toString(release_mbid), '')
