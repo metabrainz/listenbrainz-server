@@ -114,7 +114,7 @@ class ListenAPIIntegrationTestCase(IntegrationTestCase, ListensDatabaseTestCase)
             # submissions or where we don't fetch listens. in those cases, this
             # sleep will add unnecessary slowness. listen counts are updated at
             # ingest, so no recalculation is needed.
-            time.sleep(0.5)  # wait for listens to be picked up by timescale writer
+            time.sleep(0.5)  # wait for listens to be picked up by listen writer
         return response
 
 
