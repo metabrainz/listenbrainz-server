@@ -21,7 +21,7 @@ from listenbrainz.db.genre import get_tag_hierarchy_data
 from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
 from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
 from listenbrainz.webserver.decorators import web_listenstore_needed
-from listenbrainz.webserver import timescale_connection, db_conn, listens_conn
+from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
 from listenbrainz.webserver.errors import APIBadRequest
 from listenbrainz.webserver.login import User, api_login_required
 from listenbrainz.webserver.views.api import DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL
@@ -48,7 +48,7 @@ def index(path):
 @web_listenstore_needed
 def profile(user_name):
     # Which database to use to showing user listens.
-    ts_conn = webserver.timescale_connection._ts
+    store = listenstore_connection.store
     # Which database to use to show playing_now stream.
     playing_now_conn = webserver.redis_connection._redis
 
@@ -65,7 +65,7 @@ def profile(user_name):
         args["to_ts"] = max_ts
     elif min_ts := _parse_datetime_arg("min_ts"):
         args["from_ts"] = min_ts
-    data = ts_conn.fetch_listens_with_cache(
+    data = store.fetch_listens_with_cache(
         user.to_dict(), **args
     )
 
@@ -676,7 +676,7 @@ def index(user_name, path):
     else:
         listen_count = None
         try:
-            listen_count = timescale_connection._ts.get_listen_count_for_user(user.id)
+            listen_count = listenstore_connection.store.get_listen_count_for_user(user.id)
         except (sqlalchemy.exc.OperationalError, ListenStoreException) as err:
             current_app.logger.error("cannot fetch user listen count: %s", str(err))
         og_meta_tags = {

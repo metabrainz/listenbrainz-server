@@ -43,7 +43,7 @@ from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.dumps.cleanup import _cleanup_dumps, select_expired_dumps
 from listenbrainz.listenstore.tests.util import generate_data
 from listenbrainz.utils import create_path
-from listenbrainz.webserver import create_app, timescale_connection
+from listenbrainz.webserver import create_app, listenstore_connection
 
 
 def test_cleanup_full_dump_retention_uses_constant(tmp_path):
@@ -163,7 +163,7 @@ class DumpManagerTestCase(DatabaseTestCase, ListensDatabaseTestCase):
         self.tempdir = tempfile.mkdtemp()
         self.tempdir_private = tempfile.mkdtemp()
         self.runner = CliRunner()
-        self.listenstore = timescale_connection._ts
+        self.listenstore = listenstore_connection.store
         self.user_id = db_user.create(self.db_conn, 1, 'iliekcomputers')
         self.user_name = db_user.get(self.db_conn, self.user_id)['musicbrainz_id']
 

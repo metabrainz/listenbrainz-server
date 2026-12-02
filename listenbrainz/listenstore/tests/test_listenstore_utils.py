@@ -10,14 +10,14 @@ from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.listenstore.postgres_listenstore import EPOCH
 from listenbrainz.listenstore.utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
-from listenbrainz.webserver import timescale_connection, redis_connection
+from listenbrainz.webserver import listenstore_connection, redis_connection
 
 
 class TestListenStoreUtils(NonAPIIntegrationTestCase):
 
     def setUp(self):
         super(TestListenStoreUtils, self).setUp()
-        self.ls = timescale_connection._ts
+        self.ls = listenstore_connection.store
         self.rs = redis_connection._redis
 
     def _create_test_data(self, user, file=None):

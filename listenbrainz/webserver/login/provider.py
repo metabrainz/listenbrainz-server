@@ -2,9 +2,8 @@ from flask import current_app, request, session
 import requests
 
 from listenbrainz.domain.musicbrainz import MusicBrainzService
-from listenbrainz.webserver import db_conn
+from listenbrainz.webserver import db_conn, listenstore_connection
 from listenbrainz.webserver.utils import generate_string
-from listenbrainz.webserver.timescale_connection import _ts as ts
 import listenbrainz.db.user as db_user
 
 _session_key = "musicbrainz"
@@ -41,7 +40,7 @@ def get_user():
             email=email,
         )
         user = db_user.get_by_mb_id(db_conn, musicbrainz_id, fetch_email=True)
-        ts.set_empty_values_for_user(user["id"])
+        listenstore_connection.store.set_empty_values_for_user(user["id"])
 
     # save user's MB OAuth token, this check cannot be merged with the previous signup/login check because
     # we have a different service user row for each LB deployment but a common user row for all three

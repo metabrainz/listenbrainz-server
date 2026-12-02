@@ -19,14 +19,14 @@ from listenbrainz.listenstore.dump_listenstore import DumpListenStore, LISTEN_DU
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore, generate_data
 from listenbrainz.listenstore.utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
-from listenbrainz.webserver import timescale_connection, redis_connection
+from listenbrainz.webserver import listenstore_connection, redis_connection
 
 
 class TestDumpListenStore(NonAPIIntegrationTestCase):
 
     def setUp(self):
         super(TestDumpListenStore, self).setUp()
-        self.ls = timescale_connection._ts
+        self.ls = listenstore_connection.store
         self.rs = redis_connection._redis
         self.dumpstore = DumpListenStore(self.app)
         self.testuser = db_user.get_or_create(self.db_conn, 1, "test")
