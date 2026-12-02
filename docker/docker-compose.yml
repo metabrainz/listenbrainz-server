@@ -152,7 +152,7 @@ services:
 
   listen_writer:
     image: web
-    command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
+    command: python3 -m "listenbrainz.listen_writer.listen_writer"
     volumes:
       - ..:/code/listenbrainz:z
     user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"

@@ -78,7 +78,7 @@ services:
 
   listen_writer:
     image: listenbrainz
-    command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
+    command: python3 -m "listenbrainz.listen_writer.listen_writer"
     volumes:
       - ..:/code/listenbrainz:z
     depends_on:

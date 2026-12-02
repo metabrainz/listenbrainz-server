@@ -24,7 +24,7 @@ from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_MESSYBRAINZ_LOO
 METRIC_UPDATE_INTERVAL = 60  # seconds
 
 
-class TimescaleWriterSubscriber(ConsumerProducerMixin):
+class ListenWriterSubscriber(ConsumerProducerMixin):
 
     def __init__(self):
         self.connection = None
@@ -189,7 +189,7 @@ class TimescaleWriterSubscriber(ConsumerProducerMixin):
 
         if monotonic() > self.metric_submission_time:
             self.metric_submission_time += METRIC_UPDATE_INTERVAL
-            metrics.set("timescale_writer", incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
+            metrics.set("listen_writer", incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
             self.incoming_listens = 0
             self.unique_listens = 0
 
@@ -201,14 +201,14 @@ class TimescaleWriterSubscriber(ConsumerProducerMixin):
     def start(self):
         while True:
             try:
-                current_app.logger.info("Timescale Writer started.")
+                current_app.logger.info("Listen Writer started.")
                 self.init_rabbitmq_connection()
                 self.run()
             except KeyboardInterrupt:
                 current_app.logger.error("Keyboard interrupt!")
                 break
             except Exception:
-                current_app.logger.error("Error in Timescale Writer:", exc_info=True)
+                current_app.logger.error("Error in Listen Writer:", exc_info=True)
                 current_app.logger.error("Sleeping 3 seconds and exiting...", exc_info=True)
                 time.sleep(self.ERROR_RETRY_DELAY)
                 break
@@ -227,5 +227,5 @@ if __name__ == "__main__":
         },
     )
     with app.app_context():
-        rc = TimescaleWriterSubscriber()
+        rc = ListenWriterSubscriber()
         rc.start()

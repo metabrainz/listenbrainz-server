@@ -131,8 +131,7 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
-        # This sleep allows for the timescale subscriber to take its time in getting
-        # the listen submitted from redis and writing it to timescale.
+        # Wait for the listen writer to persist the submission.
         time.sleep(2)
 
         response = self.client.get(
@@ -212,8 +211,7 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
-        # This sleep allows for the timescale subscriber to take its time in getting
-        # the listen submitted from redis and writing it to timescale.
+        # Wait for the listen writer to persist the submission.
         time.sleep(2)
 
         response = self.client.get(
