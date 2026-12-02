@@ -82,6 +82,12 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/Nokse22/high-tide">High Tide</a>
+          </em>
+          , a Linux client for the TIDAL streaming service
+        </li>
+        <li>
+          <em>
             <a href="https://icanhazapps.d7.wtf/music">iCanHazMusic</a>
           </em>
           , an old-school music player for macOS &ge; 15.4
