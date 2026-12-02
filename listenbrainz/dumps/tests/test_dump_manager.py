@@ -264,22 +264,23 @@ class DumpManagerTestCase(DatabaseTestCase, TimescaleTestCase):
     def test_create_db_dump(self):
 
         # create a db dump
-        self.runner.invoke(dump_manager.create_db_dump, [
+        result = self.runner.invoke(dump_manager.create_db_dump, [
             '--location',
             self.tempdir,
             '--location-private',
             self.tempdir_private
         ])
+        self.assertEqual(result.exit_code, 0, result.output)
         self.assertEqual(len(os.listdir(self.tempdir)), 1)
         dump_name = os.listdir(self.tempdir)[0]
         self.assertTrue(dump_name.endswith("-db"))
 
-        # make sure that the dump contains a public postgres dump and a public timescale dump
-        archive_count = 0
-        for file_name in os.listdir(os.path.join(self.tempdir, dump_name)):
-            if file_name.endswith(".tar.zst") or file_name.endswith(".tar"):
-                archive_count += 1
-        self.assertEqual(archive_count, 2)
+        timestamp = '-'.join(dump_name.split('-')[-3:-1])
+        archives = [name for name in os.listdir(os.path.join(self.tempdir, dump_name)) if name.endswith('.tar.zst')]
+        self.assertCountEqual(archives, [
+            f'listenbrainz-public-dump-{timestamp}.tar.zst',
+            f'listenbrainz-public-mapping-dump-{timestamp}.tar.zst',
+        ])
 
         # and one private postgres dump, including playlists
         self.assertEqual(os.listdir(self.tempdir_private), [dump_name])
@@ -290,7 +291,7 @@ class DumpManagerTestCase(DatabaseTestCase, TimescaleTestCase):
         self.assertEqual(private_archive_count, 1)
 
     def test_create_db_dump_no_postgres(self):
-        # only the timescale dump, which has no private data, so no private dump is created
+        # only the mapping dump, which has no private data, so no private dump is created
         result = self.runner.invoke(dump_manager.create_db_dump, [
             '--location',
             self.tempdir,
@@ -387,7 +388,7 @@ class DumpManagerTestCase(DatabaseTestCase, TimescaleTestCase):
         created_private_dump_id = int(private_dump_name.split('-')[2])
         self.assertEqual(dump_id, created_private_dump_id)
 
-        # the public dump should contain the postgres and timescale archives
+        # the public dump should contain the postgres and mapping archives
         archive_count = 0
         for file_name in os.listdir(os.path.join(self.tempdir, dump_name)):
             if file_name.endswith(".tar.zst") or file_name.endswith(".tar"):
