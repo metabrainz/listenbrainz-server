@@ -290,4 +290,108 @@ describe("YoutubePlayer", () => {
 
     expect(mockPlayer.loadVideoById).toHaveBeenCalledWith("dQw4w9WgXcQ");
   });
+
+  describe("Keeping the player on screen (LB-2091)", () => {
+    const originalWidth = window.innerWidth;
+    const originalHeight = window.innerHeight;
+    const SCROLLBAR_WIDTH = 15;
+
+    const setWindowSize = (width: number, height: number) => {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: width,
+      });
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        writable: true,
+        value: height,
+      });
+      // the page is narrower than the window because of the scrollbar
+      Object.defineProperty(document.documentElement, "clientWidth", {
+        configurable: true,
+        value: width - SCROLLBAR_WIDTH,
+      });
+    };
+
+    afterEach(() => {
+      setWindowSize(originalWidth, originalHeight);
+      // remove our override, jsdom's own clientWidth is on the prototype
+      Reflect.deleteProperty(document.documentElement, "clientWidth");
+    });
+
+    it("can be dragged over the sidebar but not out of the window on desktop", async () => {
+      setWindowSize(1280, 800);
+      const player = await setupComponent();
+      // width: 1280 - 15 scrollbar - 2*10 padding = 1245 available
+      // height: 800 - (60 + 30 + 30) = 680 available
+      expect(player.getDragBounds(350, 200)).toEqual({
+        left: 350 - 1245,
+        top: 200 - 680,
+        right: 0,
+        bottom: 0,
+      });
+    });
+
+    it("can use the full width on mobile", async () => {
+      setWindowSize(800, 600);
+      const player = await setupComponent();
+      // 800 - 15 scrollbar - 2*10 padding
+      expect(player.getDragBounds(350, 200).left).toEqual(350 - 765);
+    });
+
+    it("never gives positive bounds when the player fills the space", async () => {
+      setWindowSize(400, 300);
+      const player = await setupComponent();
+      const bounds = player.getDragBounds(350, 200);
+      expect(bounds.left).toBeLessThanOrEqual(0);
+      expect(bounds.top).toBeLessThanOrEqual(0);
+    });
+
+    it("clamps a position that is outside the bounds", async () => {
+      setWindowSize(1280, 800);
+      const player = await setupComponent();
+      expect(player.clampPosition(-5000, -5000, 350, 200)).toEqual({
+        x: 350 - 1245,
+        y: 200 - 680,
+      });
+      expect(player.clampPosition(50, 50, 350, 200)).toEqual({ x: 0, y: 0 });
+      expect(player.clampPosition(-100, -100, 350, 200)).toEqual({
+        x: -100,
+        y: -100,
+      });
+    });
+
+    it("pulls a moved player back on screen when the window shrinks", async () => {
+      setWindowSize(1280, 800);
+      const player = await setupComponent();
+      // move it to the top-left corner of the allowed area
+      await act(() => {
+        player.setState({ x: 350 - 1245, y: 200 - 680 });
+      });
+
+      setWindowSize(1000, 600);
+      await act(() => {
+        player.handleWindowResize();
+      });
+
+      // width: 1000 - 15 - 20 = 965, height: 600 - 120 = 480
+      expect(player.state.x).toEqual(350 - 965);
+      expect(player.state.y).toEqual(200 - 480);
+    });
+
+    it("goes back to the default corner when expanded", async () => {
+      setWindowSize(1280, 800);
+      const player = await setupComponent();
+      await act(() => {
+        player.setState({ x: -300, y: -200 });
+      });
+      await act(() => {
+        player.handleExpandToggle();
+      });
+      expect(player.state.isExpanded).toBe(true);
+      expect(player.state.x).toEqual(0);
+      expect(player.state.y).toEqual(0);
+    });
+  });
 });
