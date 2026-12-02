@@ -76,7 +76,7 @@ services:
       garage:
         condition: service_healthy
 
-  timescale_writer:
+  listen_writer:
     image: listenbrainz
     command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
     volumes:
