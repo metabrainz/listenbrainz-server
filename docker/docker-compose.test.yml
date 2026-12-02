@@ -17,7 +17,7 @@ services:
       retries: 30
 
   lb_db:
-    image: timescale/timescaledb:latest-pg14
+    image: postgres:14
     command: postgres -F
     environment:
       POSTGRES_PASSWORD: 'postgres'
