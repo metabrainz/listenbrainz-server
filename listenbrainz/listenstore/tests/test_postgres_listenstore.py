@@ -12,20 +12,20 @@ from listenbrainz.db import listens as listens_db
 from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.listen import Listen
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
-from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT, \
-    TimescaleListenStore, REDIS_TOTAL_LISTEN_COUNT, EPOCH
-from listenbrainz.listenstore.timescale_utils import add_missing_to_listen_users_metadata, delete_listens
+from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT, \
+    PostgresListenStore, REDIS_TOTAL_LISTEN_COUNT, EPOCH
+from listenbrainz.listenstore.utils import add_missing_to_listen_users_metadata, delete_listens
 from listenbrainz.webserver import create_app
 
 
-class TestTimescaleListenStore(DatabaseTestCase, ListensDatabaseTestCase):
+class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
         ListensDatabaseTestCase.setUp(self)
         self.app = create_app()
         self.log = logging.getLogger(__name__)
-        self.logstore = TimescaleListenStore(self.log)
+        self.logstore = PostgresListenStore(self.log)
 
         self.ctx = self.app.app_context()
         self.ctx.push()
