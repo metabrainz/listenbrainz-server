@@ -638,6 +638,11 @@
         color: #fff;
       }
 
+      // External SVG images do not inherit the toggle's colour.
+      #side-nav .theme-icon-image {
+        filter: invert(1);
+      }
+
       .search-bar,
       .search-bar input,
       .search-bar button {
