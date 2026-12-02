@@ -6,7 +6,7 @@ from sqlalchemy import text
 import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 
-from listenbrainz.listenstore.tests.util import create_test_data_for_timescalelistenstore
+from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.listenstore.timescale_listenstore import EPOCH
 from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
@@ -21,7 +21,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
         self.rs = redis_connection._redis
 
     def _create_test_data(self, user, file=None):
-        test_data = create_test_data_for_timescalelistenstore(user["musicbrainz_id"], user["id"], file)
+        test_data = create_test_data_for_listenstore(user["musicbrainz_id"], user["id"], file)
         self.ls.insert(test_data)
         return len(test_data)
 
@@ -41,7 +41,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
         self._create_test_data(user)
         self.assertEqual(self._get_listen_count(user), 5)
 
-        self._create_test_data(user, "timescale_listenstore_test_listens_2.json")
+        self._create_test_data(user, "listenstore_test_listens_2.json")
         self.assertEqual(self._get_listen_count(user), 6)
         self.assertEqual(self.ls.get_timestamps_for_user(user["id"]), (
             datetime.fromtimestamp(1400000000, timezone.utc),
@@ -103,7 +103,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
                 "SELECT max(created) FROM listen WHERE user_id = :user_id"
             ), {"user_id": user["id"]}).scalar()
         # listens created after the cutoff survive the history deletion
-        self._create_test_data(user, "timescale_listenstore_test_listens_2.json")
+        self._create_test_data(user, "listenstore_test_listens_2.json")
 
         self.ls.delete(user["id"], cutoff)
 
@@ -183,7 +183,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
             # simulate a listen committed after the stale users were found but before they are locked
             nonlocal inserted
             inserted = True
-            self._create_test_data(user, "timescale_listenstore_test_listens_2.json")
+            self._create_test_data(user, "listenstore_test_listens_2.json")
             return original_refresh(*args, **kwargs)
 
         with patch.object(listens_db, "_refresh_listen_metadata", side_effect=insert_between_snapshot_and_refresh):
@@ -204,7 +204,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
                 "SELECT max(created) FROM listen WHERE user_id = :user_id"
             ), {"user_id": user["id"]}).scalar()
             connection.execute(text("TRUNCATE listen_user_metadata"))
-        self._create_test_data(user, "timescale_listenstore_test_listens_2.json")
+        self._create_test_data(user, "listenstore_test_listens_2.json")
 
         self.ls.delete(user["id"], cutoff)
 
@@ -216,7 +216,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
 
     def test_insert_reports_listens_db_rows_after_history_delete(self):
         user = db_user.get_or_create(self.db_conn, 1, "user_1")
-        test_data = create_test_data_for_timescalelistenstore(user["musicbrainz_id"], user["id"])
+        test_data = create_test_data_for_listenstore(user["musicbrainz_id"], user["id"])
         self.assertEqual(len(self.ls.insert(test_data)), 5)
         self.assertEqual(self.ls.insert(test_data), [])
 
@@ -231,7 +231,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
 
     def test_insert_commits_in_chunks(self):
         user = db_user.get_or_create(self.db_conn, 1, "user_1")
-        test_data = create_test_data_for_timescalelistenstore(user["musicbrainz_id"], user["id"])
+        test_data = create_test_data_for_listenstore(user["musicbrainz_id"], user["id"])
         with patch.object(listens_db, "INSERT_BATCH_SIZE", 2):
             self.assertEqual(len(self.ls.insert(test_data)), 5)
         self.assertEqual(self._get_listen_count(user), 5)

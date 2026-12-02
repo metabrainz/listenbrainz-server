@@ -11,7 +11,7 @@ from sqlalchemy import text
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import external_service_oauth as db_oauth, listens as listens_db
-from listenbrainz.listenstore.tests.util import create_test_data_for_timescalelistenstore
+from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.tests.integration import IntegrationTestCase
 from listenbrainz.webserver import timescale_connection
 from listenbrainz.webserver.login import User
@@ -128,7 +128,7 @@ class UserViewsTestCase(IntegrationTestCase):
     def _create_test_data(self, user_name):
         min_ts = -1
         max_ts = -1
-        self.test_data = create_test_data_for_timescalelistenstore(user_name, 1)
+        self.test_data = create_test_data_for_listenstore(user_name, 1)
         for listen in self.test_data:
             if min_ts < 0 or listen.ts_since_epoch < min_ts:
                 min_ts = listen.ts_since_epoch

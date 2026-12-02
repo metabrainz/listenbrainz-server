@@ -16,7 +16,7 @@ from listenbrainz.db import listens as listens_db
 from listenbrainz.dumps.exceptions import SchemaMismatchException
 from listenbrainz.listenstore import LISTENS_DUMP_SCHEMA_VERSION, LISTEN_MINIMUM_DATE
 from listenbrainz.listenstore.dump_listenstore import DumpListenStore, LISTEN_DUMP_COLUMNS, SPARK_PAGE_COLUMNS
-from listenbrainz.listenstore.tests.util import create_test_data_for_timescalelistenstore, generate_data
+from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore, generate_data
 from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
 from listenbrainz.webserver import timescale_connection, redis_connection
@@ -34,7 +34,7 @@ class TestDumpListenStore(NonAPIIntegrationTestCase):
         self.testuser_id = self.testuser["id"]
 
     def _create_test_data(self, user_name, user_id, test_data_file_name=None):
-        test_data = create_test_data_for_timescalelistenstore(user_name, user_id, test_data_file_name)
+        test_data = create_test_data_for_listenstore(user_name, user_id, test_data_file_name)
         self.ls.insert(test_data)
         return len(test_data)
 
