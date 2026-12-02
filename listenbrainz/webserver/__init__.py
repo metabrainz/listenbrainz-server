@@ -231,8 +231,8 @@ def create_app(
     init_redis_connection(app.logger)
 
     # Listenstore
-    from listenbrainz.webserver.timescale_connection import init_timescale_connection
-    init_timescale_connection(app)
+    from listenbrainz.webserver.listenstore_connection import init_listenstore
+    init_listenstore(app)
 
     from listenbrainz.db import couchdb
     couchdb.init(

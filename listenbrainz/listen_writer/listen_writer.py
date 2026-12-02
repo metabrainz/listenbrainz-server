@@ -17,7 +17,7 @@ from more_itertools import chunked
 from listenbrainz import messybrainz
 from listenbrainz.listen import Listen
 from listenbrainz.rabbitmq import create_rabbitmq_connection, get_incoming_exchange, get_incoming_queue
-from listenbrainz.webserver import create_app, redis_connection, timescale_connection
+from listenbrainz.webserver import create_app, redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP
 
@@ -144,7 +144,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
 
         self.incoming_listens += len(data)
 
-        rows_inserted = timescale_connection._ts.insert(data)
+        rows_inserted = listenstore_connection.store.insert(data)
         if not rows_inserted:
             return len(data)
 

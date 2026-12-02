@@ -6,7 +6,7 @@ from listenbrainz.db.model.user_timeline_event import UserTimelineEventType
 from listenbrainz.webserver.decorators import crossdomain, api_listenstore_needed, api_listens_db_needed
 from brainzutils.ratelimit import ratelimit
 import listenbrainz.db.user as db_user
-from listenbrainz.webserver import db_conn, listens_conn, timescale_connection, API_PREFIX
+from listenbrainz.webserver import db_conn, listens_conn, listenstore_connection, API_PREFIX
 from listenbrainz.webserver.views.api_tools import (
     _parse_int_arg,
     get_non_negative_param,
@@ -192,7 +192,7 @@ def get_listens(user_name):
 
     to_ts = datetime.now()
     from_ts = to_ts - timedelta(minutes=minutes)
-    listens = timescale_connection._ts.fetch_listens(
+    listens = listenstore_connection.store.fetch_listens(
         user, from_ts=from_ts, to_ts=to_ts, limit=MAX_ITEMS_PER_GET
     )
     

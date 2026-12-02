@@ -4,11 +4,11 @@ from typing import Optional
 from listenbrainz.db import listens as listens_db
 from listenbrainz.listenstore import PostgresListenStore
 
-_ts: Optional[PostgresListenStore] = None
+store: Optional[PostgresListenStore] = None
 
 
-def init_timescale_connection(app):
-    global _ts
+def init_listenstore(app):
+    global store
 
     # LISTENSTORE_UP takes the listenstore offline for maintenance, the decorators in
     # listenbrainz.webserver.decorators then turn requests that need it away
@@ -22,10 +22,10 @@ def init_timescale_connection(app):
 
     while True:
         try:
-            _ts = PostgresListenStore(app.logger)
+            store = PostgresListenStore(app.logger)
             break
         except Exception:
             app.logger.error(f"Couldn't create PostgresListenStore instance (sleeping and trying again...):", exc_info=True)
             time.sleep(2)
 
-    return _ts
+    return store

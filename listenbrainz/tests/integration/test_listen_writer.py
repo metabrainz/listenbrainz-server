@@ -14,14 +14,14 @@ from listenbrainz.listen import Listen
 from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
-from listenbrainz.webserver import redis_connection, timescale_connection
+from listenbrainz.webserver import redis_connection, listenstore_connection
 
 
 class ListenWriterTestCase(NonAPIIntegrationTestCase):
 
     def setUp(self):
         super(ListenWriterTestCase, self).setUp()
-        self.ls = timescale_connection._ts
+        self.ls = listenstore_connection.store
         self.rs = redis_connection._redis
 
     def send_listen(self, user, filename):

@@ -458,8 +458,8 @@ def import_dump(private_archive, public_archive, public_mapping_archive,
                                  threads)
 
         if listen_archive:
-            from listenbrainz.webserver.timescale_connection import _ts as ls
-            ls.import_listens_dump(listen_archive, threads)
+            from listenbrainz.webserver.listenstore_connection import store
+            store.import_listens_dump(listen_archive, threads)
 
         if sample_archive:
             import_sample_data(sample_archive, threads)

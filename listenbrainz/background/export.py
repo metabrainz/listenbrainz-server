@@ -14,7 +14,7 @@ from listenbrainz.background.registry import task
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
     get_user_data_export_bucket, list_object_names
 from listenbrainz.listenstore.postgres_listenstore import LISTEN_COLUMNS_QUERY
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 
 BATCH_SIZE = 1000
 EXPORT_FAILED_PROGRESS = "Export failed, please try again."
@@ -148,7 +148,7 @@ def export_listens_for_time_range(listens_conn, file_path, user_id: int, start_t
         {"user_id": user_id, "start_time": start_time, "end_time": end_time}
     ) as result, open(file_path, "wb") as file:
         for partition in result.partitions():
-            metadata = timescale_connection._ts._fetch_mapping_metadata(partition, listens_conn)
+            metadata = listenstore_connection.store._fetch_mapping_metadata(partition, listens_conn)
             for row in partition:
                 meta = metadata.get((row.user_id, row.recording_msid, row.submitted_mbid))
                 track_metadata = row.data
@@ -169,7 +169,7 @@ def export_listens_for_user(export_id, db_conn, listens_conn, tmp_dir: str, user
     """ Export user's listens to files organized by year and month in jsonl format. """
     update_export_progress(db_conn, export_id, "Exporting user listens")
     files = []
-    first_listen, last_listen = timescale_connection._ts.get_timestamps_for_user(user_id)
+    first_listen, last_listen = listenstore_connection.store.get_timestamps_for_user(user_id)
     min_ts = max(start_time, first_listen) if start_time is not None else first_listen
     max_ts = min(end_time, last_listen) if end_time is not None else last_listen
     time_ranges = get_time_ranges_for_listens(min_ts, max_ts)

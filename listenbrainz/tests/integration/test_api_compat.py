@@ -29,7 +29,7 @@ from listenbrainz.db.lastfm_token import Token
 from listenbrainz.db.lastfm_user import User
 from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
 
 
@@ -45,7 +45,7 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
             self.lb_user['auth_token'],
         )
         self.log = logging.getLogger(__name__)
-        self.ls = timescale_connection._ts
+        self.ls = listenstore_connection.store
 
     def test_complete_workflow_json(self):
         """ Integration test for complete workflow to submit a listen using Last.fm compat api """
@@ -226,7 +226,7 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
         """If this listenstore is unavailable, performing a query that gets user information
            (touches the listenstore for user count) should return an error message in the
            requested format"""
-        timescale_connection._ts = None
+        listenstore_connection.store = None
 
         token = Token.generate(self.db_conn, self.lfm_user.api_key)
         token.approve(self.db_conn, self.lfm_user.name)
