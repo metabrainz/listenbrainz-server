@@ -1,4 +1,4 @@
--- For empty installations only. For existing data, copy the popularity schema from Timescale
+-- For empty installations only. For existing data, copy the popularity schema from the source database
 -- with pg_dump/pg_restore instead.
 BEGIN;
 CREATE SCHEMA popularity;
