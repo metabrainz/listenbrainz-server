@@ -55,10 +55,8 @@ def _listens_engine():
     return listens_db.engine
 
 
-class TimescaleListenStore:
-    '''
-        The listenstore implementation for the timescale DB.
-    '''
+class PostgresListenStore:
+    """Store and retrieve listens in PostgreSQL."""
 
     def __init__(self, logger):
         self.log = logger
@@ -393,7 +391,7 @@ class TimescaleListenStore:
             return self._listens_from_rows(connection, rows, user_id_map)
 
     def import_listens_dump(self, archive_path: str, threads: int = DUMP_DEFAULT_THREAD_COUNT):
-        """ Imports listens into TimescaleDB from a ListenBrainz listens dump .tar.zst archive.
+        """ Imports listens into the listens database from a ListenBrainz listens dump .tar.zst archive.
 
         Args:
             archive_path: the path to the listens dump .tar.zst archive to be imported
@@ -491,9 +489,7 @@ class TimescaleListenStore:
         return data
 
     def delete(self, user_id, created=None):
-        """Delete history only in the listens DB, retaining Timescale listens and metadata."""
-        # Keep the existing listenstore interface during migration; deletion and listen reads
-        # use the listens DB while ingestion still writes to both.
+        """Delete a user's listen history up to the given timestamp."""
         if created is None:
             created = datetime.now(tz=timezone.utc)
         listens_db.delete_user(user_id, created)

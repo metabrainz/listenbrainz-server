@@ -19,7 +19,7 @@ from listenbrainz.db.feedback import get_feedback_count_for_user, get_feedback_f
 from listenbrainz.db import year_in_music as db_year_in_music
 from listenbrainz.db.genre import get_tag_hierarchy_data
 from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
-from listenbrainz.listenstore.timescale_listenstore import ListenStoreException
+from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
 from listenbrainz.webserver.decorators import web_listenstore_needed
 from listenbrainz.webserver import timescale_connection, db_conn, listens_conn
 from listenbrainz.webserver.errors import APIBadRequest

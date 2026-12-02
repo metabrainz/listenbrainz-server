@@ -27,7 +27,7 @@ from werkzeug.exceptions import BadRequest
 
 import listenbrainz.db.user as db_user
 from listenbrainz.db.lastfm_session import Session
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import APICompatIntegrationTestCase
 from listenbrainz.webserver import timescale_connection
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR

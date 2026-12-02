@@ -7,16 +7,16 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
-from listenbrainz.listenstore.timescale_listenstore import EPOCH
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data, delete_listens
+from listenbrainz.listenstore.postgres_listenstore import EPOCH
+from listenbrainz.listenstore.utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
 from listenbrainz.webserver import timescale_connection, redis_connection
 
 
-class TestTimescaleUtils(NonAPIIntegrationTestCase):
+class TestListenStoreUtils(NonAPIIntegrationTestCase):
 
     def setUp(self):
-        super(TestTimescaleUtils, self).setUp()
+        super(TestListenStoreUtils, self).setUp()
         self.ls = timescale_connection._ts
         self.rs = redis_connection._redis
 
@@ -220,7 +220,6 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
         self.assertEqual(len(self.ls.insert(test_data)), 5)
         self.assertEqual(self.ls.insert(test_data), [])
 
-        # Timescale retains the deleted listens, so a re-import is only new in the listens DB
         self.ls.delete(user["id"])
         inserted = self.ls.insert(test_data)
         self.assertEqual(
@@ -236,7 +235,7 @@ class TestTimescaleUtils(NonAPIIntegrationTestCase):
             self.assertEqual(len(self.ls.insert(test_data)), 5)
         self.assertEqual(self._get_listen_count(user), 5)
 
-    @patch("listenbrainz.listenstore.timescale_utils.invalidate_user_listen_caches")
+    @patch("listenbrainz.listenstore.utils.invalidate_user_listen_caches")
     def test_delete_listens_invalidates_caches(self, mock_invalidate):
         user_1 = db_user.get_or_create(self.db_conn, 1, "user_1")
         user_2 = db_user.get_or_create(self.db_conn, 2, "user_2")

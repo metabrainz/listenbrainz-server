@@ -144,8 +144,8 @@ the database. If one exists, it is returned otherwise it inserts the hash and da
 MessyBrainz ID.
 
 Once the writer receives MSIDs from MessyBrainz, the MSID is added to the track metadata and the listen is inserted in the
-listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/listenbrainz/listenstore/timescale_listenstore.py#L263>`_
-listens based on a (user, timestamp, track_name) triplet i.e. at a given timestamp, a user can have a track entry only
+listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/db/listens.py#L26>`_
+listens based on a (user_id, listened_at, recording_msid) triplet i.e. at a given timestamp, a user can have a track entry only
 once. As you can see, listens of different tracks at the same timestamp are allowed for a user. The database returns the
 "unique" listens to the writer which publishes those to Unique queue.
 

@@ -13,7 +13,7 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 import listenbrainz.db.user_relationship as db_user_relationship
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_utils import delete_listens
+from listenbrainz.listenstore.utils import delete_listens
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver import redis_connection, timescale_connection
 from listenbrainz.webserver.listens_cache import _get_listens_cache_key

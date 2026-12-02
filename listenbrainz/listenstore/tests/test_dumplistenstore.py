@@ -17,7 +17,7 @@ from listenbrainz.dumps.exceptions import SchemaMismatchException
 from listenbrainz.listenstore import LISTENS_DUMP_SCHEMA_VERSION, LISTEN_MINIMUM_DATE
 from listenbrainz.listenstore.dump_listenstore import DumpListenStore, LISTEN_DUMP_COLUMNS, SPARK_PAGE_COLUMNS
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore, generate_data
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data, delete_listens
+from listenbrainz.listenstore.utils import recalculate_all_user_data, delete_listens
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
 from listenbrainz.webserver import timescale_connection, redis_connection
 
@@ -368,12 +368,6 @@ class TestDumpListenStore(NonAPIIntegrationTestCase):
                 [(listen.user_id, listen.recording_msid) for listen in listens],
                 dump_type
             )
-
-    # tests test_full_dump_listen_with_no_created
-    # and test_incremental_dumps_listen_with_no_created have been removed because
-    # with timescale all the missing inserted timestamps will have been
-    # been assigned sane created timestamps by the migration script
-    # and timescale will not allow blank created timestamps, so this test is pointless
 
     def test_import_listens(self):
         self._create_test_data(self.testuser_name, self.testuser_id)

@@ -27,7 +27,7 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db.lastfm_session import Session
 from listenbrainz.db.lastfm_token import Token
 from listenbrainz.db.lastfm_user import User
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver import timescale_connection
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
@@ -128,7 +128,7 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
         }
         self.assertEqual(expected, r.json)
 
-        # Check if listen reached the timescale listenstore
+        # Check if listen reached the listenstore
         time.sleep(0.5)
         recalculate_all_user_data()
 
@@ -275,7 +275,7 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(response['lfm']['@status'], 'ok')
         self.assertEqual(response['lfm']['scrobbles']['@accepted'], '1')
 
-        # Check if listen reached the timescale listenstore
+        # Check if listen reached the listenstore
         time.sleep(0.5)
         recalculate_all_user_data()
 
@@ -362,7 +362,7 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(response['lfm']['@status'], 'ok')
         self.assertEqual(response['lfm']['scrobbles']['@accepted'], '2')
 
-        # Check if listens reached the timescale listenstore
+        # Check if listens reached the listenstore
         time.sleep(0.5)
         recalculate_all_user_data()
 

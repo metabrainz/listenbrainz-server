@@ -13,7 +13,7 @@ from listenbrainz.db import listens as listens_db, user as db_user
 from listenbrainz.background.registry import task
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
     get_user_data_export_bucket, list_object_names
-from listenbrainz.listenstore.timescale_listenstore import LISTEN_COLUMNS_QUERY
+from listenbrainz.listenstore.postgres_listenstore import LISTEN_COLUMNS_QUERY
 from listenbrainz.webserver import timescale_connection
 
 BATCH_SIZE = 1000
