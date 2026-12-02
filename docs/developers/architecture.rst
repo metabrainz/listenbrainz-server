@@ -64,10 +64,9 @@ In production, webservers run uwsgi server to serve the flask application. In de
      - Production
      - Description
 
-   * - `timescale_writer <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L70>`__
-     - listenbrainz-timescale-writer-prod
-     - runs timescale writer which consumes listens from incoming rabbitmq queue, performs a messybrainz lookup and
-       inserts listens in the database.
+   * - `listen_writer <https://github.com/metabrainz/listenbrainz-server/blob/master/docker/docker-compose.yml#L153>`__
+     - listenbrainz-listen-writer-prod
+     - Consumes listens from the incoming RabbitMQ queue, looks up MessyBrainz IDs and writes listens to PostgreSQL.
 
    * - `spotify_reader <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L79>`__
      - listenbrainz-spotify-reader-prod

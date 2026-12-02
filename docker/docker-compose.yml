@@ -150,7 +150,7 @@ services:
       - lb_db
       - rabbitmq
 
-  timescale_writer:
+  listen_writer:
     image: web
     command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
     volumes:
