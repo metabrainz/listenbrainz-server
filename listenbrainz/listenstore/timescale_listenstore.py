@@ -42,7 +42,7 @@ LISTEN_COLUMNS_QUERY = """
          , (data->'additional_info'->>'recording_mbid')::UUID::TEXT AS submitted_mbid
 """
 
-# Listen.from_timescale arguments resolved by _fetch_mapping_metadata
+# Listen.from_db_row arguments resolved by _fetch_mapping_metadata
 MAPPING_METADATA_FIELDS = (
     "recording_mbid", "recording_name", "release_mbid", "release_group_mbid", "artist_mbids",
     "ac_names", "ac_join_phrases", "caa_id", "caa_release_mbid", "url_rels",
@@ -170,7 +170,7 @@ class TimescaleListenStore:
         submit = []
         created = datetime.now(tz=timezone.utc)
         for listen in listens:
-            listened_at, user_id, recording_msid, data = listen.to_timescale()
+            listened_at, user_id, recording_msid, data = listen.to_db_row()
             submit.append((listened_at, created, user_id, recording_msid, data))
 
         return listens_db.insert(submit)
@@ -252,7 +252,7 @@ class TimescaleListenStore:
         for row in rows:
             meta = metadata.get((row.user_id, row.recording_msid, row.submitted_mbid))
             mapping = {field: getattr(meta, field, None) for field in MAPPING_METADATA_FIELDS}
-            listens.append(Listen.from_timescale(
+            listens.append(Listen.from_db_row(
                 listened_at=row.listened_at,
                 user_id=row.user_id,
                 created=row.created,

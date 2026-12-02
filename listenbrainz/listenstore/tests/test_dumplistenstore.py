@@ -43,7 +43,7 @@ class TestDumpListenStore(NonAPIIntegrationTestCase):
         """
         submit = []
         for listen in listens:
-            listened_at, user_id, recording_msid, data = listen.to_timescale()
+            listened_at, user_id, recording_msid, data = listen.to_db_row()
             submit.append((listened_at, listen.inserted_timestamp, user_id, recording_msid, data))
         listens_db.insert(submit)
 
