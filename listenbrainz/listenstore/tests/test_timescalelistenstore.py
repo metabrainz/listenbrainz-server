@@ -9,20 +9,20 @@ from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.listen import Listen
-from listenbrainz.listenstore.tests.util import create_test_data_for_timescalelistenstore
+from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT, \
     TimescaleListenStore, REDIS_TOTAL_LISTEN_COUNT, EPOCH
 from listenbrainz.listenstore.timescale_utils import add_missing_to_listen_users_metadata, delete_listens
 from listenbrainz.webserver import create_app
 
 
-class TestTimescaleListenStore(DatabaseTestCase, TimescaleTestCase):
+class TestTimescaleListenStore(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.app = create_app()
         self.log = logging.getLogger(__name__)
         self.logstore = TimescaleListenStore(self.log)
@@ -38,12 +38,12 @@ class TestTimescaleListenStore(DatabaseTestCase, TimescaleTestCase):
         self.ctx.pop()
         self.logstore = None
         DatabaseTestCase.tearDown(self)
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
         cache._r.flushdb()
 
     def _create_test_data(self, user_name, user_id, test_data_file_name=None):
         """ Insert test listens, without a recalculation: counts and timestamps must be maintained at ingest """
-        test_data = create_test_data_for_timescalelistenstore(user_name, user_id, test_data_file_name)
+        test_data = create_test_data_for_listenstore(user_name, user_id, test_data_file_name)
         self.logstore.insert(test_data)
         return len(test_data)
 
@@ -145,7 +145,7 @@ class TestTimescaleListenStore(DatabaseTestCase, TimescaleTestCase):
 
     def test_fetch_listens_with_gaps(self):
         self._create_test_data(self.testuser_name, self.testuser_id,
-                               test_data_file_name='timescale_listenstore_test_listens_over_greater_time_range.json')
+                               test_data_file_name='listenstore_test_listens_over_greater_time_range.json')
 
         # test from_ts with gaps
         from_ts = datetime.fromtimestamp(1399999999, timezone.utc)
@@ -399,7 +399,7 @@ class TestTimescaleListenStore(DatabaseTestCase, TimescaleTestCase):
         self._create_test_data(
             self.testuser["musicbrainz_id"],
             self.testuser["id"],
-            "timescale_listenstore_test_listens_2.json",
+            "listenstore_test_listens_2.json",
         )
         min_ts, max_ts = self.logstore.get_timestamps_for_user(self.testuser["id"])
         self.assertEqual(datetime.fromtimestamp(1400000500, timezone.utc), max_ts)
@@ -412,7 +412,7 @@ class TestTimescaleListenStore(DatabaseTestCase, TimescaleTestCase):
         self._create_test_data(
             self.testuser["musicbrainz_id"],
             self.testuser["id"],
-            "timescale_listenstore_test_listens_2.json",
+            "listenstore_test_listens_2.json",
         )
         from_ts = datetime.fromtimestamp(1400000300, timezone.utc)
         listens = self.logstore.fetch_listens(user=self.testuser, from_ts=from_ts, limit=1)

@@ -39,7 +39,7 @@ import listenbrainz.dumps.manager as dump_manager
 from listenbrainz.db.dump_entry import add_dump_entry, get_dump_entries, get_dump_entry
 from listenbrainz.db.model.feedback import Feedback
 from listenbrainz.db.model.recommendation_feedback import RecommendationFeedbackSubmit
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.dumps.cleanup import _cleanup_dumps, select_expired_dumps
 from listenbrainz.listenstore.tests.util import generate_data
 from listenbrainz.utils import create_path
@@ -154,11 +154,11 @@ def test_list_expired_dumps_prints_expired_names_only(monkeypatch, capsys):
     assert stdout.split() == ['listenbrainz-dump-1-20180312-000001-db']
 
 
-class DumpManagerTestCase(DatabaseTestCase, TimescaleTestCase):
+class DumpManagerTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.app = create_app()
         self.tempdir = tempfile.mkdtemp()
         self.tempdir_private = tempfile.mkdtemp()
@@ -169,7 +169,7 @@ class DumpManagerTestCase(DatabaseTestCase, TimescaleTestCase):
 
     def tearDown(self):
         DatabaseTestCase.tearDown(self)
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
         shutil.rmtree(self.tempdir)
 
     @pytest.fixture(autouse=True)

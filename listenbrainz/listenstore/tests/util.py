@@ -42,8 +42,8 @@ def to_epoch(date):
     return int((date - datetime.fromtimestamp(0, timezone.utc)).total_seconds())
 
 
-def create_test_data_for_timescalelistenstore(user_name: str, user_id: int, test_data_file_name: str = None):
-    """Create listens for timescalelistenstore tests.
+def create_test_data_for_listenstore(user_name: str, user_id: int, test_data_file_name: str = None):
+    """Create listens for listenstore tests.
 
     From a json file in testdata it creates Listen objects with a specified user_name for tests.
 
@@ -51,13 +51,13 @@ def create_test_data_for_timescalelistenstore(user_name: str, user_id: int, test
         user_name: MusicBrainz username of a user.
         user_id: listenbrainz row id of the user
         test_data_file_name: If specified use the given file to create Listen objects.
-                                   DEFAULT = 'timescale_listenstore_test_listens.json'
+                                   DEFAULT = 'listenstore_test_listens.json'
 
     Returns:
         A list of Listen objects.
     """
     if not test_data_file_name:
-        test_data_file_name = 'timescale_listenstore_test_listens.json'
+        test_data_file_name = 'listenstore_test_listens.json'
 
     test_data_file = os.path.join(TEST_DATA_PATH, test_data_file_name)
     with open(test_data_file, 'r') as f:
