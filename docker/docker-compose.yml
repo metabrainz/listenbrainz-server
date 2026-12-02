@@ -4,7 +4,7 @@
 
 volumes:
   redis:
-  postgres:
+  postgres14:
   rabbitmq:
   # The contents of /root, so that bash and ipython can store history
   web_home:
@@ -22,7 +22,7 @@ services:
   lb_db:
     image: postgres:14
     volumes:
-      - postgres:/var/lib/postgresql/data:z
+      - postgres14:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:7432:5432"
     environment:
