@@ -48,6 +48,7 @@
         </filter>
         {% if scene == "close" %}<clipPath id="sleeve1"><polygon points="76,167 820,119 873,857 139,908" /></clipPath>{% endif %}
         {% if scene == "vinyl" %}
+        <clipPath id="vinyl-sleeve1"><polygon points="118.71,317.20 451.04,171.35 602.45,502.24 277.35,644.92" /></clipPath>
         <clipPath id="vinyl-sleeve2"><polygon points="540.20,-32.79 876.69,84.47 760.70,411.37 423.96,294.02" /></clipPath>
         <clipPath id="vinyl-sleeve3"><polygon points="194.41,423.83 555.12,505.35 473.26,862.28 113.84,775.13" /></clipPath>
         {% endif %}
@@ -67,7 +68,7 @@
         <g clip-path="url(#sleeve1)">{{ render_lp_image(0, 0, 100, 100, "matrix(7.44495,-0.47464,0.55387,7.43644,75.87977,166.91620)", images[0]) }}</g>
     {% elif scene == "vinyl" %}
         {{ render_lp_image(0, 0, 100, 100, "matrix(2.68975,2.34465,-2.19240,2.71005,673.63250,256.26500)", images[4]) }}
-        {{ render_lp_image(0, 0, 100, 100, "matrix(3.23785,-1.42100,1.54280,3.18710,125.46750,319.69500)", images[3]) }}
+        <g clip-path="url(#vinyl-sleeve1)">{{ render_lp_image(0, 0, 100, 100, "matrix(3.23785,-1.42100,1.54280,3.18710,125.46750,319.69500)", images[3]) }}</g>
         <g clip-path="url(#vinyl-sleeve2)">{{ render_lp_image(0, 0, 100, 100, "matrix(3.34950,1.16725,-1.12653,3.17476,535.35000,-29.18750)", images[1]) }}</g>
         <g clip-path="url(#vinyl-sleeve3)">{{ render_lp_image(0, 0, 100, 100, "matrix(3.49698,0.84793,-0.80652,3.51657,200.47198,419.77500)", images[0]) }}</g>
         {{ render_lp_image(0, 0, 100, 100, "matrix(2.65657,2.50531,-2.55423,2.68208,128.18360,441.81880)", images[2]) }}
