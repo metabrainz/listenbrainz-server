@@ -4,7 +4,7 @@
 
 volumes:
   redis:
-  timescaledb:
+  postgres:
   rabbitmq:
   # The contents of /root, so that bash and ipython can store history
   web_home:
@@ -20,9 +20,9 @@ services:
       - redis:/data:z
 
   lb_db:
-    image: timescale/timescaledb:latest-pg14
+    image: postgres:14
     volumes:
-      - timescaledb:/var/lib/postgresql/data:z
+      - postgres:/var/lib/postgresql/data:z
     ports:
       - "127.0.0.1:7432:5432"
     environment:

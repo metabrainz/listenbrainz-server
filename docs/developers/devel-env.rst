@@ -219,8 +219,13 @@ required dependencies and builds the services.
 Initialize ListenBrainz databases
 ---------------------------------
 
-Your development environment needs some specific databases to work. Before
-proceeding, run these commands to initialize the databases.
+Development uses PostgreSQL 14 with a Compose volume named ``postgres``.
+If you have data in a previous database volume that you want to keep, stop
+writes and make logical backups of ``listenbrainz``, ``listenbrainz_listens``
+and their roles before recreating ``lb_db``. Restore them into the new volume
+and verify your users and listen counts.
+
+For a fresh installation, initialize the databases with these commands.
 
 .. code-block:: bash
 
