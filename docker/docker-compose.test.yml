@@ -2,6 +2,9 @@
 # directory that this file is in (`docker/`) and so probably need to start with
 # `../` to refer to a directory in the main code checkout
 
+volumes:
+  postgres14_test:
+
 services:
 
   clickhouse:
@@ -19,6 +22,8 @@ services:
   lb_db:
     image: postgres:14
     command: postgres -F
+    volumes:
+      - postgres14_test:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: 'postgres'
 
