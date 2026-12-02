@@ -1,4 +1,4 @@
--- Add the keys, constraints and indexes of the mapping tables copied from Timescale's public schema,
+-- Add the keys, constraints and indexes of the mapping tables copied from the source database's public schema,
 -- after their data has been copied in. See 2026-10-02-move-mapping-tables.md.
 BEGIN;
 
