@@ -107,6 +107,16 @@ $checkbox-size: 40px;
     background: none;
     padding: 0;
     width: 100%;
+    cursor: pointer;
+
+    &:disabled {
+      cursor: not-allowed;
+    }
+
+    // Let the button handle clicks instead of activating the hidden radio.
+    label {
+      pointer-events: none;
+    }
   }
 
   .music-service-option {
