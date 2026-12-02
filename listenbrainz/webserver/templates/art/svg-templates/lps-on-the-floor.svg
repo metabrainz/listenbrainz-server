@@ -51,7 +51,7 @@
         <clipPath id="close-sleeve6"><polygon points="659.83,544.12 912.06,463.55 997.34,752.04 749.48,824.75" /></clipPath>
         {% endif %}
         {% if scene == "vinyl" %}
-        <clipPath id="vinyl-sleeve1"><polygon points="118.71,317.20 451.04,171.35 602.45,502.24 277.35,644.92" /></clipPath>
+        <clipPath id="vinyl-sleeve1"><polygon points="120.89,321.71 453.11,175.90 597.49,491.40 276.03,642.20" /></clipPath>
         <clipPath id="vinyl-sleeve2"><polygon points="540.20,-32.79 876.69,84.47 760.70,411.37 423.96,294.02" /></clipPath>
         <clipPath id="vinyl-sleeve3"><polygon points="194.41,423.83 555.12,505.35 473.26,862.28 113.84,775.13" /></clipPath>
         {% endif %}
