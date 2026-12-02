@@ -6,7 +6,6 @@ from random import randint
 import amqp
 import orjson
 from flask import current_app
-from kombu import Queue, Exchange
 from kombu.entity import PERSISTENT_DELIVERY_MODE
 
 import listenbrainz.db.user as db_user

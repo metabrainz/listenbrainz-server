@@ -189,7 +189,11 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
 
         if monotonic() > self.metric_submission_time:
             self.metric_submission_time += METRIC_UPDATE_INTERVAL
-            metrics.set("listen_writer", incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
+            timestamp = time.time_ns()
+            # Keep existing dashboards current while they migrate to the listen_writer measurement.
+            for measurement in ("listen_writer", "timescale_writer"):
+                metrics.set(measurement, timestamp=timestamp,
+                            incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
             self.incoming_listens = 0
             self.unique_listens = 0
 
