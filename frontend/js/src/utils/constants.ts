@@ -39,7 +39,7 @@ export enum FlairDisplayPreferenceEnum {
   NoAnimations = "no_animations",
   Disabled = "disabled",
 }
-export type FlairDisplayPreference = `${FlairDisplayPreferenceEnum}`; 
+export type FlairDisplayPreference = `${FlairDisplayPreferenceEnum}`;
 
 // Note: This UUID regexp has a capturing group but no start or end of string character to make it reusable
 const uuid = "([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"
