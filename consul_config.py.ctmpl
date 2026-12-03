@@ -334,8 +334,8 @@ CLICKHOUSE_HOST = "{{.Address}}"
 CLICKHOUSE_PORT = {{.Port}}
 {{end}}
 {{else}}
-CLICKHOUSE_HOST = "SERVICEDOESNOTEXIST_clickhouse-listenbrainz"
-CLICKHOUSE_PORT = "SERVICEDOESNOTEXIST_clickhouse-listenbrainz"
+CLICKHOUSE_HOST = None
+CLICKHOUSE_PORT = None
 {{end}}
 CLICKHOUSE_DATABASE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_database" (env "DEPLOY_ENV")) "default" }}'''
 CLICKHOUSE_USERNAME = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_username" (env "DEPLOY_ENV")) "default" }}'''
