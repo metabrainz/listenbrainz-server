@@ -15,7 +15,7 @@ from kombu import pools
 
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
-from data.model.synapse_event import (
+from synapse_events.listenbrainz import (
     Actor, CritiqueBrainzReviewEvent, FollowEvent, NotificationEvent, Recording,
 )
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
