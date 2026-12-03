@@ -1,0 +1,76 @@
+{
+  "listens": [
+    {
+      "listened_at": 1748967954,
+      "track_metadata": {
+        "additional_info": {
+          "artist_names": [
+            "The Mamas & The Papas"
+          ],
+          "discnumber": 1,
+          "duration_ms": 162373,
+          "isrc": "USMC16532697",
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/4s6LhHAV5SEsOV0lC2tjvJ",
+          "release_artist_name": "The Mamas & The Papas",
+          "release_artist_names": [
+            "The Mamas & The Papas"
+          ],
+          "spotify_album_artist_ids": [
+            "https://open.spotify.com/artist/1bs7HoMkSyQwcobCpE9KpN"
+          ],
+          "spotify_album_id": "https://open.spotify.com/album/76oMr4Y2pOtcrvZLc2ZikF",
+          "spotify_artist_ids": [
+            "https://open.spotify.com/artist/1bs7HoMkSyQwcobCpE9KpN"
+          ],
+          "spotify_id": "https://open.spotify.com/track/4s6LhHAV5SEsOV0lC2tjvJ",
+          "submission_client": "ListenBrainz Archive Importer",
+          "tracknumber": 7
+        },
+        "artist_name": "The Mamas & The Papas",
+        "release_name": "If You Can Believe Your Eyes & Ears",
+        "track_name": "California Dreamin'"
+      }
+    },
+    {
+      "listened_at": 1748964167,
+      "track_metadata": {
+        "additional_info": {
+          "artist_names": [
+            "The Stranglers"
+          ],
+          "discnumber": 1,
+          "duration_ms": 206760,
+          "isrc": "GBAYE8100053",
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/2AX5E86cn9n2dgioZEjirI",
+          "release_artist_name": "The Stranglers",
+          "release_artist_names": [
+            "The Stranglers"
+          ],
+          "spotify_album_artist_ids": [
+            "https://open.spotify.com/artist/0RUEHcBiENFEqxgicqS2ig"
+          ],
+          "spotify_album_id": "https://open.spotify.com/album/3bosyDPGOYmLnwMNhU06Rx",
+          "spotify_artist_ids": [
+            "https://open.spotify.com/artist/0RUEHcBiENFEqxgicqS2ig"
+          ],
+          "spotify_id": "https://open.spotify.com/track/2AX5E86cn9n2dgioZEjirI",
+          "submission_client": "ListenBrainz Archive Importer",
+          "tracknumber": 9
+        },
+        "artist_name": "The Stranglers",
+        "release_name": "La Folie",
+        "track_name": "Golden Brown"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 2,
+    "detailed_message": "",
+    "filename": "listenbrainz_export.zip",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}

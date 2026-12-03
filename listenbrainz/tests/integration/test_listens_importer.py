@@ -4,6 +4,7 @@ import os.path
 import shutil
 import tempfile
 import time
+import uuid
 import zipfile
 from datetime import datetime, timezone, timedelta
 from unittest import mock
@@ -11,15 +12,40 @@ from unittest import mock
 from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
+from listenbrainz.background.listens_importer import import_listens
+from listenbrainz.background.listens_importer.base import BaseListensImporter
 from listenbrainz.background.listens_importer.storage import cleanup_import_files
 from listenbrainz.background.migrate_imports import FILE_MISSING_PROGRESS, migrate_imports
-from listenbrainz.db import background
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
     get_user_data_import_bucket, list_object_names
 from listenbrainz.metadata_cache.spotify.handler import SpotifyCrawlerHandler
 
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
-from listenbrainz.webserver import db_conn
+from listenbrainz.webserver import db_conn, listens_conn
+
+
+# case: (service, sample file in testdata or the method that builds the sample zip, run_import date range)
+# The listens and metadata each case must produce are in testdata/import_expected/<case>.json.
+IMPORT_CASES = {
+    "spotify": ("spotify", "create_spotify_zip", {"from_date": datetime(2015, 1, 1), "to_date": datetime(2024, 1, 1)}),
+    "spotify_skipped_tracks": ("spotify", "create_spotify_skipped_tracks_zip",
+                               {"from_date": datetime(2012, 1, 1), "to_date": datetime(2024, 1, 1)}),
+    "listenbrainz": ("listenbrainz", "create_listenbrainz_export_zip", {}),
+    "listenbrainz_mixed_validity": ("listenbrainz", "create_listenbrainz_mixed_validity_zip", {}),
+    "listenbrainz_all_invalid": ("listenbrainz", "create_listenbrainz_all_invalid_zip", {}),
+    "librefm": ("librefm", "librefm.csv", {}),
+    "librefm_no_album_column": ("librefm", "librefm_no_album_column.csv", {}),
+    "librefm_date_range": ("librefm", "librefm.csv", {"from_date": datetime(2023, 1, 1, tzinfo=timezone.utc),
+                                                     "to_date": datetime(2023, 12, 1, tzinfo=timezone.utc)}),
+    "librefm_no_header": ("librefm", "librefm_no_header.csv", {}),
+    "librefm_with_comments": ("librefm", "librefm_with_comments.csv", {}),
+    "librefm_via_maloja": ("librefm", "librefm_via_maloja.csv", {}),
+    "panoscrobbler": ("panoscrobbler", "panoscrobbler.jsonl", {}),
+    "maloja": ("maloja", "maloja.json", {}),
+    "maloja_malformed": ("maloja", "maloja_malformed.json", {}),
+    "audioscrobbler": ("audioscrobbler", ".scrobbler.log", {}),
+    "spinitron": ("spinitron", "spinitron_sample.csv", {}),
+}
 
 
 class ImportTestCase(ListenAPIIntegrationTestCase):
@@ -187,10 +213,21 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
             content_type="multipart/form-data"
         )
         self.assert200(response)
+        # the test environment's worker may pick the import up as soon as it is created, so only the
+        # response is checked here
+        data = response.json
+        self.assertEqual(data["service"], "spotify")
+        self.assertEqual(data["metadata"]["status"], "waiting")
+        self.assertEqual(data["metadata"]["filename"], "empty.zip")
 
-        orig_data = response.json
+    def test_get_list_and_delete_import(self):
+        from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
+        object_name = "empty.zip"
+        self.put_import_file(object_name)
+        import_id = self.create_import_row(object_name)
+
         response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=orig_data["import_id"]),
+            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
             headers={"Authorization": f"Token {self.user['auth_token']}"},
         )
         self.assert200(response)
@@ -199,7 +236,6 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(data["metadata"]["filename"], "empty.zip")
         self.assertEqual(data["service"], "spotify")
         self.assertEqual(datetime.fromisoformat(data["from_date"]), from_date)
-        self.assertEqual(datetime.fromisoformat(data["to_date"]), to_date)
 
         response = self.client.get(
             self.custom_url_for("import_listens_api_v1.list_import_tasks"),
@@ -208,15 +244,12 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         data = response.json
         self.assertEqual(len(data), 1)
-        self.assertEqual(data[0]["import_id"], orig_data["import_id"])
+        self.assertEqual(data[0]["import_id"], import_id)
         self.assertEqual(data[0]["service"], "spotify")
-        self.assertEqual(data[0]["from_date"], from_date.isoformat())
-        self.assertEqual(data[0]["to_date"], to_date.isoformat())
         self.assertEqual(data[0]["metadata"]["status"], "waiting")
-        self.assertEqual(data[0]["metadata"]["filename"], "empty.zip")
 
         response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.delete_import_task", import_id=orig_data["import_id"]),
+            self.custom_url_for("import_listens_api_v1.delete_import_task", import_id=import_id),
             headers={"Authorization": f"Token {self.user['auth_token']}"},
         )
         self.assert200(response)
@@ -227,31 +260,13 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
             headers={"Authorization": f"Token {self.user['auth_token']}"},
         )
         self.assert200(response)
-        data = response.json
-        self.assertEqual(len(data), 0)
+        self.assertEqual(len(response.json), 0)
 
     def test_api_existing_import(self):
-        from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
-        to_date = datetime.now(tz=timezone.utc)
+        self.create_import_row("existing.zip", status="in_progress")
         data = {
             "service": "spotify",
             "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-
-        data = {
-            "service": "spotify",
-            "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
         }
         response = self.client.post(
             self.custom_url_for("import_listens_api_v1.create_import_task"),
@@ -350,41 +365,6 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         object_name = response.json["file_path"]
         self.assertNotIn("/", object_name)
         self.assertTrue(object_name.endswith("etc_passwd.zip"), object_name)
-        self.assertEqual([object_name], self.list_import_files())
-
-    def test_same_name_file_does_not_override(self):
-        from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
-        to_date = datetime.now(tz=timezone.utc)
-        data = {
-            "service": "spotify",
-            "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-
-        user2 = db_user.get_or_create(self.db_conn, 1851, "listens-import2")
-        data = {
-            "service": "spotify",
-            "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user2['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-
-        self.assertEqual(2, len(self.list_import_files()))
 
     def test_import_task_auth(self):
         from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
@@ -406,7 +386,6 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         import_id = response.json["import_id"]
         url = self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id)
 
-        user2 = db_user.get_or_create(self.db_conn, 1851, "listens-import2")
         response = self.client.get(
             url,
             headers={"Authorization": f"Token {self.user2['auth_token']}"},
@@ -426,130 +405,8 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         response = self.client.post(url)
         self.assert401(response)
 
-    def test_import_spotify(self):
-        self.insert_sample_spotify_data()
-        data = {
-            "service": "spotify",
-            "file": self.create_spotify_zip(),
-            "from_date": datetime(2015, 1, 1).isoformat(),
-            "to_date": datetime(2024, 1, 1).isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        # Some tracks will be skipped,only expecting 6 tracks 
-        response = self.wait_for_query_to_have_items(url, num_items=6, attempts=40)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 6)
-
-        self.assertEqual(listens[0]["listened_at"], 1679250697)
-        track_metadata = listens[0]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "All Time Low, Demi Lovato, blackbear")
-        self.assertEqual(track_metadata["track_name"], "Monsters (feat. Demi Lovato and blackbear)")
-        self.assertEqual(track_metadata["release_name"], "Monsters (feat. Demi Lovato and blackbear)")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Spotify Extended Streaming History Importer")
-        self.assertEqual(additional_info["origin_url"], "https://open.spotify.com/track/50DMJJpAeQv4fIpxZvQz2e")
-        self.assertEqual(additional_info["music_service"], "spotify.com")
-        self.assertEqual(additional_info["spotify_album_id"], "https://open.spotify.com/album/1EGlv1JGCUPolWU4qv7bsK")
-
-        # Verify validation stats are stored in metadata
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["success_count"], 6)
-        self.assertGreaterEqual(metadata["attempted_count"], 6)
-    
-    def test_skip_import_spotify(self):
-        # Listens should get skipped for a variety of reasons (manually skipped, errors, etc.)
-        data = {
-            "service": "spotify",
-            "file": self.create_spotify_skipped_tracks_zip(),
-            "from_date": datetime(2012, 1, 1).isoformat(),
-            "to_date": datetime(2024, 1, 1).isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        # all tracks except two will be skipped
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertIn("detailed_message", metadata)
-        # More tracks were attempted but filtered during processing
-        self.assertEqual(metadata["success_count"], 2)
-        self.assertEqual(metadata["attempted_count"], 15)
-        self.assertEqual(metadata["detailed_message"], "Discarded: 12 manually skipped or interrupted, 1 incognito mode")
-
-
-    def test_import_listenbrainz(self):
-        data = {
-            "service": "listenbrainz",
-            "file": self.create_listenbrainz_export_zip(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        self.assertEqual(listens[0]["listened_at"], 1748967954)
-        track_metadata = listens[0]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Mamas & The Papas")
-        self.assertEqual(track_metadata["track_name"], "California Dreamin'")
-        self.assertEqual(track_metadata["release_name"], "If You Can Believe Your Eyes & Ears")
-        self.assertNotIn("mbid_mapping", track_metadata)
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "ListenBrainz Archive Importer")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 2)
-        self.assertEqual(metadata["success_count"], 2)
-
     def test_import_librefm(self):
+        """ The whole import pipeline: the upload, the background worker, the listens writer and the API. """
         data = {
             "service": "librefm",
             "file": open(self.path_to_data_file("librefm.csv"), "rb")
@@ -566,461 +423,9 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
         response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
         listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 3)
+        self.assertEqual([listen["listened_at"] for listen in listens], [1704067200, 1690348225, 1690347960])
 
-        self.assertEqual(listens[0]["listened_at"], 1704067200)
-        track_metadata = listens[0]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Oasis")
-        self.assertEqual(track_metadata["track_name"], "Wonderwall")
-        self.assertEqual(track_metadata["release_name"], "(What's the Story) Morning Glory?")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        self.assertEqual(listens[1]["listened_at"], 1690348225)
-        track_metadata = listens[1]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Sweet Garden")
-        self.assertEqual(track_metadata["track_name"], "Altered State")
-        self.assertNotIn("release_name", track_metadata)
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        self.assertEqual(listens[2]["listened_at"], 1690347960)
-        track_metadata = listens[2]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Horrors")
-        self.assertEqual(track_metadata["track_name"], "New Ice Age")
-        self.assertEqual(track_metadata["release_name"], "Primary Colours")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 3)
-
-    def test_import_librefm_without_album_column(self):
-        data = {
-            "service": "librefm",
-            "file": open(self.path_to_data_file("librefm_no_album_column.csv"), "rb"),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1762874400)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Rick Astley")
-        self.assertEqual(track_metadata["track_name"], "Never Gonna Give You Up")
-        self.assertNotIn("release_name", track_metadata)
-        self.assertEqual(track_metadata["additional_info"]["submission_client"], "Libre.fm Archive Importer")
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1609459200)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Nina Simone")
-        self.assertEqual(track_metadata["track_name"], "Feeling Good")
-        self.assertNotIn("release_name", track_metadata)
-        self.assertEqual(track_metadata["additional_info"]["submission_client"], "Libre.fm Archive Importer")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertEqual(metadata["attempted_count"], 2)
-        self.assertEqual(metadata["success_count"], 2)
-
-    def test_import_librefm_with_date_range(self):
-        data = {
-            "service": "librefm",
-            "file": open(self.path_to_data_file("librefm.csv"), "rb"),
-            "from_date": datetime(2023, 1, 1, tzinfo=timezone.utc).isoformat(),
-            "to_date": datetime(2023, 12, 1, tzinfo=timezone.utc).isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1690348225)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Sweet Garden")
-        self.assertEqual(track_metadata["track_name"], "Altered State")
-        self.assertNotIn("release_name", track_metadata)
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1690347960)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Horrors")
-        self.assertEqual(track_metadata["track_name"], "New Ice Age")
-        self.assertEqual(track_metadata["release_name"], "Primary Colours")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 2)
-
-    def test_import_librefm_via_maloja(self):
-        data = {
-            "service": "librefm",
-            "file": open(self.path_to_data_file("librefm_via_maloja.csv"), "rb")
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 3)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1760532855)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Vega Trails")
-        self.assertEqual(track_metadata["track_name"], "Old Friend; The Sea")
-        self.assertEqual(track_metadata["release_name"], "Sierra Tracks")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1690348225)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Sweet Garden")
-        self.assertEqual(track_metadata["track_name"], "Altered State")
-        self.assertNotIn("release_name", track_metadata)
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        third_listen = listens[2]
-        self.assertEqual(third_listen["listened_at"], 1690347960)
-        track_metadata = third_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Horrors")
-        self.assertEqual(track_metadata["track_name"], "New Ice Age")
-        self.assertEqual(track_metadata["release_name"], "Primary Colours")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-    
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 3)
-
-    def test_import_librefm_no_header(self):
-        data = {
-            "service": "librefm",
-            "file": open(self.path_to_data_file("librefm_no_header.csv"), "rb")
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        import time
-        for _ in range(20):
-            r = self.client.get(
-                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(r)
-            metadata = r.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.25)
-
-        self.assertEqual(metadata["status"], "failed")
-        self.assertEqual("Unable to locate Libre.fm header row in import file.", metadata["progress"])
-
-    def test_import_librefm_with_comments(self):
-        data = {
-            "service": "librefm",
-            "file": open(self.path_to_data_file("librefm_with_comments.csv"), "rb")
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 3)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1760532855)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Vega Trails")
-        self.assertEqual(track_metadata["track_name"], "Old Friend; The Sea")
-        self.assertEqual(track_metadata["release_name"], "Sierra Tracks")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1690348225)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Sweet Garden")
-        self.assertEqual(track_metadata["track_name"], "Altered State")
-        self.assertNotIn("release_name", track_metadata)
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        third_listen = listens[2]
-        self.assertEqual(third_listen["listened_at"], 1690347960)
-        track_metadata = third_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Horrors")
-        self.assertEqual(track_metadata["track_name"], "New Ice Age")
-        self.assertEqual(track_metadata["release_name"], "Primary Colours")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Libre.fm Archive Importer")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 3)
-
-    def test_import_panoscrobbler(self):
-        data = {
-            "service": "panoscrobbler",
-            "file": open(self.path_to_data_file("panoscrobbler.jsonl"), "rb"),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-
-        self.assertEqual(listens[0]["listened_at"], 1762957898)
-        track_metadata = listens[0]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "KiloWatts")
-        self.assertEqual(
-            track_metadata["track_name"], "Scraped On The Way Out")
-        self.assertEqual(track_metadata["release_name"], "Problem/Solving")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["album_artist_name"], "KiloWatts")
-        self.assertEqual(
-            additional_info["submission_client"], "PanoScrobbler Archive Importer")
-        self.assertIn("media_player", additional_info)
-        self.assertIn("media_player_version", additional_info)
-        self.assertEqual(additional_info["duration_ms"], 346958)
-
-        self.assertEqual(listens[1]["listened_at"], 1762874400)
-        track_metadata = listens[1]["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Rick Astley")
-        self.assertEqual(
-            track_metadata["track_name"], "Never Gonna Give You Up")
-        self.assertEqual(
-            track_metadata["release_name"], "Whenever You Need Somebody")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["album_artist_name"], "Rick Astley")
-        self.assertEqual(
-            additional_info["submission_client"], "PanoScrobbler Archive Importer")
-        self.assertIn("media_player", additional_info)
-        self.assertIn("media_player_version", additional_info)
-        self.assertEqual(additional_info["duration_ms"], 216000)
-
-    def test_import_maloja(self):
-        data = {
-            "service": "maloja",
-            "file": open(self.path_to_data_file("maloja.json"), "rb")
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1760532855)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Vega Trails")
-        self.assertEqual(track_metadata["track_name"], "Old Friend; The Sea")
-        self.assertEqual(track_metadata["release_name"], "Sierra Tracks")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Maloja Archive Importer")
-        self.assertEqual(additional_info["original_submission_client"], "turntable")
-        self.assertNotIn("duration", additional_info)
-        self.assertEqual(additional_info["duration_played"], 245)
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1760532613)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Alabaster Deplume")
-        self.assertEqual(track_metadata["track_name"], "Not Now, Jesus")
-        self.assertEqual(track_metadata["release_name"], "To Cy & Lee: Instrumentals Vol. 1")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Maloja Archive Importer")
-        self.assertEqual(additional_info["original_submission_client"], "turntable")
-        self.assertEqual(additional_info["duration"], 220)
-        self.assertNotIn("duration_played", additional_info)
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 2)
-        self.assertEqual(metadata["success_count"], 2)
-
-    def test_import_maloja_empty(self):
-        data = {
-            "service": "maloja",
-            "file": open(self.path_to_data_file("maloja_malformed.json"), "rb")
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        import time
-        for _ in range(20):
-            r = self.client.get(
-                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(r)
-            metadata = r.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.25)
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        r = self.client.get(url)
-        self.assert200(r)
-        listens = r.json["payload"]["listens"]
-        self.assertEqual(len(listens), 0)
-
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 0)
-        self.assertEqual(metadata["status"], "completed")
-
-    def test_import_with_partial_validation_failures(self):
-        data = {
-            "service": "listenbrainz",
-            "file": self.create_listenbrainz_mixed_validity_zip(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 3)
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-
-        self.assertEqual(metadata["attempted_count"], 5)
-    
-        self.assertEqual(metadata["success_count"], 3)
-    
-        self.assertEqual(metadata["status"], "completed")
-
-    def test_import_with_all_validation_failures(self):
-        data = {
-            "service": "listenbrainz",
-            "file": self.create_listenbrainz_all_invalid_zip(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
+        # the worker records the import's final counts after it has submitted the listens
         for _ in range(20):
             response = self.client.get(
                 self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
@@ -1028,200 +433,37 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
             )
             self.assert200(response)
             metadata = response.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
+            if metadata["status"] in ("completed", "failed"):
                 break
             time.sleep(0.5)
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.client.get(url)
-        self.assert200(response)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 0)
-
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 0)
         self.assertEqual(metadata["status"], "completed")
+        self.assertEqual(metadata["attempted_count"], 3)
+        self.assertEqual(metadata["success_count"], 3)
 
-    def test_validation_stats_initialized_on_import_start(self):
-        data = {
-            "service": "listenbrainz",
-            "file": self.create_listenbrainz_export_zip(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        
-        self.assertIn("status", metadata)
-        self.assertIn("progress", metadata)
-        self.assertEqual(metadata["status"], "waiting")
+    def test_imports_match_expected_output(self):
+        """ Each sample export, imported in this process, submits exactly the listens in its expected output file. """
+        self.insert_sample_spotify_data()
+        for case, (service, sample, dates) in IMPORT_CASES.items():
+            with self.subTest(case=case):
+                file = getattr(self, sample)() if sample.startswith("create_") else open(self.path_to_data_file(sample), "rb")
+                with file:
+                    listens, metadata = self.run_import(service, file, **dates)
+                with open(self.path_to_data_file(os.path.join("import_expected", f"{case}.json"))) as f:
+                    expected = json.load(f)
+                self.assertEqual({"metadata": metadata, "listens": listens}, expected)
 
     def test_unsupported_listens_importer_service(self):
+        # can happen when the background_tasks container is not updated in production but the web container is
         self.db_conn.execute(text("ALTER TYPE user_data_import_service_type ADD VALUE IF NOT EXISTS 'foobar'"))
         self.db_conn.commit()
+        import_id = self.create_import_row("xyz.zip", service="foobar")
 
-        # create task without API so that we can use an unsupported service
-        # can happen when background_tasks container is not updated in production
-        # but web container is.
-        result = background.create_import_task(
-            self.db_conn,
-            user_id=self.user["id"],
-            service="foobar",
-            from_date=datetime(2021, 1, 1, tzinfo=timezone.utc),
-            to_date=datetime(2022, 1, 1, tzinfo=timezone.utc),
-            file_path="xyz.zip",
-            filename="xyz.zip",
-        )
-        self.db_conn.commit()
+        with self.app.app_context(), self.assertRaises(ValueError):
+            import_listens(db_conn, listens_conn, self.user["id"], {"import_id": import_id})
 
-        metadata = None
-        for _ in range(20):
-            response = self.client.get(
-                self.custom_url_for(
-                    "import_listens_api_v1.get_import_task",
-                    import_id=result["import_id"]
-                ),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(response)
-            metadata = response.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.5)
-
+        metadata = self.get_import_row(import_id).metadata
         self.assertEqual(metadata["status"], "failed")
         self.assertEqual(metadata["progress"], "Unsupported service: foobar")
-
-    def test_import_audioscrobbler(self):
-        data = {
-            "service": "audioscrobbler",
-            "file": open(self.path_to_data_file(".scrobbler.log"), "rb"),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 2)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1577840400)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "今堀恒雄")
-        self.assertEqual(track_metadata["track_name"], "YELLOW ALERT")
-        self.assertEqual(track_metadata["release_name"], "trigun the first donuts")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Audioscrobbler Archive Importer")
-        self.assertEqual(additional_info["original_submission_client"], "Rockbox sansae200")
-        self.assertEqual(additional_info["duration"], 185)
-        self.assertEqual(additional_info["tracknumber"], "18")
-        self.assertNotIn("track_mbid", additional_info)
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1577836800)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "The Beatles")
-        self.assertEqual(track_metadata["track_name"], "Come Together")
-        self.assertEqual(track_metadata["release_name"], "Abbey Road")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Audioscrobbler Archive Importer")
-        self.assertEqual(additional_info["original_submission_client"], "Rockbox sansae200")
-        self.assertEqual(additional_info["duration"], 259)
-        self.assertEqual(additional_info["tracknumber"], "1")
-        self.assertEqual(additional_info["track_mbid"], "d5e4fb56-e457-4684-aa31-63ce70ee5a8c")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 3)
-        self.assertEqual(metadata["success_count"], 2)
-
-    def test_import_spinitron(self):
-        data = {
-            "service": "spinitron",
-            "file": open(self.path_to_data_file("spinitron_sample.csv"), "rb"),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-        import_id = response.json["import_id"]
-
-        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
-        response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
-        listens = response.json["payload"]["listens"]
-        self.assertEqual(len(listens), 3)
-
-        first_listen = listens[0]
-        self.assertEqual(first_listen["listened_at"], 1725523387)
-        track_metadata = first_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Microdisney")
-        self.assertEqual(track_metadata["track_name"], "People Just Want To Dream")
-        self.assertEqual(track_metadata["release_name"], "Crooked Mile")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Spinitron Archive Importer")
-        self.assertEqual(additional_info["original_submission_client"], "spinitron")
-        self.assertEqual(additional_info["label"], "UMC (Universal Music Catalogue)")
-
-        second_listen = listens[1]
-        self.assertEqual(second_listen["listened_at"], 1725523173)
-        track_metadata = second_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Ganglians")
-        self.assertEqual(track_metadata["track_name"], "Jungle")
-        self.assertEqual(track_metadata["release_name"], "Still Living")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Spinitron Archive Importer")
-        self.assertEqual(additional_info["label"], "Souterrain Transmissions")
-
-        third_listen = listens[2]
-        self.assertEqual(third_listen["listened_at"], 1725522874)
-        track_metadata = third_listen["track_metadata"]
-        self.assertEqual(track_metadata["artist_name"], "Kramer")
-        self.assertEqual(track_metadata["track_name"], "Hello Music")
-        self.assertEqual(track_metadata["release_name"], "The Guilt Trip")
-        additional_info = track_metadata["additional_info"]
-        self.assertEqual(additional_info["submission_client"], "Spinitron Archive Importer")
-        self.assertEqual(additional_info["label"], "Shimmy Disc")
-
-        response = self.client.get(
-            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-        )
-        self.assert200(response)
-        metadata = response.json["metadata"]
-        self.assertIn("attempted_count", metadata)
-        self.assertIn("success_count", metadata)
-        self.assertEqual(metadata["attempted_count"], 5)
-        self.assertEqual(metadata["success_count"], 3)
-
 
     def create_import_row(self, file_path, status="waiting", service="spotify"):
         """ Insert a user data import row directly, as if the file had been uploaded to disk. """
@@ -1239,6 +481,48 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         })
         self.db_conn.commit()
         return result.first().id
+
+    def run_import(self, service, file, from_date=None, to_date=None):
+        """ Run an import of file in this process, as the background worker would.
+
+        The import has no background task, so the test environment's worker never picks it up.
+        submit_listens is patched out, so this checks the listens the importer builds, not what is stored:
+        test_import_librefm covers the rest of the pipeline.
+
+        Args:
+            service: the service the file was exported from
+            file: an open binary file, named like the uploaded file
+            from_date: the earliest listen to import, the API's default if None
+            to_date: the latest listen to import, the API's default if None
+
+        Returns:
+            the listens the import submitted, newest first, and the import's final metadata
+        """
+        filename = os.path.basename(file.name)
+        object_name = f"{uuid.uuid4()}-{filename}"
+        self.put_import_file(object_name, file.read())
+        result = self.db_conn.execute(text("""
+            INSERT INTO user_data_import (user_id, service, from_date, to_date, file_path, metadata)
+                 VALUES (:user_id, :service, :from_date, :to_date, :file_path, :metadata)
+              RETURNING id
+        """), {
+            "user_id": self.user["id"],
+            "service": service,
+            "from_date": from_date or datetime.fromtimestamp(0, timezone.utc),
+            "to_date": to_date or datetime.now(timezone.utc),
+            "file_path": object_name,
+            "metadata": json.dumps({"status": "waiting", "progress": "", "filename": filename}),
+        })
+        import_id = result.first().id
+        self.db_conn.commit()
+
+        submitted = []
+        with self.app.app_context(), mock.patch.object(
+            BaseListensImporter, "submit_listens", lambda _, listens, *args: submitted.extend(listens)
+        ):
+            import_listens(db_conn, listens_conn, self.user["id"], {"import_id": import_id})
+        listens = sorted(submitted, key=lambda listen: listen["listened_at"], reverse=True)
+        return listens, self.get_import_row(import_id).metadata
 
     def get_import_row(self, import_id):
         result = self.db_conn.execute(

@@ -1,0 +1,38 @@
+{
+  "listens": [
+    {
+      "listened_at": 1620644601,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": null,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/5PWgRaypedaYMGJdeasdad",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Nubya",
+        "track_name": "Fly Free Again"
+      }
+    },
+    {
+      "listened_at": 1620644601,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 581491,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/5PWgRaypedaYMGJderchQc",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Nubya Garcia",
+        "track_name": "Fly Free"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 15,
+    "detailed_message": "Discarded: 12 manually skipped or interrupted, 1 incognito mode",
+    "filename": "spotify.zip",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "listens": [
+    {
+      "listened_at": 1762874400,
+      "track_metadata": {
+        "additional_info": {
+          "music_service": "libre.fm",
+          "submission_client": "Libre.fm Archive Importer"
+        },
+        "artist_name": "Rick Astley",
+        "track_name": "Never Gonna Give You Up"
+      }
+    },
+    {
+      "listened_at": 1609459200,
+      "track_metadata": {
+        "additional_info": {
+          "music_service": "libre.fm",
+          "submission_client": "Libre.fm Archive Importer"
+        },
+        "artist_name": "Nina Simone",
+        "track_name": "Feeling Good"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 2,
+    "detailed_message": "",
+    "filename": "librefm_no_album_column.csv",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}

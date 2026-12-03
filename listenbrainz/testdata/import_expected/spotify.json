@@ -1,0 +1,105 @@
+{
+  "listens": [
+    {
+      "listened_at": 1679250697,
+      "track_metadata": {
+        "additional_info": {
+          "duration_ms": 174424,
+          "ms_played": 174424,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/50DMJJpAeQv4fIpxZvQz2e",
+          "release_artist_name": "All Time Low, Demi Lovato, blackbear",
+          "spotify_album_artist_ids": [
+            "https://open.spotify.com/artist/46gyXjRIvN1NL1eCB8GBxo",
+            "https://open.spotify.com/artist/6S2OmqARrzebs0tKUEyXyp",
+            "https://open.spotify.com/artist/2cFrymmkijnjDg9SS92EPM"
+          ],
+          "spotify_album_id": "https://open.spotify.com/album/1EGlv1JGCUPolWU4qv7bsK",
+          "spotify_artist_ids": [
+            "https://open.spotify.com/artist/46gyXjRIvN1NL1eCB8GBxo",
+            "https://open.spotify.com/artist/6S2OmqARrzebs0tKUEyXyp",
+            "https://open.spotify.com/artist/2cFrymmkijnjDg9SS92EPM"
+          ],
+          "submission_client": "Spotify Extended Streaming History Importer",
+          "tracknumber": 1
+        },
+        "artist_name": "All Time Low, Demi Lovato, blackbear",
+        "release_name": "Monsters (feat. Demi Lovato and blackbear)",
+        "track_name": "Monsters (feat. Demi Lovato and blackbear)"
+      }
+    },
+    {
+      "listened_at": 1679250456,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 203048,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/24MMjyA3NLqCsDJfsn51eg",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Sharn",
+        "track_name": "Mi Amor"
+      }
+    },
+    {
+      "listened_at": 1679250253,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 203533,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/4v3A7ho6Oo49Tem7fOk1sy",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "New Hope Club",
+        "track_name": "Love Again"
+      }
+    },
+    {
+      "listened_at": 1679250049,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 219813,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/6hgoYQDUcPyCz7LcTUHKxa",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Rema",
+        "track_name": "Calm Down"
+      }
+    },
+    {
+      "listened_at": 1620644601,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 581491,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/5PWgRaypedaYMGJderchQc",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Nubya Garcia",
+        "track_name": "Fly Free"
+      }
+    },
+    {
+      "listened_at": 1514144260,
+      "track_metadata": {
+        "additional_info": {
+          "ms_played": 75788,
+          "music_service": "spotify.com",
+          "origin_url": "https://open.spotify.com/track/7JSHs5GH7pq5moVo8wu1I6",
+          "submission_client": "Spotify Extended Streaming History Importer"
+        },
+        "artist_name": "Beastie Boys",
+        "track_name": "To All The Girls"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 7,
+    "detailed_message": "Discarded: 1 manually skipped or interrupted",
+    "filename": "spotify.zip",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 6
+  }
+}

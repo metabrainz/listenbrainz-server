@@ -1,0 +1,35 @@
+{
+  "listens": [
+    {
+      "listened_at": 1690348225,
+      "track_metadata": {
+        "additional_info": {
+          "music_service": "libre.fm",
+          "submission_client": "Libre.fm Archive Importer"
+        },
+        "artist_name": "Sweet Garden",
+        "track_name": "Altered State"
+      }
+    },
+    {
+      "listened_at": 1690347960,
+      "track_metadata": {
+        "additional_info": {
+          "music_service": "libre.fm",
+          "submission_client": "Libre.fm Archive Importer"
+        },
+        "artist_name": "The Horrors",
+        "release_name": "Primary Colours",
+        "track_name": "New Ice Age"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 3,
+    "detailed_message": "",
+    "filename": "librefm.csv",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}
