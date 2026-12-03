@@ -30,26 +30,26 @@ describe("RecentDonorsCard", () => {
   it("shows a donor's listen and playlist counts with links", () => {
     renderCard([baseDonor]);
 
-    const listens = screen.getByRole("link", { name: /1.2K listens/ });
+    const listens = screen.getByRole("link", { name: /1.2K Listens/ });
     expect(listens).toHaveAttribute("href", "/user/Foo/stats/?range=all_time");
     expect(listens).toHaveAttribute("title", "1,234 listens");
 
-    const playlists = screen.getByRole("link", { name: /12 playlists/ });
+    const playlists = screen.getByRole("link", { name: /12 Playlists/ });
     expect(playlists).toHaveAttribute("href", "/user/Foo/playlists/");
   });
 
   it("hides counts that are zero", () => {
     renderCard([{ ...baseDonor, playlistCount: 0 }]);
 
-    expect(screen.getByText(/1.2K listens/)).toBeInTheDocument();
-    expect(screen.queryByText(/playlists/)).not.toBeInTheDocument();
+    expect(screen.getByText(/1.2K Listens/)).toBeInTheDocument();
+    expect(screen.queryByText(/playlists/i)).not.toBeInTheDocument();
   });
 
   it("shows no stats, and no stray 0, when both counts are zero", () => {
     renderCard([{ ...baseDonor, listenCount: 0, playlistCount: 0 }]);
 
-    expect(screen.queryByText(/listens/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/playlists/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/listens/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/playlists/i)).not.toBeInTheDocument();
     expect(screen.queryByText("0")).not.toBeInTheDocument();
   });
 
@@ -65,7 +65,7 @@ describe("RecentDonorsCard", () => {
       },
     ]);
 
-    expect(screen.queryByText(/listens/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/playlists/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/listens/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/playlists/i)).not.toBeInTheDocument();
   });
 });
