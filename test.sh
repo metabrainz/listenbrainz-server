@@ -9,7 +9,7 @@ fi
 # BACKEND TESTS
 # ./test.sh                build unit test containers, bring up, make database, test, bring down
 # for development:
-# ./test.sh -u             build unit test containers, bring up and load database if needed
+# ./test.sh -u             build unit test containers, bring up background and load database if needed
 # ./test.sh [path-to-tests-file-or-directory]  # run specific tests
 # ./test.sh -s             stop unit test containers without removing
 # ./test.sh -d             clean unit test containers
@@ -92,6 +92,12 @@ function build_unit_containers {
 
 function bring_up_unit_db {
     invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse timescale_writer websockets
+}
+
+function bring_up_background_tasks {
+    # The background tasks processor exits when the tables it polls do not exist, so it can only be
+    # started once unit_setup has created the schema.
+    invoke_docker_compose up -d background_tasks
 }
 
 function unit_setup {
@@ -244,6 +250,7 @@ if [ "$1" == "-u" ]; then
         echo "Bringing up DB"
         bring_up_unit_db
         unit_setup
+        bring_up_background_tasks
     fi
     exit 0
 fi
@@ -255,6 +262,7 @@ if [ $DB_RUNNING -eq 1 ] ; then
     build_unit_containers
     bring_up_unit_db
     unit_setup
+    bring_up_background_tasks
     echo "Running tests"
     docker_compose_run listenbrainz pytest "$@"
     RET=$?

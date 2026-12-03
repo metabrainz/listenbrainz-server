@@ -8,8 +8,6 @@ from redis import Redis
 
 from listenbrainz.webserver.testing import ServerTestCase, APICompatServerTestCase
 from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
-from listenbrainz.background.background_tasks import BackgroundTasks, claim_task
-from listenbrainz.background.registry import TASKS
 
 
 class IntegrationTestCase(ServerTestCase, DatabaseTestCase):
@@ -34,18 +32,6 @@ class IntegrationTestCase(ServerTestCase, DatabaseTestCase):
     def tearDownClass(cls):
         ServerTestCase.tearDownClass()
         DatabaseTestCase.tearDownClass()
-
-    def run_background_tasks(self):
-        """ Run every due background task in this process, as the worker would.
-
-        The test environment runs no background worker, so a test that needs its tasks processed calls this.
-        """
-        worker = BackgroundTasks()
-        with self.app.app_context():
-            while claimed := [(task, task_type) for task_type in TASKS.values()
-                              if (task := claim_task(task_type)) is not None]:
-                for task, task_type in claimed:
-                    worker.run_task(task, task_type)
 
 
 class NonAPIIntegrationTestCase(IntegrationTestCase, TimescaleTestCase):
@@ -99,8 +85,6 @@ class ListenAPIIntegrationTestCase(IntegrationTestCase, TimescaleTestCase):
 
         Returns the result from a flask client GET
         """
-        # listens can come from a background task, such as an import, which no worker runs in tests
-        self.run_background_tasks()
         count = 0
         while count < attempts:
             count += 1

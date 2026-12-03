@@ -85,20 +85,29 @@ class SettingsViewsTestCase(IntegrationTestCase):
         resp = self.client.post(self.custom_url_for('settings.delete_listens'))
         self.assertEqual(resp.status_code, 200)
 
+        # Peek without claiming so the background_tasks worker can process the delete.
         with self.app.app_context():
             task = peek_task()
             self.assertIsNotNone(task)
             self.assertEqual(task.user_id, self.user["id"])
             self.assertEqual(task.task, "delete_listens")
 
-        self.run_background_tasks()
-        with listens_db.engine.connect() as connection:
-            remaining = connection.execute(text(
-                "SELECT count(*) FROM listen WHERE user_id = :user_id"
-            ), {"user_id": self.user["id"]}).scalar()
-            history_count = connection.execute(text(
-                "SELECT count(*) FROM deleted_user_listen_history WHERE user_id = :user_id"
-            ), {"user_id": self.user["id"]}).scalar()
+        # Wait for the listens DB history deletion, which also resets the listen count.
+
+        start_time = time.time()
+        timeout = 5  # 5 seconds timeout
+        while time.time() - start_time < timeout:
+            time.sleep(1)
+
+            with listens_db.engine.connect() as connection:
+                remaining = connection.execute(text(
+                    "SELECT count(*) FROM listen WHERE user_id = :user_id"
+                ), {"user_id": self.user["id"]}).scalar()
+                history_count = connection.execute(text(
+                    "SELECT count(*) FROM deleted_user_listen_history WHERE user_id = :user_id"
+                ), {"user_id": self.user["id"]}).scalar()
+            if remaining == 0 and history_count > 0:
+                break
 
         self.assertEqual(remaining, 0)
         self.assertGreater(history_count, 0)

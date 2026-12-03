@@ -217,8 +217,13 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
         self.assertIn("status", response.json[0])
         self.assertIn("filename", response.json[0])
 
-        self.run_background_tasks()
-        response = self.client.post(self.custom_url_for("export.download_export_archive", export_id=export_id))
+        for _ in range(60):
+            response = self.client.post(self.custom_url_for("export.download_export_archive", export_id=export_id))
+            if response.status_code == 404:
+                time.sleep(1)  # wait for export to finish
+                continue
+            else:
+                break
 
         self.assert200(response)
         with zipfile.ZipFile(BytesIO(response.data), "r") as export_zip:
@@ -332,8 +337,12 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
                 export_id = response.json['export_id']
                 self.assertEqual(response.json['start_time'], bounds.get('start_time'))
                 self.assertEqual(response.json['end_time'], bounds.get('end_time'))
-                self.run_background_tasks()
-                response = self.client.post(self.custom_url_for('export.download_export_archive', export_id=export_id))
+                for _ in range(60):
+                    # Poll via the web route so waiting for the worker does not consume API rate limits.
+                    response = self.client.post(self.custom_url_for('export.download_export_archive', export_id=export_id))
+                    if response.status_code != 404:
+                        break
+                    time.sleep(1)
                 self.assert200(response)
                 with zipfile.ZipFile(BytesIO(response.data)) as archive:
                     listens = [json.loads(line)['listened_at']

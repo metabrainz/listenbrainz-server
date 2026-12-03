@@ -89,6 +89,22 @@ services:
     environment:
       PYTHON_TESTS_RUNNING: 1
 
+  background_tasks:
+    image: listenbrainz
+    command: python3 -m "listenbrainz.background.background_tasks"
+    depends_on:
+      redis:
+        condition: service_started
+      lb_db:
+        condition: service_started
+      garage:
+        condition: service_healthy
+    environment:
+      PYTHON_TESTS_RUNNING: 1
+    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
+    volumes:
+      - ..:/code/listenbrainz:z
+
   frontend_tester:
     build:
       context: ..
