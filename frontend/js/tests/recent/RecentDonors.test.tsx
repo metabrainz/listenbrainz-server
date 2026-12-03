@@ -13,7 +13,6 @@ const baseDonor: DonationInfoWithPinnedRecording = {
   is_listenbrainz_user: true,
   listenCount: 1234,
   playlistCount: 12,
-  // @ts-ignore: donors without a pinned recording get null from the server
   pinnedRecording: null,
 };
 
@@ -58,9 +57,7 @@ describe("RecentDonorsCard", () => {
       {
         ...baseDonor,
         is_listenbrainz_user: false,
-        // @ts-ignore: the server sends null for donors who aren't ListenBrainz users
         listenCount: null,
-        // @ts-ignore
         playlistCount: null,
       },
     ]);
