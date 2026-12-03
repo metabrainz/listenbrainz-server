@@ -1,0 +1,11 @@
+{
+  "listens": [],
+  "metadata": {
+    "attempted_count": 0,
+    "detailed_message": "",
+    "filename": "librefm_no_header.csv",
+    "progress": "Unable to locate Libre.fm header row in import file.",
+    "status": "failed",
+    "success_count": 0
+  }
+}

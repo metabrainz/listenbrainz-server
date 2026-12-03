@@ -1,15 +1,18 @@
 import json
 import time
+from datetime import datetime, timezone
+from unittest import mock
 
 from brainzutils import cache
 from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
-from listenbrainz.background.background_tasks import peek_task
+from listenbrainz.background.delete import delete_listens_history
 from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT
 from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
 from listenbrainz.tests.integration import IntegrationTestCase
+from listenbrainz.webserver import db_conn
 
 
 class SettingsViewsTestCase(IntegrationTestCase):
@@ -47,14 +50,18 @@ class SettingsViewsTestCase(IntegrationTestCase):
         self.assertEqual(json_response['latestListenTs'], 1618500200)
 
     def test_delete_listens(self):
-        """
-        Test delete listens for a user
-        """
-        # test get requests to delete-listens view first
+        """ Asking to delete listens queues a delete_listens background task. """
         self.temporary_login(self.user['login_id'])
         resp = self.client.get(self.custom_url_for('settings.index', path='delete-listens'))
         self.assert200(resp)
 
+        with mock.patch("listenbrainz.webserver.views.settings.add_task") as add_task:
+            resp = self.client.post(self.custom_url_for('settings.delete_listens'))
+        self.assertEqual(resp.status_code, 200)
+        add_task.assert_called_once_with(self.user["id"], "delete_listens")
+
+    def test_delete_listens_history(self):
+        """ The delete_listens task removes the user's listens and resets their listen count and latest import. """
         # send three listens for the user
         resp = self.send_listens()
         self.assert200(resp)
@@ -80,34 +87,17 @@ class SettingsViewsTestCase(IntegrationTestCase):
         self.assert200(resp)
         self.assertEqual(json.loads(resp.data)['payload']['count'], 3)
 
-        # now delete all the listens we just sent
-        self.client.get(self.custom_url_for('settings.index', path='delete-listens'))
-        resp = self.client.post(self.custom_url_for('settings.delete_listens'))
-        self.assertEqual(resp.status_code, 200)
-
-        # Peek without claiming so the background_tasks worker can process the delete.
+        # what the delete_listens background task runs
         with self.app.app_context():
-            task = peek_task()
-            self.assertIsNotNone(task)
-            self.assertEqual(task.user_id, self.user["id"])
-            self.assertEqual(task.task, "delete_listens")
+            delete_listens_history(db_conn, self.user["id"], datetime.now(timezone.utc))
 
-        # Wait for the listens DB history deletion, which also resets the listen count.
-
-        start_time = time.time()
-        timeout = 5  # 5 seconds timeout
-        while time.time() - start_time < timeout:
-            time.sleep(1)
-
-            with listens_db.engine.connect() as connection:
-                remaining = connection.execute(text(
-                    "SELECT count(*) FROM listen WHERE user_id = :user_id"
-                ), {"user_id": self.user["id"]}).scalar()
-                history_count = connection.execute(text(
-                    "SELECT count(*) FROM deleted_user_listen_history WHERE user_id = :user_id"
-                ), {"user_id": self.user["id"]}).scalar()
-            if remaining == 0 and history_count > 0:
-                break
+        with listens_db.engine.connect() as connection:
+            remaining = connection.execute(text(
+                "SELECT count(*) FROM listen WHERE user_id = :user_id"
+            ), {"user_id": self.user["id"]}).scalar()
+            history_count = connection.execute(text(
+                "SELECT count(*) FROM deleted_user_listen_history WHERE user_id = :user_id"
+            ), {"user_id": self.user["id"]}).scalar()
 
         self.assertEqual(remaining, 0)
         self.assertGreater(history_count, 0)

@@ -1,0 +1,38 @@
+{
+  "listens": [
+    {
+      "listened_at": 1760532855,
+      "track_metadata": {
+        "additional_info": {
+          "duration_played": 245,
+          "original_submission_client": "turntable",
+          "submission_client": "Maloja Archive Importer"
+        },
+        "artist_name": "Vega Trails",
+        "release_name": "Sierra Tracks",
+        "track_name": "Old Friend; The Sea"
+      }
+    },
+    {
+      "listened_at": 1760532613,
+      "track_metadata": {
+        "additional_info": {
+          "duration": 220,
+          "original_submission_client": "turntable",
+          "submission_client": "Maloja Archive Importer"
+        },
+        "artist_name": "Alabaster Deplume",
+        "release_name": "To Cy & Lee: Instrumentals Vol. 1",
+        "track_name": "Not Now, Jesus"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 2,
+    "detailed_message": "",
+    "filename": "maloja.json",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}

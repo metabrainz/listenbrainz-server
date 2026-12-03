@@ -1,0 +1,51 @@
+{
+  "listens": [
+    {
+      "listened_at": 1725523387,
+      "track_metadata": {
+        "additional_info": {
+          "label": "UMC (Universal Music Catalogue)",
+          "original_submission_client": "spinitron",
+          "submission_client": "Spinitron Archive Importer"
+        },
+        "artist_name": "Microdisney",
+        "release_name": "Crooked Mile",
+        "track_name": "People Just Want To Dream"
+      }
+    },
+    {
+      "listened_at": 1725523173,
+      "track_metadata": {
+        "additional_info": {
+          "label": "Souterrain Transmissions",
+          "original_submission_client": "spinitron",
+          "submission_client": "Spinitron Archive Importer"
+        },
+        "artist_name": "Ganglians",
+        "release_name": "Still Living",
+        "track_name": "Jungle"
+      }
+    },
+    {
+      "listened_at": 1725522874,
+      "track_metadata": {
+        "additional_info": {
+          "label": "Shimmy Disc",
+          "original_submission_client": "spinitron",
+          "submission_client": "Spinitron Archive Importer"
+        },
+        "artist_name": "Kramer",
+        "release_name": "The Guilt Trip",
+        "track_name": "Hello Music"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 5,
+    "detailed_message": "",
+    "filename": "spinitron_sample.csv",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 3
+  }
+}

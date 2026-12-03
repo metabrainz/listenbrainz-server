@@ -1,0 +1,41 @@
+{
+  "listens": [
+    {
+      "listened_at": 1577840400,
+      "track_metadata": {
+        "additional_info": {
+          "duration": 185,
+          "original_submission_client": "Rockbox sansae200",
+          "submission_client": "Audioscrobbler Archive Importer",
+          "tracknumber": "18"
+        },
+        "artist_name": "今堀恒雄",
+        "release_name": "trigun the first donuts",
+        "track_name": "YELLOW ALERT"
+      }
+    },
+    {
+      "listened_at": 1577836800,
+      "track_metadata": {
+        "additional_info": {
+          "duration": 259,
+          "original_submission_client": "Rockbox sansae200",
+          "submission_client": "Audioscrobbler Archive Importer",
+          "track_mbid": "d5e4fb56-e457-4684-aa31-63ce70ee5a8c",
+          "tracknumber": "1"
+        },
+        "artist_name": "The Beatles",
+        "release_name": "Abbey Road",
+        "track_name": "Come Together"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 3,
+    "detailed_message": "",
+    "filename": ".scrobbler.log",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}

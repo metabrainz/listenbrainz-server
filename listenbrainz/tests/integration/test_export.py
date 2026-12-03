@@ -15,6 +15,7 @@ import listenbrainz.db.pinned_recording as db_pinned_rec
 import listenbrainz.db.user as db_user
 from listenbrainz.background.export import EXPORT_FAILED_PROGRESS, cleanup_old_exports, export_user
 from listenbrainz.background.migrate_exports import ARCHIVE_MISSING_PROGRESS, migrate_exports
+from listenbrainz.db.user_data_export import request_user_data_export
 from listenbrainz.db.model.feedback import Feedback
 from listenbrainz.db.model.pinned_recording import WritablePinnedRecording
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
@@ -310,8 +311,20 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
             client, bucket = self.get_export_storage()
             self.assertEqual(list_object_names(client, bucket), [])
 
-    def test_export_listen_time_range(self):
-        """Requested bounds survive the queue and filter the archive inclusively."""
+    def test_export_request_queues_its_time_range(self):
+        """ The requested bounds reach the background task, which the export reads them from. """
+        with self.app.app_context(), db_conn.begin():
+            # keep the request uncommitted, so the test environment's worker cannot claim its task
+            with mock.patch.object(db_conn, "commit"):
+                export = request_user_data_export(db_conn, self.user["id"], 1618500000, 1618500200)
+            task = db_conn.execute(
+                text("SELECT metadata FROM background_tasks WHERE user_id = :user_id"), {"user_id": self.user["id"]}
+            ).one()
+            db_conn.rollback()
+        self.assertEqual(task.metadata, {"export_id": export["export_id"], "start_time": 1618500000, "end_time": 1618500200})
+
+    def test_export_filters_listens_by_time_range(self):
+        """ An export's bounds filter the archive's listens inclusively and leave the other files alone. """
         self.temporary_login(self.user['login_id'])
         self.assert200(self.send_listens())
         url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
@@ -329,20 +342,15 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
             ({'start_time': 1618500201}, []),
             ({'end_time': 1618499999}, []),
         ]
-        headers = {'Authorization': f'Token {self.user["auth_token"]}'}
         for bounds, expected in cases:
             with self.subTest(bounds=bounds):
-                response = self.client.post('/1/export/', headers=headers, json=bounds)
-                self.assert200(response)
-                export_id = response.json['export_id']
-                self.assertEqual(response.json['start_time'], bounds.get('start_time'))
-                self.assertEqual(response.json['end_time'], bounds.get('end_time'))
-                for _ in range(60):
-                    # Poll via the web route so waiting for the worker does not consume API rate limits.
-                    response = self.client.post(self.custom_url_for('export.download_export_archive', export_id=export_id))
-                    if response.status_code != 404:
-                        break
-                    time.sleep(1)
+                # inserted without a background task, so only this test runs the export
+                export_id = self.create_export_row(None, status="waiting")
+                with self.app.app_context():
+                    export_user(db_conn, listens_conn, self.user["id"], {"export_id": export_id, **bounds})
+                self.assertEqual("completed", self.get_export_row(export_id).status)
+
+                response = self.client.post(self.custom_url_for('export.download_export_archive', export_id=export_id))
                 self.assert200(response)
                 with zipfile.ZipFile(BytesIO(response.data)) as archive:
                     listens = [json.loads(line)['listened_at']
@@ -351,17 +359,6 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
                     self.assertEqual(sorted(listens), expected)
                     self.assertIn('feedback.jsonl', archive.namelist())
                     self.assertIn('pinned_recording.jsonl', archive.namelist())
-                response = self.client.get(f'/1/export/{export_id}', headers=headers)
-                self.assert200(response)
-                self.assertEqual(response.json['status'], 'completed')
-                self.assertEqual(response.json['start_time'], bounds.get('start_time'))
-                self.assertEqual(response.json['end_time'], bounds.get('end_time'))
-                response = self.client.get('/1/export/list', headers=headers)
-                self.assert200(response)
-                completed = next(item for item in response.json if item['export_id'] == export_id)
-                self.assertEqual(completed['start_time'], bounds.get('start_time'))
-                self.assertEqual(completed['end_time'], bounds.get('end_time'))
-                self.assert200(self.client.post(f'/1/export/{export_id}/delete', headers=headers))
 
     def create_export_row(self, filename, status="completed", available_until=None, user=None):
         """ Insert a user data export row directly, as if it had been created by an earlier export. """

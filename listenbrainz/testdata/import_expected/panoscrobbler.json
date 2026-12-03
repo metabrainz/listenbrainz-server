@@ -1,0 +1,42 @@
+{
+  "listens": [
+    {
+      "listened_at": 1762957898,
+      "track_metadata": {
+        "additional_info": {
+          "album_artist_name": "KiloWatts",
+          "duration_ms": 346958,
+          "media_player": "MediaMonkey",
+          "media_player_version": "2.0.4.1231",
+          "submission_client": "PanoScrobbler Archive Importer"
+        },
+        "artist_name": "KiloWatts",
+        "release_name": "Problem/Solving",
+        "track_name": "Scraped On The Way Out"
+      }
+    },
+    {
+      "listened_at": 1762874400,
+      "track_metadata": {
+        "additional_info": {
+          "album_artist_name": "Rick Astley",
+          "duration_ms": 216000,
+          "media_player": "MediaMonkey",
+          "media_player_version": "2.0.4.1231",
+          "submission_client": "PanoScrobbler Archive Importer"
+        },
+        "artist_name": "Rick Astley",
+        "release_name": "Whenever You Need Somebody",
+        "track_name": "Never Gonna Give You Up"
+      }
+    }
+  ],
+  "metadata": {
+    "attempted_count": 2,
+    "detailed_message": "",
+    "filename": "panoscrobbler.jsonl",
+    "progress": "Import completed!",
+    "status": "completed",
+    "success_count": 2
+  }
+}
