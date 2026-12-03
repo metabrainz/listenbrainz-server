@@ -15,6 +15,7 @@ from kombu.mixins import ConsumerProducerMixin
 
 from listenbrainz.clickhouse import jobs, queues
 from listenbrainz.clickhouse.query_worker import query_map
+from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.webserver import create_app, db_conn
 
@@ -164,6 +165,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
         """Start the worker, letting failures exit so the service can restart."""
         try:
             current_app.logger.info("ClickHouse query worker starting...")
+            ClickHouseConnection.from_config()
             signal.signal(signal.SIGTERM, self._release_on_shutdown)
             self.init_rabbitmq_connection()
             self.do_run()
