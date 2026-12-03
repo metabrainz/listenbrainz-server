@@ -40,10 +40,13 @@ class HandlersTestCase(DatabaseTestCase):
     def setUp(self):
         super(HandlersTestCase, self).setUp()
         self.app = create_app()
+        self.app_context = self.app.app_context()
+        self.app_context.push()
         self.user1 = db_user.get_or_create(self.db_conn, 1, 'iliekcomputers')
         self.user2 = db_user.get_or_create(self.db_conn, 2, 'lucifer')
 
     def tearDown(self):
+        self.app_context.pop()
         super(HandlersTestCase, self).tearDown()
         delete_all_couch_databases()
 
