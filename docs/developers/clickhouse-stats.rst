@@ -40,6 +40,6 @@ If the requested user's document is missing or fails to load or validate,
 the server reads the Spark stats for the same user and range. With the key
 unset or set to ``false``, the server reads Spark stats directly.
 
-The daily and listening activity endpoints temporarily include ``payload.source`` in
-successful responses. Its value is ``clickhouse`` or ``spark``, depending on
+Successful responses from the five user stats endpoints listed above temporarily
+include ``payload.source``. Its value is ``clickhouse`` or ``spark``, depending on
 which system generated the returned stats.
