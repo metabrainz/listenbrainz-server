@@ -10,7 +10,6 @@ import { Helmet } from "react-helmet";
 import { useQuery } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
 import GlobalAppContext from "../../utils/GlobalAppContext";
-import Loader from "../../components/Loader";
 import {
   fullLocalizedDateFromTimestampOrISODate,
   getArtistName,
@@ -55,23 +54,17 @@ export default function Recommendations() {
   const location = useLocation();
   const params = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const searchParamsObject = getObjectForURLSearchParams(searchParams);
+  const { page: pageParam, ...otherSearchParams } = getObjectForURLSearchParams(
+    searchParams
+  );
   const { data: props } = useQuery<RecommendationsLoaderData>(
-    RouteQuery(
-      ["recommendation", params, searchParamsObject],
-      location.pathname
-    )
+    RouteQuery(["recommendation", params], location.pathname)
   );
 
   const { recommendations: recommendationProps, errorMsg, user, lastUpdated } =
     props || {};
 
   // State
-  const [recommendations, setRecommendations] = React.useState<
-    Array<Recommendation>
-  >(recommendationProps?.slice(0, expectedRecommendationsPerPage) || []);
-  const [loading, setLoading] = React.useState<boolean>(false);
-  const [currRecPage, setCurrRecPage] = React.useState<number>(1);
   const [
     recommendationFeedbackMap,
     setRecommendationFeedbackMap,
@@ -82,6 +75,20 @@ export default function Recommendations() {
   const totalRecPages = recommendationProps
     ? Math.ceil(recommendationProps.length / expectedRecommendationsPerPage)
     : 0;
+
+  const parsedPage = parseInt(pageParam, 10);
+  const currRecPage = Number.isNaN(parsedPage)
+    ? 1
+    : Math.min(Math.max(parsedPage, 1), Math.max(totalRecPages, 1));
+
+  const recommendations = React.useMemo(
+    () =>
+      recommendationProps?.slice(
+        (currRecPage - 1) * expectedRecommendationsPerPage,
+        currRecPage * expectedRecommendationsPerPage
+      ) ?? [],
+    [recommendationProps, currRecPage]
+  );
 
   // Functions
   const getFeedback = async () => {
@@ -143,47 +150,20 @@ export default function Recommendations() {
       : null;
   };
 
-  const afterRecommendationsDisplay = () => {
-    if (currentUser?.name === user?.name) {
-      loadFeedback();
-    }
-    if (recommendationsTableRef?.current) {
-      recommendationsTableRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-    setLoading(false);
+  const goToPage = (page: number) => {
+    setSearchParams({ ...otherSearchParams, page: String(page) });
+    recommendationsTableRef.current?.scrollIntoView({ behavior: "smooth" });
   };
 
   const handleClickPrevious = () => {
-    if (currRecPage && currRecPage > 1) {
-      setLoading(true);
-      const offset = (currRecPage - 1) * expectedRecommendationsPerPage;
-      const updatedRecPage = currRecPage - 1;
-      setCurrRecPage(updatedRecPage);
-      setRecommendations(
-        recommendationProps?.slice(
-          offset - expectedRecommendationsPerPage,
-          offset
-        ) || []
-      );
-      afterRecommendationsDisplay();
-      window.history.pushState(null, "", `?page=${updatedRecPage}`);
+    if (currRecPage > 1) {
+      goToPage(currRecPage - 1);
     }
   };
 
   const handleClickNext = () => {
-    if (currRecPage && currRecPage < totalRecPages) {
-      setLoading(true);
-      const offset = currRecPage * expectedRecommendationsPerPage;
-      const updatedRecPage = currRecPage + 1;
-      setCurrRecPage(updatedRecPage);
-      setRecommendations(
-        recommendationProps?.slice(
-          offset,
-          offset + expectedRecommendationsPerPage
-        ) || []
-      );
-      afterRecommendationsDisplay();
-      window.history.pushState(null, "", `?page=${updatedRecPage}`);
+    if (currRecPage < totalRecPages) {
+      goToPage(currRecPage + 1);
     }
   };
 
@@ -192,8 +172,7 @@ export default function Recommendations() {
     if (currentUser?.name === user?.name) {
       loadFeedback();
     }
-    window.history.replaceState(null, "", `?page=${currRecPage}`);
-  }, [currentUser]);
+  }, [currentUser, recommendations]);
 
   React.useEffect(() => {
     setAmbientQueue(recommendations);
@@ -225,20 +204,9 @@ export default function Recommendations() {
             <div className="col-md-8">
               <div>
                 <div
-                  style={{
-                    height: 0,
-                    position: "sticky",
-                    top: "50%",
-                    zIndex: 1,
-                  }}
-                >
-                  <Loader isLoading={loading} />
-                </div>
-                <div
                   id="recommendations"
                   data-testid="recommendations-table"
                   ref={recommendationsTableRef}
-                  style={{ opacity: loading ? "0.4" : "1" }}
                 >
                   {recommendations.map((recommendation) => {
                     const recordingMBID = getRecordingMBID(recommendation);

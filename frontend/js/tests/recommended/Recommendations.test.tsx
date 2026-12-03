@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { SetupServerApi, setupServer } from "msw/node";
@@ -14,7 +14,9 @@ import {
   renderWithProviders,
   textContentMatcher,
 } from "../test-utils/rtl-test-utils";
-import { RecommendationsProps } from "../../src/recommended/tracks/Recommendations";
+import Recommendations, {
+  RecommendationsProps,
+} from "../../src/recommended/tracks/Recommendations";
 
 const { recommendations, user: userProp, lastUpdated } = recommendationProps;
 
@@ -35,13 +37,34 @@ const queryClient = new QueryClient({
     },
   },
 });
-const queryKey = ["recommendation", { userName: userProp.name }, {}];
+const queryKey = ["recommendation", { userName: userProp.name }];
 // preload data
 queryClient.ensureQueryData({ queryKey, queryFn: () => fetchedProps });
 
 const reactQueryWrapper = ({ children }: any) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 );
+
+const openPageAt = (url: string) => {
+  const pageRouter = createMemoryRouter(
+    [
+      {
+        path: "/recommended/tracks/:userName/raw/",
+        element: <Recommendations />,
+        loader: () => null,
+        hydrateFallbackElement: <p>Loading</p>,
+      },
+    ],
+    { initialEntries: [url] }
+  );
+  renderWithProviders(
+    <RouterProvider router={pageRouter} />,
+    undefined,
+    { wrapper: reactQueryWrapper },
+    false
+  );
+  return pageRouter;
+};
 
 describe("Recommendations", () => {
   let router: ReturnType<typeof createMemoryRouter>;
@@ -173,22 +196,12 @@ describe("Recommendations", () => {
   }); */
 
   it("has working navigation", async () => {
-    renderWithProviders(
-      <RouterProvider router={router} />,
-      undefined,
-      { wrapper: reactQueryWrapper },
-      false
-    );
-    await waitFor(() => {
-      // Wait for data to be successfully loaded
-      const state = queryClient.getQueryState(queryKey);
-      expect(state?.status).toEqual("success");
-    });
+    openPageAt("/recommended/tracks/vansika/raw/");
     const trackFromFirstPage = recommendations[0].track_metadata.track_name;
     const trackFromSecondPage = recommendations[25].track_metadata.track_name;
     const trackFromThirdPage = recommendations[50].track_metadata.track_name;
     // First page
-    screen.getByText(trackFromFirstPage);
+    await screen.findByText(trackFromFirstPage);
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
 
@@ -196,13 +209,13 @@ describe("Recommendations", () => {
     const nextButton = within(navButtons).getByText("Next", { exact: false });
     // Second page
     await user.click(nextButton);
-    screen.getByText(trackFromSecondPage);
+    await screen.findByText(trackFromSecondPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
 
     // Third page
     await user.click(nextButton);
-    screen.getByText(trackFromThirdPage);
+    await screen.findByText(trackFromThirdPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     // No fourth page, should do nothing
@@ -216,18 +229,55 @@ describe("Recommendations", () => {
     });
     // Second page
     await user.click(prevButton);
-    screen.getByText(trackFromSecondPage);
+    await screen.findByText(trackFromSecondPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
     // First page
     await user.click(prevButton);
-    screen.getByText(trackFromFirstPage);
+    await screen.findByText(trackFromFirstPage);
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
     // clicking again should do nothing
     await user.click(prevButton);
     screen.getByText(trackFromFirstPage);
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
+    expect(screen.queryByText(trackFromThirdPage)).toBeNull();
+  });
+
+  it("shows the page from the page query param", async () => {
+    const pageRouter = openPageAt("/recommended/tracks/vansika/raw/?page=2");
+    const trackFromFirstPage = recommendations[0].track_metadata.track_name;
+    const trackFromSecondPage = recommendations[25].track_metadata.track_name;
+    await screen.findByText(trackFromSecondPage);
+    expect(screen.queryByText(trackFromFirstPage)).toBeNull();
+    expect(pageRouter.state.location.search).toEqual("?page=2");
+  });
+
+  it("shows the last page when the page query param is too high", async () => {
+    openPageAt("/recommended/tracks/vansika/raw/?page=99");
+    const trackFromThirdPage = recommendations[50].track_metadata.track_name;
+    await screen.findByText(trackFromThirdPage);
+  });
+
+  it("shows the right page when going back in history", async () => {
+    const pageRouter = openPageAt("/recommended/tracks/vansika/raw/");
+    const trackFromSecondPage = recommendations[25].track_metadata.track_name;
+    const trackFromThirdPage = recommendations[50].track_metadata.track_name;
+    await screen.findByText(recommendations[0].track_metadata.track_name);
+
+    const navButtons = screen.getByRole("navigation");
+    const nextButton = within(navButtons).getByText("Next", { exact: false });
+    await user.click(nextButton);
+    await screen.findByText(trackFromSecondPage);
+    await user.click(nextButton);
+    await screen.findByText(trackFromThirdPage);
+    expect(pageRouter.state.location.search).toEqual("?page=3");
+
+    await act(async () => {
+      await pageRouter.navigate(-1);
+    });
+    expect(pageRouter.state.location.search).toEqual("?page=2");
+    await screen.findByText(trackFromSecondPage);
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
   });
 });
