@@ -7,7 +7,7 @@ import orjson
 import requests_mock
 from freezegun import freeze_time
 
-import data.model.synapse_event as synapse_event
+import synapse_events.listenbrainz as synapse_event
 import listenbrainz.db.pinned_recording as db_pinned_rec
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
