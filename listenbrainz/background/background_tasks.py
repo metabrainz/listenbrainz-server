@@ -257,20 +257,26 @@ class BackgroundTasks:
                 continue
             self._current_tasks[thread] = task
             try:
-                self.process_task(task)
-                remove_task(task)
-            except Exception as e:
-                current_app.logger.error("Error processing task:", exc_info=True)
-                db_conn.rollback()
-                defer_task(task, task_type, str(e))
+                self.run_task(task, task_type)
             finally:
                 self._current_tasks.pop(thread, None)
-                # I suspect the following line is related to this failure:
-                # https://gist.github.com/mayhem/fbd21a146fd34f291cced7dee7e7fca7
-                # But, sadly it doesn't stop the failure -- there is some other connection
-                # that has a transaction open, making everything cranky.
-                db_conn.rollback()
-                listens_conn.rollback()
+
+    def run_task(self, task, task_type):
+        """ Run a claimed task, then remove it, or defer it if it failed. """
+        try:
+            self.process_task(task)
+            remove_task(task)
+        except Exception as e:
+            current_app.logger.error("Error processing task:", exc_info=True)
+            db_conn.rollback()
+            defer_task(task, task_type, str(e))
+        finally:
+            # I suspect the following line is related to this failure:
+            # https://gist.github.com/mayhem/fbd21a146fd34f291cced7dee7e7fca7
+            # But, sadly it doesn't stop the failure -- there is some other connection
+            # that has a transaction open, making everything cranky.
+            db_conn.rollback()
+            listens_conn.rollback()
 
     def work(self, app, task_type):
         """ Run tasks of one type on this thread until the worker stops.

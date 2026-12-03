@@ -3,7 +3,6 @@ import json
 import os.path
 import shutil
 import tempfile
-import time
 import zipfile
 from datetime import datetime, timezone, timedelta
 from unittest import mock
@@ -764,17 +763,13 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         import_id = response.json["import_id"]
 
-        import time
-        for _ in range(20):
-            r = self.client.get(
-                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(r)
-            metadata = r.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.25)
+        self.run_background_tasks()
+        r = self.client.get(
+            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+        )
+        self.assert200(r)
+        metadata = r.json["metadata"]
 
         self.assertEqual(metadata["status"], "failed")
         self.assertEqual("Unable to locate Libre.fm header row in import file.", metadata["progress"])
@@ -949,17 +944,13 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         import_id = response.json["import_id"]
 
-        import time
-        for _ in range(20):
-            r = self.client.get(
-                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(r)
-            metadata = r.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.25)
+        self.run_background_tasks()
+        r = self.client.get(
+            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+        )
+        self.assert200(r)
+        metadata = r.json["metadata"]
 
         url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
         r = self.client.get(url)
@@ -1021,16 +1012,13 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         import_id = response.json["import_id"]
 
-        for _ in range(20):
-            response = self.client.get(
-                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(response)
-            metadata = response.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.5)
+        self.run_background_tasks()
+        response = self.client.get(
+            self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+        )
+        self.assert200(response)
+        metadata = response.json["metadata"]
 
         url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
         response = self.client.get(url)
@@ -1088,19 +1076,16 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.db_conn.commit()
 
         metadata = None
-        for _ in range(20):
-            response = self.client.get(
-                self.custom_url_for(
-                    "import_listens_api_v1.get_import_task",
-                    import_id=result["import_id"]
-                ),
-                headers={"Authorization": f"Token {self.user['auth_token']}"},
-            )
-            self.assert200(response)
-            metadata = response.json["metadata"]
-            if metadata["status"] in ["completed", "failed"]:
-                break
-            time.sleep(0.5)
+        self.run_background_tasks()
+        response = self.client.get(
+            self.custom_url_for(
+                "import_listens_api_v1.get_import_task",
+                import_id=result["import_id"]
+            ),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+        )
+        self.assert200(response)
+        metadata = response.json["metadata"]
 
         self.assertEqual(metadata["status"], "failed")
         self.assertEqual(metadata["progress"], "Unsupported service: foobar")
