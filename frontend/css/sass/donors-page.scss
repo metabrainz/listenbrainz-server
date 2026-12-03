@@ -114,6 +114,20 @@
   .user-link {
     word-wrap: break-word;
   }
+  .donor-listen-stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 0.75rem;
+    font-size: 0.85em;
+    a {
+      color: var(--lb-text-muted);
+      white-space: nowrap;
+    }
+    svg {
+      color: $blue;
+      margin-right: 0.25em;
+    }
+  }
   .donor-pinned-recording {
     display: flex;
     align-items: center;
