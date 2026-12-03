@@ -120,11 +120,12 @@
     gap: 0 0.75rem;
     font-size: 0.85em;
     a {
-      color: #6b7280;
+      color: var(--lb-text-muted);
       white-space: nowrap;
     }
     svg {
-      color: #353070;
+      color: $blue;
+      margin-right: 0.25em;
     }
   }
   .donor-pinned-recording {

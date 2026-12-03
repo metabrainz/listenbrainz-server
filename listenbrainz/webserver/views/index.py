@@ -198,7 +198,6 @@ def recent_listens():
         donor_info = donors_info.get((donor["musicbrainz_id"] or "").lower())
         donor["pinnedRecording"] = pinned_recordings_data.get(donor_info.id) if donor_info else None
 
-    # Listen and playlist counts, shown in the Recent Donors widget (LB-2082)
     add_listen_and_playlist_counts(recent_donors, donors_info)
 
     props = {
