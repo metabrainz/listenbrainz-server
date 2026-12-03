@@ -398,12 +398,15 @@ class StatsAPITestCase(IntegrationTestCase):
             with self.subTest(entity=entity):
                 stat = self.entity_endpoints[entity]
                 url = self.custom_url_for(stat["endpoint"], user_name=self.user["musicbrainz_id"])
-                self.assertEqual(self.client.get(url).json["payload"]["from_ts"], 0)
+                payload = self.client.get(url).json["payload"]
+                self.assertEqual(payload["from_ts"], 0)
+                self.assertEqual(payload["source"], "spark")
                 database = f"clickhouse_{entity}_all_time_20260101000000000000"
                 couchdb.create_database(database)
                 db_stats.insert(database, 100, 200, [{"user_id": self.user["id"], "count": 1, "data": [row]}])
                 payload = self.client.get(url).json["payload"]
                 self.assertEqual(payload["from_ts"], 100)
+                self.assertEqual(payload["source"], "clickhouse")
                 self.assertEqual(payload[stat["total_count_key"]], 1)
                 self.assertEqual(payload[entity], [row])
 
