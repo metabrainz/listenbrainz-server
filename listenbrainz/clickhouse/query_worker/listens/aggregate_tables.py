@@ -1,6 +1,7 @@
 """ClickHouse tables maintained from signed listen changes."""
 from dataclasses import dataclass
 
+from listenbrainz.clickhouse.query_worker.listens.import_state import STATS_EPOCH
 from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS
 
 
@@ -23,6 +24,20 @@ HOURLY_COUNTS = ListenAggregate(
                sum(delta) AS listen_count
           FROM {source}
          GROUP BY user_id, day, hour
+    """,
+)
+
+# Group changes by ingestion epoch so a stats run can find changes since publication,
+# even for an old listen or a deletion of a user's final listen.
+USER_INGESTIONS = ListenAggregate(
+    name="user_listen_ingestions",
+    source_columns=("user_id", "listened_at", "created"),
+    columns="epoch UInt64, day Date, user_id UInt32, last_created SimpleAggregateFunction(max, DateTime64(3))",
+    engine="AggregatingMergeTree ORDER BY (epoch, day, user_id)",
+    select=f"""
+        SELECT (SELECT max(last_id) FROM import_state WHERE name = '{STATS_EPOCH}') AS epoch,
+               toDate(listened_at, 'UTC') AS day, user_id, max(created) AS last_created
+          FROM {{source}} GROUP BY day, user_id
     """,
 )
 
@@ -150,5 +165,5 @@ RECORDING_METADATA = ListenAggregate(
     """,
 )
 
-LISTEN_AGGREGATES = (HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
+LISTEN_AGGREGATES = (USER_INGESTIONS, HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
                      DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA, DAILY_RECORDING_COUNTS, RECORDING_METADATA)

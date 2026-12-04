@@ -72,35 +72,25 @@ def create_database(database: str):
     response.raise_for_status()
 
 
-def get_document_count(database: str) -> int:
-    response = requests.get(_get_database_url(database))
+def list_databases(stat_prefix: str, *, limit: int | None = None) -> list[str]:
+    """Return matching database names in descending order, newest generation first."""
+    prefix = _add_database_prefix(stat_prefix)
+    params = {
+        "descending": "true",
+        # Database names are ASCII. This upper bound includes every suffix of the prefix.
+        "startkey": json.dumps(prefix + "\ufff0"),
+        "endkey": json.dumps(prefix),
+    }
+    if limit is not None:
+        params["limit"] = limit
+    response = requests.get(f"{get_base_url()}/_all_dbs", params=params)
     response.raise_for_status()
-    return response.json()["doc_count"]
+    return [_remove_database_prefix(database) for database in response.json()]
 
 
-def list_databases(stat_prefix: str) -> list[str]:
-    """ List all couchdb database whose name starts with the given stat prefix
-    sorted in the descending order of creation.
-
-    Consider statistics, we generate those daily and create a new database each time for each
-    stat daily. We name databases as `stat_prefix_YYYYMMDD` where stat_prefix describes the stat
-    name and YYYYMMDD is the date. After statistics for the day have been inserted, we want to get
-    rid of the older database for that stat. This method looks up all the databases whose name
-    starts with the given stat prefix.
-    """
-    databases_url = f"{get_base_url()}/_all_dbs"
-    response = requests.get(databases_url)
-    response.raise_for_status()
-    all_databases = response.json()
-
-    database_prefixed_stat_prefix = _add_database_prefix(stat_prefix)
-    databases = [
-        _remove_database_prefix(database)
-        for database in all_databases
-        if database.startswith(database_prefixed_stat_prefix)
-    ]
-    databases.sort(reverse=True)
-    return databases
+def latest_database(stat_prefix: str) -> str | None:
+    databases = list_databases(stat_prefix, limit=1)
+    return databases[0] if databases else None
 
 
 def delete_database(prefix: str, *, older_than: str | None = None):
@@ -111,7 +101,7 @@ def delete_database(prefix: str, *, older_than: str | None = None):
 
     Args:
          prefix: the string to match database names with
-         older_than: an already completed generation to keep along with any newer ones
+         older_than: the replacement database to keep along with any newer ones
 
     Returns:
         tuple of name of databases that were deleted and which matched the prefix
@@ -122,7 +112,9 @@ def delete_database(prefix: str, *, older_than: str | None = None):
     if older_than is None:
         databases = databases[1:]
     else:
-        databases = [database for database in databases if database < older_than]
+        if older_than not in databases:
+            return [], []  # The replacement has not been created, or it has already been retired.
+        databases = databases[databases.index(older_than) + 1:]
 
     deleted, retained = [], []
 
@@ -171,7 +163,17 @@ def fetch_exact_data(database: str, document_id: str):
     response = requests.get(document_url)
     if response.status_code == 404:
         return None
+    response.raise_for_status()
     return response.json()
+
+
+def fetch_clickhouse_stats(prefix, user_id):
+    """Read the user's report from the current database for this stat and range."""
+    database = latest_database(prefix)
+    if database is None:
+        return None
+    doc = fetch_exact_data(database, str(user_id))
+    return None if doc and doc.get("removed") else doc
 
 
 class RetryableDocumentError(RuntimeError):
@@ -219,19 +221,26 @@ def insert_data(database: str, data: list[dict]):
         response.raise_for_status()
 
     with start_span(op="deserializing", name="processing conflicting revisions"):
-        revs_map = {}
+        existing_docs = {}
         for result in response.json()["results"]:
             item = result["docs"][0]
             if "error" in item:
                 _check_document_result(item["error"])
             existing_doc = item["ok"]
-            revs_map[existing_doc["_id"]] = existing_doc["_rev"]
+            existing_docs[existing_doc["_id"]] = existing_doc
 
         docs_to_update = []
         for doc in data:
-            if doc["_id"] in revs_map:
-                doc["_rev"] = revs_map[doc["_id"]]
-                docs_to_update.append(doc)
+            existing = existing_docs.get(doc["_id"])
+            if existing is None:
+                continue
+            # A delayed stats batch can arrive after a newer update for the same user.
+            if "stats_epoch" in doc and existing.get("stats_epoch", -1) >= doc["stats_epoch"]:
+                continue
+            doc["_rev"] = existing["_rev"]
+            docs_to_update.append(doc)
+        if not docs_to_update:
+            return
 
     with start_span(op="serializing", name="serialize conflicting docs to update"):
         docs_to_update = orjson.dumps({"docs": docs_to_update})

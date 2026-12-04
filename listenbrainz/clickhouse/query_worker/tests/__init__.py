@@ -160,13 +160,19 @@ class ActivityTestCase(ClickHouseTestCase):
         self.addCleanup(prefix.stop)
         self.addCleanup(self.clean_databases)
 
+    def database_for(self, message):
+        stat = self.query_name.removeprefix("clickhouse.")
+        database, = couchdb.list_databases(f"clickhouse_{stat}_{message['stats_range']}_")
+        return database
+
     def clean_databases(self):
         for database in couchdb.list_databases(""):
             requests.delete(couchdb._get_database_url(database)).raise_for_status()
 
-    def refresh(self, ranges):
+    def refresh(self, ranges, *, incremental=False):
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
-            messages = list(functions[self.query_name](ranges))
+            messages = list(functions[self.query_name](ranges, incremental=incremental))
         for message in messages:
+            self.assertNotIn("database", message)
             get_handler(message["type"])(message)
         return messages

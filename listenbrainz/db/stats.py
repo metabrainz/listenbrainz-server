@@ -75,16 +75,17 @@ def get(user_id, stats_type, stats_range, stats_model) -> Optional[StatApi]:
     """
     prefix = f"{stats_type}_{stats_range}"
     if stats_type in CLICKHOUSE_USER_STATS and current_app.config.get("PREFER_CLICKHOUSE_STATS"):
-        stats = _get_user_stat(f"clickhouse_{prefix}_", user_id, stats_range, stats_model)
+        stats = _get_user_stat(f"clickhouse_{prefix}_", user_id, stats_range, stats_model,
+                               couchdb.fetch_clickhouse_stats)
         if stats is not None:
             stats.source = "clickhouse"
             return stats
-    return _get_user_stat(prefix, user_id, stats_range, stats_model)
+    return _get_user_stat(prefix, user_id, stats_range, stats_model, couchdb.fetch_data)
 
 
-def _get_user_stat(prefix, user_id, stats_range, stats_model) -> Optional[StatApi]:
+def _get_user_stat(prefix, user_id, stats_range, stats_model, fetch) -> Optional[StatApi]:
     try:
-        data = couchdb.fetch_data(prefix, user_id)
+        data = fetch(prefix, user_id)
         if data is not None:
             return StatApi[stats_model](
                 user_id=user_id,

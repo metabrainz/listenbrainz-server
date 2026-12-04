@@ -52,10 +52,7 @@ already imported dump contributes zero new rows.
 
 Each registered materialized view reads the listen columns it needs from the
 change stream and updates its target table. Stats that group listens by the
-same keys can share a target. A worker can use ``aggregate_snapshot`` to clone
-a target once and read consistent counts across several queries. The clone
-shares immutable data parts with the live table. The worker drops the clone
-on exit, and ClickHouse removes it if an abandoned session expires.
+same keys can share a target. Each stats query reads its target table directly.
 
 Adding a materialized aggregate
 -------------------------------
