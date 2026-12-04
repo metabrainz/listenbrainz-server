@@ -8,19 +8,11 @@ type DonorCountsProps = {
   username: string;
   listenCount?: number | null;
   playlistCount?: number | null;
-  className: string;
-  linkClassName?: string;
 };
 
 /** A donor's listen and playlist counts, linking to their stats and playlists. */
 function DonorCounts(props: DonorCountsProps) {
-  const {
-    username,
-    listenCount,
-    playlistCount,
-    className,
-    linkClassName,
-  } = props;
+  const { username, listenCount, playlistCount } = props;
 
   if (!listenCount && !playlistCount) {
     return null;
@@ -29,12 +21,12 @@ function DonorCounts(props: DonorCountsProps) {
   const userPath = `/user/${encodeURIComponent(username)}`;
 
   return (
-    <div className={className}>
+    <div className="donor-counts">
       {listenCount ? (
         <Link
-          className={linkClassName}
+          className="listen-item"
           to={`${userPath}/stats/?range=all_time`}
-          title={`${listenCount.toLocaleString()} listens`}
+          title={`See ${username}'s stats`}
         >
           <FontAwesomeIcon icon={faMusic} />
           {formatListenCount(listenCount)} Listens
@@ -42,9 +34,9 @@ function DonorCounts(props: DonorCountsProps) {
       ) : null}
       {playlistCount ? (
         <Link
-          className={linkClassName}
+          className="listen-item"
           to={`${userPath}/playlists/`}
-          title={`${playlistCount.toLocaleString()} playlists`}
+          title={`See ${username}'s playlists`}
         >
           <FontAwesomeIcon icon={faListAlt} />
           {formatListenCount(playlistCount)} Playlists

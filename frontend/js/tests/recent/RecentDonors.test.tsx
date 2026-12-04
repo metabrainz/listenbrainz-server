@@ -31,7 +31,7 @@ describe("RecentDonorsCard", () => {
 
     const listens = screen.getByRole("link", { name: /1.2K Listens/ });
     expect(listens).toHaveAttribute("href", "/user/Foo/stats/?range=all_time");
-    expect(listens).toHaveAttribute("title", "1,234 listens");
+    expect(listens).toHaveAttribute("title", "See Foo's stats");
 
     const playlists = screen.getByRole("link", { name: /12 Playlists/ });
     expect(playlists).toHaveAttribute("href", "/user/Foo/playlists/");
