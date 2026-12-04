@@ -40,7 +40,7 @@ from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.pinned_recording import get_pins_for_feed, get_pin_by_id
 from listenbrainz.db.exceptions import DatabaseException
 from listenbrainz.domain.critiquebrainz import CritiqueBrainzService
-from listenbrainz.webserver import timescale_connection, db_conn, listens_conn
+from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
 from listenbrainz.webserver.decorators import crossdomain, api_listenstore_needed
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APIUnauthorized, APINotFound, \
     APIForbidden
@@ -868,7 +868,7 @@ def get_listen_events(
             max_ts = datetime.now(tz=timezone.utc)
             min_ts = max_ts - DEFAULT_LISTEN_EVENT_WINDOW
 
-    listens = timescale_connection._ts.fetch_recent_listens_for_users(
+    listens = listenstore_connection.store.fetch_recent_listens_for_users(
         users,
         min_ts=min_ts,
         max_ts=max_ts,
@@ -927,7 +927,7 @@ def get_all_listen_events(
         max_ts = datetime.now(tz=timezone.utc)
         min_ts = max_ts - DEFAULT_LISTEN_EVENT_WINDOW_NEW
 
-    listens = timescale_connection._ts.fetch_all_recent_listens_for_users(
+    listens = listenstore_connection.store.fetch_all_recent_listens_for_users(
         users,
         min_ts=min_ts,
         max_ts=max_ts,

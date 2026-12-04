@@ -3,7 +3,7 @@ from functools import wraps
 from flask import request, current_app, make_response, redirect, url_for
 
 from listenbrainz.db import listens as listens_db
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 
 
 def cache_public(s_maxage):
@@ -59,15 +59,12 @@ def crossdomain(f):
 def api_listenstore_needed(func):
     """
         Raise APIServiceUnavailable unless the listenstore and listens DB engine
-        are initialized. At application startup, init_timescale_connection checks
-        LISTENSTORE_UP and only creates timescale_connection._ts when it is True
-        and the listens DB engine exists. Despite its legacy name, _ts is the
-        listenstore instance backed by the listens DB, not a Timescale DB connection.
+        are initialized.
     """
     @wraps(func)
     def decorator(*args, **kwargs):
         from listenbrainz.webserver.errors import APIServiceUnavailable
-        if timescale_connection._ts is None or listens_db.engine is None:
+        if listenstore_connection.store is None or listens_db.engine is None:
             raise APIServiceUnavailable("The listen database is momentarily offline. " +
                                         "Please wait a few minutes and try again.")
         return func(*args, **kwargs)
@@ -78,14 +75,11 @@ def api_listenstore_needed(func):
 def web_listenstore_needed(func):
     """
         Redirect to the listens-offline page unless the listenstore and listens
-        DB engine are initialized. At application startup, init_timescale_connection
-        checks LISTENSTORE_UP and only creates timescale_connection._ts when it is
-        True and the listens DB engine exists. Despite its legacy name, _ts is the
-        listenstore instance backed by the listens DB, not a Timescale DB connection.
+        DB engine are initialized.
     """
     @wraps(func)
     def decorator(*args, **kwargs):
-        if timescale_connection._ts is None or listens_db.engine is None:
+        if listenstore_connection.store is None or listens_db.engine is None:
             return redirect(url_for("index.index_pages", page="listens-offline"))
         return func(*args, **kwargs)
 

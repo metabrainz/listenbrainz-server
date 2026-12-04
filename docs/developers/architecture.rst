@@ -137,15 +137,15 @@ display listens on the website without manually reloading the page.
 You can get a recording_msid for the purpose of submitting love/hate feedback by submitting a ``playing_now`` listen
 with the parameter :code:`return_msid` set to :json:`true`. See the :ref:`submit-listens` example for more details.
 
-On the other hand, "Permanent" Listens need to be persisted in the database. Timescale Writer service consumes from the
-Incoming queue. It begins with `querying <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/listenbrainz/timescale_writer/timescale_writer.py#L72>`_
+The listen writer consumes permanent listens from the Incoming queue. It begins by
+`querying <https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/listen_writer/listen_writer.py>`_
 the MessyBrainz database for MessyBrainz IDs. MessyBrainz tries to find an existing match for the hash of the listen in
 the database. If one exists, it is returned otherwise it inserts the hash and data into the database and returns a new
 MessyBrainz ID.
 
 Once the writer receives MSIDs from MessyBrainz, the MSID is added to the track metadata and the listen is inserted in the
-listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/listenbrainz/listenstore/timescale_listenstore.py#L263>`_
-listens based on a (user, timestamp, track_name) triplet i.e. at a given timestamp, a user can have a track entry only
+listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/db/listens.py#L26>`_
+listens based on a (user_id, listened_at, recording_msid) triplet i.e. at a given timestamp, a user can have a track entry only
 once. As you can see, listens of different tracks at the same timestamp are allowed for a user. The database returns the
 "unique" listens to the writer which publishes those to Unique queue.
 

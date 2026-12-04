@@ -1,4 +1,4 @@
--- For empty installations only. For existing data, copy the statistics schema from Timescale
+-- For empty installations only. For existing data, copy the statistics schema from the source database
 -- with pg_dump/pg_restore instead.
 BEGIN;
 CREATE SCHEMA statistics; -- this schema is used to store the YIM tables, tables are created dynamically in listenbrainz/db/year_in_music.py

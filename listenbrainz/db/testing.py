@@ -52,7 +52,7 @@ class DatabaseTestCase(unittest.TestCase):
         self.db_conn.commit()
 
 
-class TimescaleTestCase(unittest.TestCase):
+class ListensDatabaseTestCase(unittest.TestCase):
 
     def setUp(self):
         # Reset the database in setUp, this way if there is a test failure and you want

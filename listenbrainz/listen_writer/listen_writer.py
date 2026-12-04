@@ -17,14 +17,14 @@ from more_itertools import chunked
 from listenbrainz import messybrainz
 from listenbrainz.listen import Listen
 from listenbrainz.rabbitmq import create_rabbitmq_connection, get_incoming_exchange, get_incoming_queue
-from listenbrainz.webserver import create_app, redis_connection, timescale_connection
+from listenbrainz.webserver import create_app, redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP
 
 METRIC_UPDATE_INTERVAL = 60  # seconds
 
 
-class TimescaleWriterSubscriber(ConsumerProducerMixin):
+class ListenWriterSubscriber(ConsumerProducerMixin):
 
     def __init__(self):
         self.connection = None
@@ -144,7 +144,7 @@ class TimescaleWriterSubscriber(ConsumerProducerMixin):
 
         self.incoming_listens += len(data)
 
-        rows_inserted = timescale_connection._ts.insert(data)
+        rows_inserted = listenstore_connection.store.insert(data)
         if not rows_inserted:
             return len(data)
 
@@ -189,7 +189,11 @@ class TimescaleWriterSubscriber(ConsumerProducerMixin):
 
         if monotonic() > self.metric_submission_time:
             self.metric_submission_time += METRIC_UPDATE_INTERVAL
-            metrics.set("timescale_writer", incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
+            timestamp = time.time_ns()
+            # Keep existing dashboards current while they migrate to the listen_writer measurement.
+            for measurement in ("listen_writer", "timescale_writer"):
+                metrics.set(measurement, timestamp=timestamp,
+                            incoming_listens=self.incoming_listens, unique_listens=self.unique_listens)
             self.incoming_listens = 0
             self.unique_listens = 0
 
@@ -201,14 +205,14 @@ class TimescaleWriterSubscriber(ConsumerProducerMixin):
     def start(self):
         while True:
             try:
-                current_app.logger.info("Timescale Writer started.")
+                current_app.logger.info("Listen Writer started.")
                 self.init_rabbitmq_connection()
                 self.run()
             except KeyboardInterrupt:
                 current_app.logger.error("Keyboard interrupt!")
                 break
             except Exception:
-                current_app.logger.error("Error in Timescale Writer:", exc_info=True)
+                current_app.logger.error("Error in Listen Writer:", exc_info=True)
                 current_app.logger.error("Sleeping 3 seconds and exiting...", exc_info=True)
                 time.sleep(self.ERROR_RETRY_DELAY)
                 break
@@ -227,5 +231,5 @@ if __name__ == "__main__":
         },
     )
     with app.app_context():
-        rc = TimescaleWriterSubscriber()
+        rc = ListenWriterSubscriber()
         rc.start()
