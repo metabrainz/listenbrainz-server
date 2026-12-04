@@ -53,7 +53,7 @@ def add_listen_and_playlist_counts(donors, donors_info):
     counts = get_listen_and_playlist_counts([donor_info.id for donor_info in donors_info.values()])
 
     for donor in donors:
-        donor_info = donors_info.get((donor["musicbrainz_id"] or "").lower())
+        donor_info = donors_info.get(donor["musicbrainz_id"].lower())
         if not donor_info:
             donor["listenCount"] = None
             donor["playlistCount"] = None
