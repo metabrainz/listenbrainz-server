@@ -46,32 +46,34 @@
       font-size: 1.75rem;
       margin-bottom: 0.5rem;
     }
-
-    .recent-listens {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-
-      .listen-item {
-        display: flex;
-        align-items: center;
-        color: #6b7280;
-        background-color: #edf2f7;
-        padding: 0.25rem 0.75rem;
-        border-radius: 9999px;
-        gap: 0.5rem;
-        font-weight: 300;
-
-        &:hover,
-        &:visited {
-          color: #6b7280 !important;
-        }
-      }
-    }
   }
 
   &:hover {
     background-color: $table-hover-bg;
+  }
+}
+
+// Listen and playlist counts, shared by the donors page and the Recent Donors widget
+.donor-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+
+  .listen-item {
+    display: flex;
+    align-items: center;
+    color: #6b7280;
+    background-color: #edf2f7;
+    padding: 0.25rem 0.75rem;
+    border-radius: 9999px;
+    gap: 0.5rem;
+    font-weight: 300;
+    white-space: nowrap;
+
+    &:hover,
+    &:visited {
+      color: #6b7280 !important;
+    }
   }
 }
 
@@ -113,20 +115,6 @@
   }
   .user-link {
     word-wrap: break-word;
-  }
-  .donor-listen-stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.75rem;
-    font-size: 0.85em;
-    a {
-      color: var(--lb-text-muted);
-      white-space: nowrap;
-    }
-    svg {
-      color: $blue;
-      margin-right: 0.25em;
-    }
   }
   .donor-pinned-recording {
     display: flex;

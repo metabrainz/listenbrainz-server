@@ -2363,20 +2363,23 @@
           background: var(--lb-card-hover);
         }
 
-        .donation-date,
-        .recent-listens .listen-item,
-        .recent-listens .listen-item:visited {
+        .donation-date {
+          color: var(--lb-text-muted) !important;
+        }
+      }
+
+      .donor-counts .listen-item {
+        background-color: var(--lb-surface-muted);
+
+        &,
+        &:visited {
           color: var(--lb-text-muted) !important;
         }
 
-        .recent-listens .listen-item {
-          background-color: var(--lb-surface-muted);
-
-          &:hover,
-          &:focus-visible {
-            background-color: #35323d;
-            color: #fff !important;
-          }
+        &:hover,
+        &:focus-visible {
+          background-color: #35323d;
+          color: #fff !important;
         }
       }
 
@@ -2391,10 +2394,6 @@
         svg {
           color: var(--lb-accent);
         }
-      }
-
-      .recent-donor-card .donor-listen-stats svg {
-        color: var(--lb-accent);
       }
     }
 

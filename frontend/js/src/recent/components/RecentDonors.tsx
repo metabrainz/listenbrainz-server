@@ -67,7 +67,6 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
                       username={donor.musicbrainz_id}
                       listenCount={donor.listenCount}
                       playlistCount={donor.playlistCount}
-                      className="donor-listen-stats"
                     />
                   ) : null}
                 </div>

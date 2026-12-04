@@ -171,8 +171,6 @@ function Donors() {
                   username={donor.musicbrainz_id}
                   listenCount={donor.listenCount}
                   playlistCount={donor.playlistCount}
-                  className="recent-listens"
-                  linkClassName="listen-item"
                 />
               ) : null}
             </div>
