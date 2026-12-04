@@ -91,7 +91,7 @@ function build_unit_containers {
 }
 
 function bring_up_unit_db {
-    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse listen_writer websockets
+    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse listen_writer listen_outbox websockets
 }
 
 function bring_up_background_tasks {

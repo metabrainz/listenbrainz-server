@@ -177,6 +177,17 @@ services:
       garage:
         condition: service_healthy
 
+  listen_outbox:
+    restart: on-failure
+    image: web
+    command: python3 -m "listenbrainz.timescale_writer.outbox"
+    volumes:
+      - ..:/code/listenbrainz:z
+    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
+    depends_on:
+      - rabbitmq
+      - lb_db
+
   clickhouse_query_worker:
     image: web
     profiles: [clickhouse]
