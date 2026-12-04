@@ -11,10 +11,9 @@ digraph clickhouse_activity {
     stream [label="Listen changes · Null engine\n+1 accepted row, −1 deleted row"];
     mv [label="Hourly materialized view\nSum signed changes by user, UTC date and hour"];
     hourly [label="hourly_listen_counts\nCounts by user, UTC date and hour", shape=cylinder];
-    snapshot [label="Job-local stats_snapshot\nPin hourly counts for all ranges"];
     ranges [label="Daily activity for each range\nSum counts by user, weekday and hour"];
-    queue [label="RabbitMQ result queue\nStart → batches of 25 users → end"];
-    couch [label="CouchDB · one database per range and run\nWrite user documents and verify their count", shape=cylinder];
+    queue [label="RabbitMQ result queue\nStats batches by range"];
+    couch [label="CouchDB · user documents\nUpdate in place or publish a full refresh", shape=cylinder];
 
     {rank=same; dumps; deletions;}
     dumps -> staging;
@@ -24,8 +23,7 @@ digraph clickhouse_activity {
     staging -> stream [label=" full load"];
     stream -> mv [label=" each registered view receives the block"];
     mv -> hourly [label=" update on each change"];
-    hourly -> snapshot [label=" clone data parts"];
-    snapshot -> ranges;
+    hourly -> ranges;
     ranges -> queue [label=" query worker"];
     queue -> couch [label=" result consumer"];
 }
