@@ -142,16 +142,16 @@ class ListenAggregateTestCase(DumpImportTestCase):
                 self.assertEqual(self.listens(), before)
                 self.assertEqual(self.client.command("EXISTS TABLE listens_to_changes"), int(failure is RuntimeError))
                 with patch.object(type(self.connection), "from_config", return_value=self.connection):
-                    with aggregates.aggregate_snapshot(aggregates.DAILY_ARTIST_COUNTS) as snapshot:
-                        self.assertEqual(snapshot.command("""
-                            SELECT count() FROM stats_snapshot
+                    with aggregates.aggregate_client() as client:
+                        self.assertEqual(client.command("""
+                            SELECT count() FROM user_artist_stats_daily
                              WHERE artist_id NOT IN (SELECT artist_id FROM artist_metadata)
                         """), 0)
                         expected = self.client.command("""
                             SELECT count() FROM (SELECT arrayJoin(artist_credit_mbids) AS id FROM listens)
                              WHERE id = {mbid:UUID}
                         """, parameters={"mbid": mbid})
-                        self.assertEqual(snapshot.command("""
-                            SELECT sum(listen_count) FROM stats_snapshot WHERE artist_id = {id:UInt128}
+                        self.assertEqual(client.command("""
+                            SELECT sum(listen_count) FROM user_artist_stats_daily WHERE artist_id = {id:UInt128}
                         """, parameters={"id": artist_id}), expected)
                 self.assert_hourly_counts_match_listens()

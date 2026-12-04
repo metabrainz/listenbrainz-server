@@ -1,6 +1,7 @@
 """Per-user top release groups from daily materialized listen counts."""
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS
-from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities, temporary_table
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RELEASE_GROUP_COUNTS
+from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
+from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities
 
 
 def _release_group_labels(client):
@@ -17,7 +18,8 @@ def _release_group_rows(client, users, start, end):
     fields = """title, if(release_group_id.1, toString(release_group_id.2), NULL) AS group_mbid,
                 credit, mbids, credits, cover_id, cover_mbid"""
     tie_breakers = "title DESC, group_mbid DESC NULLS LAST, credit DESC, arrayMap(id -> toString(id), mbids) DESC"
-    for user_id, records in ranked_entities(client, users, start, end, "release_group_id", fields, tie_breakers):
+    for user_id, records in ranked_entities(client, DAILY_RELEASE_GROUP_COUNTS, users, start, end,
+                                            "release_group_id", fields, tie_breakers):
         data = []
         for _, listens, total, title, mbid, credit, mbids, artists, caa_id, caa_mbid in records:
             if title is None:
@@ -28,7 +30,6 @@ def _release_group_rows(client, users, start, end):
         yield {"user_id": user_id, "count": total, "data": data}
 
 
-def release_groups(stats_ranges=None):
-    # A day containing only untitled releases still advances the listen range.
+def release_groups(stats_ranges=None, incremental=False):
     yield from refresh_top_entities("release_groups", stats_ranges, DAILY_RELEASE_GROUP_COUNTS,
-                                    _release_group_labels, _release_group_rows, day_table=HOURLY_COUNTS.name)
+                                    _release_group_labels, _release_group_rows, incremental)

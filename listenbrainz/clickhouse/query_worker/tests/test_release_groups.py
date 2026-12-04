@@ -3,6 +3,7 @@ from unittest.mock import patch
 from uuid import UUID
 
 import pyarrow.parquet as pq
+from freezegun import freeze_time
 
 from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
 from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
@@ -75,13 +76,14 @@ class ReleaseGroupsTestCase(ActivityTestCase):
         mapped = {"release_group_name": "Title", "release_group_mbid": GROUP, "artist_name": "First & Second",
                   "artist_mbids": [FIRST, SECOND], "artists": CREDITS, "caa_id": 8201679314,
                   "caa_release_mbid": REISSUE, "listen_count": 3}
-        batches = [m for m in self.refresh(["month", "all_time"]) if m["type"] == "clk_release_groups"]
+        with freeze_time("2024-02-01 12:00"):
+            batches = [m for m in self.refresh(["month", "all_time"]) if m["type"] == "clk_release_groups"]
         self.assertEqual([batch["stats_range"] for batch in batches], ["month", "all_time"])
         for batch in batches:
             self.assertEqual(batch["data"][0]["data"], [mapped])
             self.assertEqual(batch["data"][0]["count"], 1)
             self.assertEqual(batch["to_ts"], 1706745600 if batch["stats_range"] == "month" else 1706832000)
-            self.assertIsNone(couchdb.fetch_exact_data(batch["database"], "2"))
+            self.assertIsNone(couchdb.fetch_exact_data(self.database_for(batch), "2"))
 
         self.client.command("CREATE TABLE replacement AS listens")
         self.client.command(f"""
@@ -92,13 +94,14 @@ class ReleaseGroupsTestCase(ActivityTestCase):
         merge_staged_listens(self.client, "replacement")
         merge_staged_listens(self.client, "replacement")
         delete_matching_listens(self.client, "listens", f"release_mbid = '{EDITION}'", LIVE_STREAM)
-        database = self.refresh(["all_time"])[-1]["database"]
+        database = self.database_for(self.refresh(["all_time"])[-1])
         doc = couchdb.fetch_exact_data(database, "1")
         self.assertEqual(doc["count"], 1)
         self.assertEqual(doc["data"], [{"release_group_name": "Fallback", "release_group_mbid": None,
                                         "artist_name": "", "artist_mbids": [], "artists": None, "caa_id": None,
                                         "caa_release_mbid": None, "listen_count": 1}])
 
+    @freeze_time("2024-02-10")
     def test_unmapped_identity_and_empty_titles(self):
         self.client.command(f"""
             INSERT INTO listens (user_id, listened_at, release_name, artist_name, artist_credit_mbids) VALUES
@@ -113,7 +116,7 @@ class ReleaseGroupsTestCase(ActivityTestCase):
         delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
         january, february = [m for m in self.refresh(["month", "this_month"]) if m["type"] == "clk_release_groups"]
         self.assertEqual(january["to_ts"], february["from_ts"])
-        doc = couchdb.fetch_exact_data(january["database"], "1")
+        doc = couchdb.fetch_exact_data(self.database_for(january), "1")
         self.assertEqual(doc["count"], 3)
         self.assertEqual([(row["release_group_name"], row["artist_name"], row["artist_mbids"], row["listen_count"])
                           for row in doc["data"]], [
@@ -128,7 +131,7 @@ class ReleaseGroupsTestCase(ActivityTestCase):
             INSERT INTO listens (user_id, listened_at, release_name)
             SELECT 1, toDateTime('2024-01-01'), toString(number) FROM numbers(1003)
         """)
-        database = self.refresh(["all_time"])[-1]["database"]
+        database = self.database_for(self.refresh(["all_time"])[-1])
         doc = couchdb.fetch_exact_data(database, "1")
         self.assertEqual(doc["count"], 1003)
         self.assertEqual([row["release_group_name"] for row in doc["data"]],

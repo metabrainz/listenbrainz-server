@@ -5,7 +5,7 @@ User daily activity answers “How many listens did this user submit on Mondays
 between 09:00 and 10:00 UTC?” for each weekday and hour in a selected period.
 
 .. image:: ../images/clickhouse-activity.svg
-   :alt: Full and incremental dumps feed the ClickHouse listens table. A stats job snapshots hourly counts and sends per-user weekday and hour totals through RabbitMQ to CouchDB.
+   :alt: Full and incremental dumps feed the ClickHouse listens table. A stats job reads hourly counts and sends per-user weekday and hour totals through RabbitMQ to CouchDB.
 
 Running a refresh
 ~~~~~~~~~~~~~~~~~
@@ -15,8 +15,7 @@ Running a refresh
    $ python manage.py clickhouse daily_activity --range week --range month
 
 The hourly materialized view sums listen changes by user, UTC date and hour in ``hourly_listen_counts``.
-The job calls ``aggregate_snapshot(HOURLY_COUNTS)`` once and reads that
-snapshot for every requested range.
+The job reads this table for each requested range.
 
 Range boundaries
 ~~~~~~~~~~~~~~~~

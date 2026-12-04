@@ -2,11 +2,12 @@ User top artists
 ================
 
 Run ``python manage.py clickhouse artists --range month`` to refresh per-user
-top artists. The worker pins the materialized ``user_artist_stats_daily``
-table once per refresh. The latest UTC day with listens anchors the ranges.
-Ongoing ranges use the period containing the previous day. Each range includes
-its start and excludes its end. A listen at February 1 00:00 UTC belongs to
-February. All-time stats end at midnight UTC following the latest listen day.
+top artists. The worker reads counts from ``user_artist_stats_daily``.
+The job's start time in UTC sets the calendar ranges.
+On February 1, ``month`` covers January and ``this_month`` covers February,
+even if the import only contains listens through January. Each range includes
+its start and excludes its end. Ongoing rankings count listens through the
+current UTC day. All-time rankings end at the following midnight UTC.
 
 Each artist in a credit receives one count per occurrence. A missing or empty
 credit list contributes one listen with a null artist MBID. Groups are keyed
