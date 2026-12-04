@@ -16,8 +16,7 @@ class CouchdbTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
         couchdb.init(
-            config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOST,
-            config.COUCHDB_PORT, config.COUCHDB_DATABASE_PREFIX
+            config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOSTS, config.COUCHDB_DATABASE_PREFIX
         )
 
     def tearDown(self) -> None:
@@ -80,7 +79,7 @@ class CouchdbTestCase(unittest.TestCase):
     def test_bulk_request_reports_document_timeout(self, mock):
         database = "test_bulk_timeout"
         mock.post(
-            f"{couchdb._get_database_url(database)}/_bulk_docs",
+            f"{couchdb._database_path(database)}/_bulk_docs",
             status_code=201,
             json=[{"id": "1", "ok": True}, {"id": "2", "error": "timeout"}],
         )
