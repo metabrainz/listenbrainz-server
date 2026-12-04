@@ -78,6 +78,13 @@ type Import = {
   to_date: string;
 };
 
+// The picked times are in the browser's timezone. They are sent in UTC, so the importers compare
+// them correctly with the listen timestamps, whatever timezone the export file uses.
+function localDateTimeToUTC(localDateTime: string): string {
+  const date = new Date(localDateTime);
+  return localDateTime && isValid(date) ? date.toISOString() : "";
+}
+
 type ValidationSummary = {
   variant: "success" | "warning" | "danger" | "info";
   attempted: number;
@@ -172,12 +179,12 @@ function renderImport(
           <dd className="col-8">
             {isValid(new Date(im.from_date)) &&
             new Date(im.from_date).getTime() !== 0
-              ? format(new Date(im.from_date), "PPP")
+              ? format(new Date(im.from_date), "PPp")
               : "-"}
           </dd>
           <dt className="col-4">End date</dt>
           <dd className="col-8">
-            {isValid(new Date(im.to_date)) ? format(im.to_date, "PPP") : "-"}
+            {isValid(new Date(im.to_date)) ? format(im.to_date, "PPp") : "-"}
           </dd>
         </dl>
       </details>
@@ -301,6 +308,9 @@ export default function ImportListens() {
   const [selectedService, setSelectedService] = React.useState<
     keyof typeof Services
   >("spotify");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
   const headers = useMemo((): Headers => {
     const obj = new Headers();
@@ -602,13 +612,23 @@ export default function ImportListens() {
                     Start import from (optional):
                   </label>
                   <input
-                    type="date"
+                    type="datetime-local"
                     id="start-datetime"
                     className="form-control"
-                    max={new Date().toISOString()}
-                    name="from_date"
+                    max={format(new Date(), "yyyy-MM-dd'T'HH:mm")}
+                    value={fromDate}
+                    onChange={(e) => setFromDate(e.target.value)}
                     title="Date and time to start import at"
                   />
+                  <input
+                    type="hidden"
+                    name="from_date"
+                    data-testid="from-date-utc"
+                    value={localDateTimeToUTC(fromDate)}
+                  />
+                  <div className="form-text">
+                    In your browser&apos;s timezone ({browserTimezone})
+                  </div>
                 </div>
 
                 <div style={{ minWidth: "15em" }}>
@@ -616,13 +636,23 @@ export default function ImportListens() {
                     End date for import (optional):
                   </label>
                   <input
-                    type="date"
+                    type="datetime-local"
                     id="end-datetime"
                     className="form-control"
-                    max={new Date().toISOString()}
-                    name="to_date"
+                    max={format(new Date(), "yyyy-MM-dd'T'HH:mm")}
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
                     title="Date and time to end import at"
                   />
+                  <input
+                    type="hidden"
+                    name="to_date"
+                    data-testid="to-date-utc"
+                    value={localDateTimeToUTC(toDate)}
+                  />
+                  <div className="form-text">
+                    In your browser&apos;s timezone ({browserTimezone})
+                  </div>
                 </div>
 
                 <div style={{ minWidth: "15em" }}>
