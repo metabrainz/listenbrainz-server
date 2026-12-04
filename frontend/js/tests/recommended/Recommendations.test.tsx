@@ -41,6 +41,13 @@ const queryKey = ["recommendation", { userName: userProp.name }];
 // preload data
 queryClient.ensureQueryData({ queryKey, queryFn: () => fetchedProps });
 
+// Changing page goes through the router (setSearchParams + loader), so the new
+// page renders after the click resolves. Allow more than the 1s default for slow CI runners.
+const findTrack = (trackName: string) =>
+  screen.findByText(trackName, undefined, { timeout: 5000 });
+// The navigation tests change page several times; give them more than the 5s default.
+jest.setTimeout(20000);
+
 const reactQueryWrapper = ({ children }: any) => (
   <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
 );
@@ -201,7 +208,7 @@ describe("Recommendations", () => {
     const trackFromSecondPage = recommendations[25].track_metadata.track_name;
     const trackFromThirdPage = recommendations[50].track_metadata.track_name;
     // First page
-    await screen.findByText(trackFromFirstPage);
+    await findTrack(trackFromFirstPage);
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
 
@@ -209,13 +216,13 @@ describe("Recommendations", () => {
     const nextButton = within(navButtons).getByText("Next", { exact: false });
     // Second page
     await user.click(nextButton);
-    await screen.findByText(trackFromSecondPage);
+    await findTrack(trackFromSecondPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
 
     // Third page
     await user.click(nextButton);
-    await screen.findByText(trackFromThirdPage);
+    await findTrack(trackFromThirdPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     // No fourth page, should do nothing
@@ -229,12 +236,12 @@ describe("Recommendations", () => {
     });
     // Second page
     await user.click(prevButton);
-    await screen.findByText(trackFromSecondPage);
+    await findTrack(trackFromSecondPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
     // First page
     await user.click(prevButton);
-    await screen.findByText(trackFromFirstPage);
+    await findTrack(trackFromFirstPage);
     expect(screen.queryByText(trackFromSecondPage)).toBeNull();
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
     // clicking again should do nothing
@@ -248,7 +255,7 @@ describe("Recommendations", () => {
     const pageRouter = openPageAt("/recommended/tracks/vansika/raw/?page=2");
     const trackFromFirstPage = recommendations[0].track_metadata.track_name;
     const trackFromSecondPage = recommendations[25].track_metadata.track_name;
-    await screen.findByText(trackFromSecondPage);
+    await findTrack(trackFromSecondPage);
     expect(screen.queryByText(trackFromFirstPage)).toBeNull();
     expect(pageRouter.state.location.search).toEqual("?page=2");
   });
@@ -256,28 +263,28 @@ describe("Recommendations", () => {
   it("shows the last page when the page query param is too high", async () => {
     openPageAt("/recommended/tracks/vansika/raw/?page=99");
     const trackFromThirdPage = recommendations[50].track_metadata.track_name;
-    await screen.findByText(trackFromThirdPage);
+    await findTrack(trackFromThirdPage);
   });
 
   it("shows the right page when going back in history", async () => {
     const pageRouter = openPageAt("/recommended/tracks/vansika/raw/");
     const trackFromSecondPage = recommendations[25].track_metadata.track_name;
     const trackFromThirdPage = recommendations[50].track_metadata.track_name;
-    await screen.findByText(recommendations[0].track_metadata.track_name);
+    await findTrack(recommendations[0].track_metadata.track_name);
 
     const navButtons = screen.getByRole("navigation");
     const nextButton = within(navButtons).getByText("Next", { exact: false });
     await user.click(nextButton);
-    await screen.findByText(trackFromSecondPage);
+    await findTrack(trackFromSecondPage);
     await user.click(nextButton);
-    await screen.findByText(trackFromThirdPage);
+    await findTrack(trackFromThirdPage);
     expect(pageRouter.state.location.search).toEqual("?page=3");
 
     await act(async () => {
       await pageRouter.navigate(-1);
     });
     expect(pageRouter.state.location.search).toEqual("?page=2");
-    await screen.findByText(trackFromSecondPage);
+    await findTrack(trackFromSecondPage);
     expect(screen.queryByText(trackFromThirdPage)).toBeNull();
   });
 });
