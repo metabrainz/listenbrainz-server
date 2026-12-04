@@ -53,6 +53,9 @@ def pin_recording_for_user():
 
     data = request.json
 
+    if not isinstance(data, dict):
+        log_raise_400("Invalid JSON document submitted", data)
+
     if "recording_msid" not in data and "recording_mbid" not in data:
         log_raise_400("JSON document must contain either recording_msid or recording_mbid", data)
 
@@ -435,6 +438,9 @@ def update_blurb_content_pinned_recording(row_id):
 
     if pin.user_id != user["id"]:
         raise APIForbidden("Cannot update pin for another user")
+
+    if not isinstance(data, dict):
+        log_raise_400("Invalid JSON document submitted", data)
 
     if "blurb_content" not in data:
         log_raise_400("JSON document must contain blurb_content", data)

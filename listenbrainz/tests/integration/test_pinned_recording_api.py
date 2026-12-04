@@ -691,3 +691,62 @@ class PinnedRecAPITestCase(IntegrationTestCase):
             content_type="application/json",
         )
         self.assert403(response)
+
+    def test_pin_missing_or_invalid_payload(self):
+        """ Tests that pin endpoint returns 400 when payload is missing or not a dict """
+        url = self.custom_url_for("pinned_rec_api_bp_v1.pin_recording_for_user")
+        auth_headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
+
+        # Missing body
+        response = self.client.post(url, headers=auth_headers)
+        self.assert400(response)
+        self.assertEqual(response.json["code"], 400)
+        self.assertIn("Invalid JSON document submitted", response.json["error"])
+
+        # Non-dict bodies
+        for invalid_payload in [123, True, "string", ["recording_msid"]]:
+            response = self.client.post(
+                url,
+                data=json.dumps(invalid_payload),
+                headers=auth_headers,
+                content_type="application/json",
+            )
+            self.assert400(response)
+            self.assertEqual(response.json["code"], 400)
+            self.assertIn("Invalid JSON document submitted", response.json["error"])
+
+    def test_update_pin_blurb_missing_or_invalid_payload(self):
+        """ Tests that update pin endpoint returns 400 when payload is missing or not a dict """
+        # First create a valid pin
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.pin_recording_for_user"),
+            data=json.dumps(self.pinned_rec_samples[0]),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+        self.assert200(response)
+
+        pin_to_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+        url = self.custom_url_for(
+            "pinned_rec_api_bp_v1.update_blurb_content_pinned_recording",
+            row_id=pin_to_update.row_id
+        )
+        auth_headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
+
+        # Missing body
+        response = self.client.post(url, headers=auth_headers)
+        self.assert400(response)
+        self.assertEqual(response.json["code"], 400)
+        self.assertIn("Invalid JSON document submitted", response.json["error"])
+
+        # Non-dict bodies
+        for invalid_payload in [123, True, "string", ["blurb_content"]]:
+            response = self.client.post(
+                url,
+                data=json.dumps(invalid_payload),
+                headers=auth_headers,
+                content_type="application/json",
+            )
+            self.assert400(response)
+            self.assertEqual(response.json["code"], 400)
+            self.assertIn("Invalid JSON document submitted", response.json["error"])
