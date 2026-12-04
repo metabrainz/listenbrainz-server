@@ -440,7 +440,7 @@ export default function ImportListens() {
       event.preventDefault();
       try {
         const response = await fetch(
-          `${APIService.APIBaseURI}/import-listens/cancel/${importToCancelId}`,
+          `${APIService.APIBaseURI}/import-listens/cancel/${importToCancelId}/`,
           {
             method: "POST",
             headers,
@@ -544,7 +544,7 @@ export default function ImportListens() {
       </div>
       <div className="card">
         <div className="card-body">
-          <form onSubmit={createImport}>
+          <form className="import-listens-form" onSubmit={createImport}>
             <div className="flex flex-wrap" style={{ gap: "1em" }}>
               <div style={{ minWidth: "15em" }}>
                 <label className="form-label" htmlFor="service">

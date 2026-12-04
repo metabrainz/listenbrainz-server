@@ -1,5 +1,12 @@
 Connecting music services from another application
 ==================================================
+.. note::
+    In most cases you do not need this authorization flow. Instead, prefer explicit consent
+    from the user and ask them to copy their user token and use bearer token authentication
+    (see the :ref:`API documentation <users/api/index:Authentication>`).
+    
+    This authorization flow is restricted to commercial supporters. If you would like to
+    apply for this scope, please `get in contact with us`_
 
 ListenBrainz can import a user's listening history from music services such as Spotify. The
 connection to those services is made with OAuth, and one of the security measures in OAuth
@@ -15,6 +22,13 @@ tokens and then sends the user back to the application that started the flow::
                        (confirmation page)                          │
     your app  ◀──  listenbrainz.org/settings/…/callback/  ◀─────────┘
 
+.. figure:: ../images/connect-music-services.*
+    :alt: Your backend requests a single-use ListenBrainz URL using a MetaBrainz OAuth token. The user confirms the connection on ListenBrainz, authorizes Spotify if needed, and returns to your application with the result.
+    :width: 100%
+
+    Music service connection flow. The application state is returned unchanged;
+    ListenBrainz creates a separate OAuth session state for Spotify authorization.
+
 The user is never logged in to ListenBrainz along the way — you tell us who they are in
 advance with a MetaBrainz OAuth access token. Because of that, ListenBrainz shows them one
 page before handing them on to the music service: it names your application and the host
@@ -24,6 +38,9 @@ is for, so it cannot be skipped. Everything after it is a plain redirect.
 
 Getting access
 --------------
+
+First, you will need to `get in contact with us`_ and become a commercial supporter before
+we approve your `OAuth application`_ for this restricted scope.
 
 There is nothing to register with ListenBrainz. The ``listenbrainz:connect-services``
 scope is only granted to applications MetaBrainz has approved for it, and an access token
@@ -36,6 +53,9 @@ registered under with MetaBrainz, so make sure it is a name they will recognise.
 Because there is no registered list of redirect uris to match against, ``redirect_uri`` is
 whatever you send, as long as it is an absolute ``https`` url (``http`` is accepted only
 for ``localhost``, for local development).
+
+.. _get in contact with us: mailto:support@listenbrainz.org
+.. _OAuth application: https://metabrainz.org/profile/applications
 
 Starting the flow
 -----------------
@@ -85,16 +105,25 @@ The response contains a single use url:
         "expires_in": 600
     }
 
-Redirect the user's browser to that url within ``expires_in`` seconds. ListenBrainz shows
-them the confirmation page there; once they confirm, it sends them on to the music service
-and returns them to your ``redirect_uri`` as described below. The url can only be used once
-— it is spent when the user answers the confirmation, either way — and it does **not** log
-the user in to ListenBrainz. A url that has expired or has already been used results in a
-``400 Bad Request``.
+Redirect the user's browser to that url. The user must confirm on ListenBrainz within
+``expires_in`` seconds of ticket creation. Once they confirm, ListenBrainz sends them on to
+the music service and returns them to your ``redirect_uri`` as described below. Confirming
+or declining consumes the url. It does **not** log the user in to ListenBrainz.
 
-Errors from the POST are returned as JSON with a ``4xx``/``5xx`` status: ``401`` if the
-access token is missing, invalid, expired or lacks the scope, ``400`` if the request itself
-is malformed and ``503`` if we could not reach the MetaBrainz introspection endpoint.
+For 40 minutes after you created it, opening a used or expired url sends the browser back
+to your ``redirect_uri``: with the result you were already sent if the flow finished,
+``error=expired_request`` otherwise. After that, or for an unknown url, ListenBrainz shows a
+``400 Bad Request`` HTML page explaining how to request a new link.
+
+So your ``redirect_uri`` can receive the same result more than once, and from any browser
+holding the url. Handle repeats, and only act on a ``state`` that belongs to the browser's
+session with your application.
+
+Errors from the POST are returned as JSON. You receive ``401`` if the access token is
+missing, invalid, expired or lacks the required scope. You also receive ``401`` if the
+token owner has no ListenBrainz account or has an unverified email address when verification
+is required. A malformed request returns ``400``. If ListenBrainz cannot reach the MetaBrainz
+introspection endpoint, it returns ``503``.
 
 Returning to your application
 -----------------------------
@@ -119,7 +148,7 @@ parameters added:
         ListenBrainz requires before connecting a music service. The user has to verify
         their email on their MetaBrainz profile and start the flow again.
     ``expired_request``
-        The user took too long to authorize ListenBrainz.
+        The user took too long to authorize ListenBrainz, or opened a used or expired url.
     ``server_error``
         Something went wrong on the ListenBrainz side, or the music service refused the
         authorization for a reason other than the user declining. ``error_description``

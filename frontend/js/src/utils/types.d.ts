@@ -64,6 +64,7 @@ declare type MBIDMapping = {
 
 declare type BaseListenFormat = {
   listened_at: number;
+  recording_msid?: string | null;
   user_name?: string | null;
   track_metadata: TrackMetadata;
 };
@@ -82,6 +83,7 @@ declare type ListenBrainzUser = {
   id?: number;
   name: string;
   auth_token?: string;
+  created?: number;
 };
 
 declare type ImportService = "lastfm" | "librefm";
@@ -135,6 +137,7 @@ declare type UserArtistsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_artist_count: number;
     user_id: string;
     from_ts: number;
@@ -184,6 +187,7 @@ declare type UserRecordingsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_recording_count: number;
     user_id: string;
     from_ts: number;
@@ -207,6 +211,7 @@ declare type UserReleaseGroupsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_release_group_count: number;
     user_id: string;
     from_ts: number;
@@ -767,6 +772,7 @@ declare type BrainzPlayerSettings = {
   funkwhaleEnabled : boolean;
   navidromeEnabled : boolean;
   brainzplayerEnabled : boolean;
+  notificationsEnabled : boolean;
   dataSourcesPriority : Array<
     | "spotify"
     | "youtube"

@@ -18,7 +18,7 @@ from data.model.user_era_activity import EraActivityRecord
 from data.model.user_artist_evolution_activity import ArtistEvolutionActivityRecord
 from listenbrainz.db import year_in_music as db_year_in_music
 from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
-from listenbrainz.webserver import db_conn, ts_conn
+from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import (APIBadRequest,
                                            APINoContent, APINotFound)
@@ -63,6 +63,7 @@ def get_artist(user_name):
                 ],
                 "count": 3,
                 "total_artist_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -202,6 +203,7 @@ def get_release_group(user_name):
                 ],
                 "count": 2,
                 "total_release_group_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -267,6 +269,7 @@ def get_recording(user_name):
                 ],
                 "count": 2,
                 "total_recording_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -310,7 +313,7 @@ def _get_entity_stats(user_name: str, entity: str, count_key: str, entire_range:
         raise APINoContent('')
 
     entity_list, total_entity_count = _process_user_entity(stats, offset, count, entire_range)
-    return jsonify({"payload": {
+    payload = {
         "user_id": user_name,
         entity: entity_list,
         "count": len(entity_list),
@@ -320,7 +323,10 @@ def _get_entity_stats(user_name: str, entity: str, count_key: str, entire_range:
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "last_updated": stats.last_updated,
-    }})
+    }
+    if entity in db_stats.CLICKHOUSE_USER_STATS:
+        payload["source"] = stats.source
+    return jsonify({"payload": payload})
 
 
 def get_entity_stats_last_updated(user_name: str, entity: str, count_key: str):
@@ -399,6 +405,7 @@ def get_listening_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "listening_activity": listening_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
@@ -467,7 +474,7 @@ def _get_artist_activity(release_groups_list):
         WHERE artist_mbid IN %s
         """
         artist_mbid_tuple = tuple(artist_mbids)
-        with ts_conn.connection.cursor(cursor_factory=psycopg2.extras.DictCursor) as curs:
+        with listens_conn.connection.cursor(cursor_factory=psycopg2.extras.DictCursor) as curs:
             curs.execute(query, (artist_mbid_tuple,))
             artist_mbid_name_map = {str(row["artist_mbid"]): row["artist_name"] for row in curs.fetchall() if row["artist_name"]}
 
@@ -853,6 +860,7 @@ def get_daily_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "daily_activity": daily_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
