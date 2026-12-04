@@ -380,9 +380,6 @@ def validate_listened_at(listen):
     except (ValueError, TypeError):
         raise ListenValidationError("JSON document must contain an int value for listened_at.", listen)
 
-    # raise error if timestamp is too high
-    # in order to make up for possible clock skew, we allow
-    # timestamps to be one hour ahead of server time
     if listen["listened_at"] >= int(time.time()) + API_LISTENED_AT_ALLOWED_SKEW:
         raise ListenValidationError("Value for key listened_at is too high.", listen)
 
