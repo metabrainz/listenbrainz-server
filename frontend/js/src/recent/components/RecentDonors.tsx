@@ -62,13 +62,6 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
                     {donor.donation}
                     {donor.currency === "eur" && "€"}
                   </p>
-                  {donor.musicbrainz_id && donor.is_listenbrainz_user ? (
-                    <DonorCounts
-                      username={donor.musicbrainz_id}
-                      listenCount={donor.listenCount}
-                      playlistCount={donor.playlistCount}
-                    />
-                  ) : null}
                 </div>
                 {pinnedRecordingListen && (
                   <Link
@@ -82,6 +75,13 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
                     </div>
                   </Link>
                 )}
+                {donor.musicbrainz_id && donor.is_listenbrainz_user ? (
+                  <DonorCounts
+                    username={donor.musicbrainz_id}
+                    listenCount={donor.listenCount}
+                    playlistCount={donor.playlistCount}
+                  />
+                ) : null}
               </div>
             );
           })}

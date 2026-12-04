@@ -109,8 +109,13 @@
 }
 
 .recent-donor-card {
-  gap: 1rem;
-  > div {
+  column-gap: 1rem;
+  flex-wrap: wrap;
+  .donor-counts {
+    width: 100%;
+    font-size: 0.85em;
+  }
+  > div:first-child {
     width: 150px;
   }
   .user-link {
