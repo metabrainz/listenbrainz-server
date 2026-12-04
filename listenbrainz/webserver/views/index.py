@@ -195,7 +195,7 @@ def recent_listens():
 
     # Add pinned recordings to recent donors. donors_info is keyed by lowercased username.
     for donor in recent_donors:
-        donor_info = donors_info.get((donor["musicbrainz_id"] or "").lower())
+        donor_info = donors_info.get(donor["musicbrainz_id"].lower())
         donor["pinnedRecording"] = pinned_recordings_data.get(donor_info.id) if donor_info else None
 
     add_listen_and_playlist_counts(recent_donors, donors_info)
