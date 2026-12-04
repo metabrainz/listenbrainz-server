@@ -19,7 +19,7 @@ from listenbrainz.db.model.feedback import Feedback
 from listenbrainz.db.model.pinned_recording import WritablePinnedRecording
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
     get_user_data_export_bucket, list_object_names
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver import db_conn, listens_conn
 

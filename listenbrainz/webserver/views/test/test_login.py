@@ -121,12 +121,12 @@ class LoginProviderTestCase(IntegrationTestCase):
             else:
                 mock_requests.get(self.app.config["OAUTH_USERINFO_URL"], json=user_info_response)
 
-            mock_ts = mock.Mock()
+            mock_store = mock.Mock()
             session["musicbrainz"] = {
                 "code": "authorization-code",
             }
             with mock.patch.object(provider, "MusicBrainzService", return_value=service), \
-                    mock.patch.object(provider, "ts", mock_ts):
+                    mock.patch.object(provider.listenstore_connection, "store", mock_store):
                 user = provider.get_user()
 
             service.oauth_requests = list(mock_requests.request_history)
@@ -136,7 +136,7 @@ class LoginProviderTestCase(IntegrationTestCase):
                 if oauth_request.url == self.app.config["OAUTH_USERINFO_URL"]
             ), None)
 
-        return user, mock_ts.set_empty_values_for_user, service
+        return user, mock_store.set_empty_values_for_user, service
 
     def test_new_user_stores_verified_email(self):
         user, mock_set_empty_values, service = self._get_user(user_info={

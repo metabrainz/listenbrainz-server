@@ -6,22 +6,21 @@ from random import randint
 import amqp
 import orjson
 from flask import current_app
-from kombu import Queue, Exchange
 from kombu.entity import PERSISTENT_DELIVERY_MODE
 
 import listenbrainz.db.user as db_user
 from listenbrainz.listen import Listen
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
-from listenbrainz.webserver import redis_connection, timescale_connection
+from listenbrainz.webserver import redis_connection, listenstore_connection
 
 
-class TimescaleWriterTestCase(NonAPIIntegrationTestCase):
+class ListenWriterTestCase(NonAPIIntegrationTestCase):
 
     def setUp(self):
-        super(TimescaleWriterTestCase, self).setUp()
-        self.ls = timescale_connection._ts
+        super(ListenWriterTestCase, self).setUp()
+        self.ls = listenstore_connection.store
         self.rs = redis_connection._redis
 
     def send_listen(self, user, filename):
@@ -33,12 +32,12 @@ class TimescaleWriterTestCase(NonAPIIntegrationTestCase):
             headers={'Authorization': 'Token {}'.format(user['auth_token'])},
             content_type='application/json'
         )
-        time.sleep(1)  # sleep to allow timescale-writer to do its thing
+        time.sleep(1)  # Wait for the listen writer to process the submission.
         recalculate_all_user_data()
         return response
 
     def test_dedup(self):
-        user = db_user.get_or_create(self.db_conn, 1, 'testtimescaleuser %d' % randint(1,50000))
+        user = db_user.get_or_create(self.db_conn, 1, 'testlistenwriteruser %d' % randint(1,50000))
 
         # send the same listen twice
         r = self.send_listen(user, 'valid_single.json')
@@ -56,11 +55,11 @@ class TimescaleWriterTestCase(NonAPIIntegrationTestCase):
         self.assertIsInstance(recent[0], Listen)
 
     def test_update_listen_count_per_day_and_test_timestamps(self):
-        """ Tests that timescale writer updates the listen count for the
+        """ Tests that listen writer updates the listen count for the
         day in redis for each successful batch written and to see if the user
-        timestamps via the timescale listen store are updated in redis.
+        timestamps via the listen store are updated in redis.
         """
-        user = db_user.get_or_create(self.db_conn, 1, 'testtimescaleuser %d' % randint(1, 50000))
+        user = db_user.get_or_create(self.db_conn, 1, 'testlistenwriteruser %d' % randint(1, 50000))
         r = self.send_listen(user, 'valid_single.json')
         self.assert200(r)
 
@@ -95,7 +94,7 @@ class TimescaleWriterTestCase(NonAPIIntegrationTestCase):
 
     def test_dedup_different_users(self):
         """
-        Test to make sure timescale writer doesn't confuse listens with same timestamps
+        Test to make sure listen writer doesn't confuse listens with same timestamps
         but different users to be duplicates
         """
 
@@ -188,7 +187,7 @@ class TimescaleWriterTestCase(NonAPIIntegrationTestCase):
             self.assertEqual(body[0]['listened_at'], ts)
             listens = self.ls.fetch_listens(user, to_ts=datetime.now(timezone.utc))
             self.assertEqual(len(listens), 0)
-            # test timescale writer is still working and processing listens
+            # test listen writer is still working and processing listens
             r = self.send_listen(user, "valid_single.json")
             self.assert200(r)
             listens = self.ls.fetch_listens(user, to_ts=datetime.now(timezone.utc))

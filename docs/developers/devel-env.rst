@@ -219,8 +219,13 @@ required dependencies and builds the services.
 Initialize ListenBrainz databases
 ---------------------------------
 
-Your development environment needs some specific databases to work. Before
-proceeding, run these commands to initialize the databases.
+Development uses PostgreSQL 14 with a Compose volume named ``postgres14``.
+If you have data in a previous database volume that you want to keep, stop
+writes and make logical backups of ``listenbrainz``, ``listenbrainz_listens``
+and their roles before recreating ``lb_db``. Restore them into the new volume
+and verify your users and listen counts.
+
+For a fresh installation, initialize the databases with these commands.
 
 .. code-block:: bash
 
@@ -313,9 +318,8 @@ code.
 
    ./test.sh
 
-This builds and runs the containers needed for the tests. This script configures
-test-specific data volumes so that test data is isolated from your development
-data. Note that all tests are run: Unit tests and integration tests.
+This builds and runs the containers needed for unit and integration tests.
+The test database uses its own Compose volume, ``postgres14_test``.
 
 To run tests faster, you can use some options to start up the test infrastructure 
 once so that subsequent running of the tests is faster:
@@ -325,7 +329,7 @@ once so that subsequent running of the tests is faster:
    ./test.sh -u                                 # build unit test containers, start up and initialise the database
    ./test.sh [path-to-tests-file-or-directory]  # run specific tests, do this as often as you need to
    ./test.sh -s                                 # stop test containers, but don't remove them
-   ./test.sh -d                                 # stop and remove all test containers
+   ./test.sh -d                                 # remove the test containers and their data volumes
 
 If you made any changes to the frontend, you can run the tests for frontend using
 

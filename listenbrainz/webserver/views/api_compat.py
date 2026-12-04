@@ -18,7 +18,7 @@ from listenbrainz.db.lastfm_session import Session
 from listenbrainz.db.lastfm_token import Token
 import calendar
 from datetime import datetime
-from listenbrainz.webserver import timescale_connection, db_conn
+from listenbrainz.webserver import listenstore_connection, db_conn
 from listenbrainz.webserver.utils import REJECT_LISTENS_FROM_PAUSED_USER_ERROR
 
 
@@ -68,7 +68,7 @@ def api_methods():
     method = data['method'].lower()
 
     listenstore_required_methods = ['user.getinfo']
-    if method in listenstore_required_methods and timescale_connection._ts is None:
+    if method in listenstore_required_methods and listenstore_connection.store is None:
         raise InvalidAPIUsage(CompatError.SERVICE_UNAVAILABLE, output_format=data.get('format', "xml"))
 
     if method in ('track.updatenowplaying', 'track.scrobble'):
@@ -430,7 +430,7 @@ def user_info(data):
             with tag('url'):
                 text('http://listenbrainz.org/user/' + query_user.name)
             with tag('playcount'):
-                text(User.get_play_count(db_conn, query_user.id, timescale_connection._ts))
+                text(User.get_play_count(db_conn, query_user.id, listenstore_connection.store))
             with tag('registered', unixtime=str(query_user.created.strftime("%s"))):
                 text(str(query_user.created))
 
