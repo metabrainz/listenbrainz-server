@@ -110,6 +110,53 @@ class ListensImporterDatabaseTestCase(DatabaseTestCase):
         self.assertEqual(len(users), 1)
         self.assertEqual(users[0]['user_id'], user2['id'])
 
+    def _set_import_times(self, user_id, last_updated_ago, latest_listened_ago):
+        self.db_conn.execute(sqlalchemy.text("""
+            UPDATE listens_importer
+               SET last_updated = now() - :last_updated_ago
+                 , latest_listened_at = now() - :latest_listened_ago
+                 , claimed_at = NULL
+             WHERE user_id = :user_id
+               AND service = :service
+        """), {
+            "user_id": user_id,
+            "service": ExternalServiceType.SPOTIFY.value,
+            "last_updated_ago": last_updated_ago,
+            "latest_listened_ago": latest_listened_ago,
+        })
+        self.db_conn.commit()
+
+    def test_claim_puts_dormant_users_behind_active_users(self):
+        active_user = self._save_spotify_user(2, 'activespotifyuser')
+        # the dormant user has waited longer, but by less than dormant_delay
+        self._set_import_times(self.user['id'], timedelta(hours=2), timedelta(days=60))
+        self._set_import_times(active_user['id'], timedelta(hours=1), timedelta(minutes=5))
+
+        users = db_import.claim_users_to_process(
+            self.db_conn, ExternalServiceType.SPOTIFY, batch_size=1
+        )
+        self.assertEqual(users[0]['user_id'], self.user['id'])
+
+        db_import.release_user_claims(self.db_conn, [self.user['id']], ExternalServiceType.SPOTIFY,
+                                      touch_last_updated=False)
+        users = db_import.claim_users_to_process(
+            self.db_conn, ExternalServiceType.SPOTIFY, batch_size=1,
+            dormant_after=timedelta(days=30), dormant_delay=timedelta(hours=3)
+        )
+        self.assertEqual(users[0]['user_id'], active_user['id'])
+
+    def test_claim_still_polls_dormant_users_after_dormant_delay(self):
+        active_user = self._save_spotify_user(2, 'activespotifyuser')
+        # the dormant user has waited longer than the active one by more than dormant_delay
+        self._set_import_times(self.user['id'], timedelta(hours=5), timedelta(days=60))
+        self._set_import_times(active_user['id'], timedelta(hours=1), timedelta(minutes=5))
+
+        users = db_import.claim_users_to_process(
+            self.db_conn, ExternalServiceType.SPOTIFY, batch_size=1,
+            dormant_after=timedelta(days=30), dormant_delay=timedelta(hours=3)
+        )
+        self.assertEqual(users[0]['user_id'], self.user['id'])
+
     def test_release_user_claims_batch(self):
         user2 = self._save_spotify_user(2, 'batchspotifyuser')
         users = db_import.claim_users_to_process(
