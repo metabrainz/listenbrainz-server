@@ -95,8 +95,8 @@ TYPESENSE_PORT = 8108
 TYPESENSE_API_KEY = "API_KEY"
 
 # Couchdb instance config
-COUCHDB_HOST = "couchdb"
-COUCHDB_PORT = 5984
+# List of (host, port) pairs belonging to the same writable cluster.
+COUCHDB_HOSTS = [("couchdb", 5984)]
 COUCHDB_USER = "listenbrainz"
 COUCHDB_ADMIN_KEY = "listenbrainz"
 # Prefix is used verbatim; include the trailing separator, e.g. "test_".
