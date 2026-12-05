@@ -202,6 +202,11 @@ function ReleaseCollectionItemCard({
   );
 }
 
+// Route loaders throw react-router's data() responses, which carry the server message in data.error.
+function getErrorMessage(error: any): string {
+  return error?.data?.error ?? error?.message ?? String(error);
+}
+
 function getLoadedCount(
   pages: MusicBrainzCollectionDetailResponse[] | undefined,
   entityType: MusicBrainzCollectionEntityType | undefined
@@ -354,11 +359,22 @@ function VirtualizedCollectionList<T>({
   const loadedRowCount = items.length;
   const hasMore = Boolean(hasNextPage);
   const totalRows = loadedRowCount + (hasMore ? 1 : 0);
+  const listRef = React.useRef<HTMLDivElement>(null);
+  const [listOffset, setListOffset] = React.useState(0);
+  // Measured every render because the header above the list grows when its cover art loads.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  React.useLayoutEffect(() => {
+    const top = listRef.current
+      ? listRef.current.getBoundingClientRect().top + window.scrollY
+      : 0;
+    setListOffset((prev) => (prev === top ? prev : top));
+  });
   const rowVirtualizer = useWindowVirtualizer({
     count: totalRows,
     estimateSize: () => estimatedRowHeightPx,
     measureElement: (el) => el.getBoundingClientRect().height,
     overscan: 6,
+    scrollMargin: listOffset,
   });
   const virtualItems = rowVirtualizer.getVirtualItems();
 
@@ -392,6 +408,7 @@ function VirtualizedCollectionList<T>({
 
   return (
     <div
+      ref={listRef}
       style={{
         height: rowVirtualizer.getTotalSize(),
         position: "relative",
@@ -417,7 +434,9 @@ function VirtualizedCollectionList<T>({
               top: 0,
               left: 0,
               width: "100%",
-              transform: `translateY(${virtualRow.start}px)`,
+              transform: `translateY(${
+                virtualRow.start - rowVirtualizer.options.scrollMargin
+              }px)`,
             }}
           >
             {rowContent}
@@ -509,7 +528,7 @@ function useSaveCollectionAsPlaylist(
         toast.error(
           <ToastMsg
             title="Could not create playlist"
-            message={error?.message ?? error}
+            message={getErrorMessage(error)}
           />,
           { toastId: "mb-collection-import-error" }
         );
@@ -559,8 +578,9 @@ function RecordingCollectionView({
   const loadAllRemainingPages = React.useCallback(async () => {
     let hasMorePages = true;
     while (hasMorePages) {
+      // hasNextPage stays true after a failed fetch, so throw rather than retry forever.
       // eslint-disable-next-line no-await-in-loop
-      const result = await fetchNextPage();
+      const result = await fetchNextPage({ throwOnError: true });
       hasMorePages = Boolean(result.hasNextPage);
     }
   }, [fetchNextPage]);
@@ -598,7 +618,7 @@ function RecordingCollectionView({
       toast.error(
         <ToastMsg
           title="Could not play collection"
-          message={error?.message ?? error}
+          message={getErrorMessage(error)}
         />,
         { toastId: "mb-collection-play-error" }
       );
