@@ -432,12 +432,34 @@ export default class YoutubePlayer
     return maxWidth;
   };
 
+  getMaxAvailableHeight = (): number =>
+    window.innerHeight - (PLAYER_HEIGHT + BUTTON_HEIGHT + PADDING_TOP);
+
+  getDraggableWidth = (): number =>
+    document.documentElement.clientWidth - PADDING * 2;
+
+  // Keep the whole player in the window, otherwise the move/expand/close
+  // buttons can end up out of reach.
+  getDragBounds = (width: number, height: number) => ({
+    left: Math.min(0, width - this.getDraggableWidth()),
+    top: Math.min(0, height - this.getMaxAvailableHeight()),
+    right: 0,
+    bottom: 0,
+  });
+
+  clampPosition = (x: number, y: number, width: number, height: number) => {
+    const { left, top, right, bottom } = this.getDragBounds(width, height);
+    return {
+      x: Math.min(right, Math.max(left, x)),
+      y: Math.min(bottom, Math.max(top, y)),
+    };
+  };
+
   calculateDimensions = () => {
     const maxWidth = this.getMaxAvailableWidth();
     const targetWidth = Math.min(EXPANDED_WIDTH, maxWidth);
     const calculatedHeight = (targetWidth * 9) / 16 + BUTTON_HEIGHT;
-    const maxHeight =
-      window.innerHeight - (PLAYER_HEIGHT + BUTTON_HEIGHT + PADDING_TOP);
+    const maxHeight = this.getMaxAvailableHeight();
     const targetHeight = Math.min(
       EXPANDED_HEIGHT + BUTTON_HEIGHT,
       calculatedHeight,
@@ -452,53 +474,43 @@ export default class YoutubePlayer
   handleExpandToggle = () => {
     this.setState((prev) => {
       const isNowExpanded = !prev.isExpanded;
-
-      if (isNowExpanded) {
-        const { width, height } = this.calculateDimensions();
-        return {
-          isExpanded: true,
-          width,
-          height,
-          x: 0,
-          y: 0,
-        };
-      }
+      const { width, height } = isNowExpanded
+        ? this.calculateDimensions()
+        : { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT };
+      // Expand/restore always goes back to the default corner
       return {
-        isExpanded: false,
-        width: DEFAULT_WIDTH,
-        height: DEFAULT_HEIGHT,
-        x: 0,
-        y: 0,
+        isExpanded: isNowExpanded,
+        width,
+        height,
+        ...this.clampPosition(0, 0, width, height),
       };
     });
   };
 
   handleWindowResize = () => {
-    const { isExpanded, width, height } = this.state;
-    if (isExpanded) {
-      const { width: newWidth, height: newHeight } = this.calculateDimensions();
-      this.setState({
-        width: newWidth,
-        height: newHeight,
-      });
-    } else {
-      const maxSafeWidth = this.getMaxAvailableWidth();
-      const maxSafeHeight =
-        window.innerHeight - (PLAYER_HEIGHT + BUTTON_HEIGHT + PADDING_TOP);
-      if (width > maxSafeWidth || height > maxSafeHeight) {
-        this.setState({
-          width: Math.min(width, maxSafeWidth),
-          height: Math.min(height, maxSafeHeight),
-        });
-      }
-    }
+    const { isExpanded, width, height, x, y } = this.state;
+    const { width: newWidth, height: newHeight } = isExpanded
+      ? this.calculateDimensions()
+      : {
+          width: Math.min(width, this.getMaxAvailableWidth()),
+          height: Math.min(height, this.getMaxAvailableHeight()),
+        };
+    // Shrinking the window can push a moved player off-screen, so pull it back in
+    this.setState({
+      width: newWidth,
+      height: newHeight,
+      ...this.clampPosition(x, y, newWidth, newHeight),
+    });
   };
 
   onResize = (event: React.SyntheticEvent, data: ResizeCallbackData) => {
+    const { x, y } = this.state;
+    const { width, height } = data.size;
     this.setState({
-      width: data.size.width,
-      height: data.size.height,
+      width,
+      height,
       isExpanded: false,
+      ...this.clampPosition(x, y, width, height),
     });
   };
 
@@ -542,16 +554,18 @@ export default class YoutubePlayer
       height: "100%",
     };
 
-    const draggableBoundPadding = 10;
-    // width of screen - padding on each side - youtube player width
-    const leftBound =
-      document.body.clientWidth - draggableBoundPadding * 2 - width;
     const isCurrentDataSource =
       store.get(currentDataSourceNameAtom) === this.name;
     const isPlayerVisible = isCurrentDataSource && !hidePlayer;
-    const maxResizableWidth = this.getMaxAvailableWidth();
-    const maxResizableHeight =
-      window.innerHeight - PLAYER_HEIGHT - BUTTON_HEIGHT - PADDING_TOP;
+
+    const maxResizableWidth = Math.max(
+      DEFAULT_WIDTH,
+      Math.min(this.getMaxAvailableWidth(), this.getDraggableWidth() + x)
+    );
+    const maxResizableHeight = Math.max(
+      DEFAULT_HEIGHT,
+      this.getMaxAvailableHeight() + y
+    );
 
     return (
       <Draggable
@@ -562,11 +576,7 @@ export default class YoutubePlayer
         onDrag={this.onDrag}
         onStart={this.onInteractionStart}
         onStop={this.onInteractionStop}
-        bounds={{
-          left: -leftBound,
-          right: -draggableBoundPadding,
-          bottom: -draggableBoundPadding,
-        }}
+        bounds={this.getDragBounds(width, height)}
       >
         <div
           className={`youtube-wrapper${!isPlayerVisible ? " hidden" : ""}`}

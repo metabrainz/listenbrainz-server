@@ -31,7 +31,7 @@ body {
       border-right: 9px solid;
       border-image: linear-gradient(to bottom, $blue, $gradient-orange) 1 100%;
       background-color: $nav-background-color;
-      z-index: 115;
+      z-index: 108;
 
       .sidebar-nav {
         padding: 1.2em;
@@ -198,6 +198,7 @@ body {
         position: fixed;
         height: auto;
         transform: translateX(-100%);
+        z-index: 115;
         &.show {
           transform: none;
         }
