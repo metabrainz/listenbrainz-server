@@ -9,6 +9,15 @@ from listenbrainz.db.cover_art import get_caa_ids_for_release_mbids
 from listenbrainz.db.recording import load_recordings_from_mbids_with_redirects
 from listenbrainz.webserver import listens_conn
 from listenbrainz.webserver.decorators import web_musicbrainz_needed
+from listenbrainz.webserver.errors import (
+    APIBadRequest,
+    APIError,
+    APIForbidden,
+    APIInternalServerError,
+    APINotFound,
+    APIServiceUnavailable,
+    APIUnauthorized,
+)
 from listenbrainz.webserver.views.api_tools import (
     get_non_negative_param,
     get_positive_param,
@@ -114,6 +123,8 @@ def _fetch_release_collection_flattened_track_count(mb_curs, collection_id: int)
 
 
 def _fetch_release_collection_flattened_tracks(mb_curs, collection_id: int, *, count: int, offset: int):
+    # Recording fields, not track fields: a saved playlist keeps only recording MBIDs and
+    # shows each recording's metadata, so release-specific track titles would be dropped anyway.
     mb_curs.execute(
         """
           SELECT r.gid::text AS recording_mbid
@@ -163,6 +174,15 @@ def _fetch_release_collection_items(mb_curs, collection_id: int, *, count: int, 
         (collection_id, count, offset),
     )
     return mb_curs.fetchall()
+
+
+def _collection_summary(collection) -> dict:
+    return {
+        "mbid": collection["collection_mbid"],
+        "name": collection["name"],
+        "public": bool(collection["public"]),
+        "entity_type": collection["entity_type"],
+    }
 
 
 def _serialize_collection_track(track_row, metadata_row=None) -> dict:
@@ -260,35 +280,40 @@ def _generate_collection_cover_art(
     if not images:
         return None
 
-    selected_cover_art = CoverArtGenerator.select_best_layout(len(images))
-    cac = CoverArtGenerator(
-        current_app.config["MB_DATABASE_URI"],
-        selected_cover_art["dimension"],
-        500,
-        server_root_url=current_app.config["SERVER_ROOT_URL"],
-    )
-    if (validation_error := cac.validate_parameters()) is not None:
-        current_app.logger.warning(
-            "Invalid cover art parameters for collection %s: %s",
-            collection_name,
-            validation_error,
+    # The header mosaic is decorative; never fail the collection page over it.
+    try:
+        selected_cover_art = CoverArtGenerator.select_best_layout(len(images))
+        cac = CoverArtGenerator(
+            current_app.config["MB_DATABASE_URI"],
+            selected_cover_art["dimension"],
+            500,
+            server_root_url=current_app.config["SERVER_ROOT_URL"],
         )
-        return None
+        if (validation_error := cac.validate_parameters()) is not None:
+            current_app.logger.warning(
+                "Invalid cover art parameters for collection %s: %s",
+                collection_name,
+                validation_error,
+            )
+            return None
 
-    cover_art_images = cac.generate_from_caa_ids(
-        images, layout=selected_cover_art["layout"], cover_art_size=500,
-    )
-    return render_template(
-        "art/svg-templates/simple-grid.svg",
-        background="transparent",
-        images=cover_art_images,
-        title=collection_name,
-        desc="",
-        entity="album",
-        width=500,
-        height=500,
-        show_caption=False,
-    )
+        cover_art_images = cac.generate_from_caa_ids(
+            images, layout=selected_cover_art["layout"], cover_art_size=500,
+        )
+        return render_template(
+            "art/svg-templates/simple-grid.svg",
+            background="transparent",
+            images=cover_art_images,
+            title=collection_name,
+            desc="",
+            entity="album",
+            width=500,
+            height=500,
+            show_caption=False,
+        )
+    except Exception:
+        current_app.logger.error("Error generating cover art for MusicBrainz collection:", exc_info=True)
+        return None
 
 
 def _serialize_recording_collection_payload(collection, collection_id: int, *, count: int, offset: int, mb_curs):
@@ -300,35 +325,15 @@ def _serialize_recording_collection_payload(collection, collection_id: int, *, c
         offset=offset,
     )
     enriched_tracks = _enrich_recording_collection_tracks(mb_curs, tracks)
-    payload = {
-        "collection": {
-            "mbid": collection["collection_mbid"],
-            "name": collection["name"],
-            "public": bool(collection["public"]),
-            "entity_type": collection["entity_type"],
-        },
+    return {
+        "collection": _collection_summary(collection),
         "track_count": track_count,
         "count": count,
         "offset": offset,
         "tracks": enriched_tracks,
         "items": [],
+        "cover_art": _generate_collection_cover_art(collection["name"], enriched_tracks) if offset == 0 else None,
     }
-
-    if offset == 0:
-        try:
-            payload["cover_art"] = _generate_collection_cover_art(
-                collection["name"], enriched_tracks,
-            )
-        except Exception:
-            current_app.logger.error(
-                "Error generating cover art for MusicBrainz collection:",
-                exc_info=True,
-            )
-            payload["cover_art"] = None
-    else:
-        payload["cover_art"] = None
-
-    return payload
 
 
 def _serialize_release_item(release_row, cover_row=None) -> dict:
@@ -374,37 +379,17 @@ def _serialize_release_collection_payload(collection, collection_id: int, *, cou
         offset=offset,
     )
     enriched_items = _enrich_release_collection_items(mb_curs, releases)
-    payload = {
-        "collection": {
-            "mbid": collection["collection_mbid"],
-            "name": collection["name"],
-            "public": bool(collection["public"]),
-            "entity_type": collection["entity_type"],
-        },
+    return {
+        "collection": _collection_summary(collection),
         "track_count": item_count,
         "count": count,
         "offset": offset,
         "tracks": [],
         "items": enriched_items,
+        "cover_art": _generate_collection_cover_art(
+            collection["name"], enriched_items, entity_mbid_key="release_mbid",
+        ) if offset == 0 else None,
     }
-
-    if offset == 0:
-        try:
-            payload["cover_art"] = _generate_collection_cover_art(
-                collection["name"],
-                enriched_items,
-                entity_mbid_key="release_mbid",
-            )
-        except Exception:
-            current_app.logger.error(
-                "Error generating cover art for MusicBrainz release collection:",
-                exc_info=True,
-            )
-            payload["cover_art"] = None
-    else:
-        payload["cover_art"] = None
-
-    return payload
 
 
 def _serialize_release_collection_flattened_payload(
@@ -419,12 +404,7 @@ def _serialize_release_collection_flattened_payload(
         offset=offset,
     )
     return {
-        "collection": {
-            "mbid": collection["collection_mbid"],
-            "name": collection["name"],
-            "public": bool(collection["public"]),
-            "entity_type": collection["entity_type"],
-        },
+        "collection": _collection_summary(collection),
         "track_count": track_count,
         "count": count,
         "offset": offset,
@@ -454,58 +434,45 @@ def fetch_collection_payload(
 ):
     """Fetch collection and items from the MusicBrainz database."""
     if not is_valid_uuid(collection_mbid):
-        return None, ({"error": f"Provided collection ID is invalid: {collection_mbid}"}, 400)
-
+        raise APIBadRequest(f"Provided collection ID is invalid: {collection_mbid}")
     if not current_app.config.get("MB_DATABASE_URI"):
-        return None, ({"error": "MusicBrainz database is not configured on this server"}, 503)
-
-    if count <= 0:
-        return None, ({"error": "count must be a positive integer"}, 400)
+        raise APIServiceUnavailable("MusicBrainz database is not configured on this server")
     if count > MAX_COLLECTION_TRACKS_PER_CALL:
-        return None, ({"error": f"count must be <= {MAX_COLLECTION_TRACKS_PER_CALL}"}, 400)
-    if offset < 0:
-        return None, ({"error": "offset must be a non-negative integer"}, 400)
+        raise APIBadRequest(f"count must be <= {MAX_COLLECTION_TRACKS_PER_CALL}")
 
     try:
         with psycopg2.connect(current_app.config["MB_DATABASE_URI"]) as mb_conn, \
                 mb_conn.cursor(cursor_factory=DictCursor) as mb_curs:
             collection = _fetch_collection_row(mb_curs, collection_mbid)
             if not collection:
-                return None, ({"error": f"Collection {collection_mbid} not found in the MusicBrainz database"}, 404)
+                raise APINotFound(f"Collection {collection_mbid} not found in the MusicBrainz database")
 
             if not collection["public"]:
                 if viewer_editor_id is None:
-                    return None, ({"error": "You must be logged in to access this collection"}, 401)
+                    raise APIUnauthorized("You must be logged in to access this collection")
                 if int(collection["owner_editor_id"]) != int(viewer_editor_id):
-                    return None, ({"error": "You are not allowed to access this collection"}, 403)
+                    raise APIForbidden("You are not allowed to access this collection")
 
             entity_type = collection["entity_type"]
             if entity_type not in SUPPORTED_COLLECTION_ENTITY_TYPES:
-                return None, ({
-                    "error": (
-                        f"Collection type '{entity_type}' is not supported for import. "
-                        "Only recording and release collections can be previewed."
-                    )
-                }, 400)
+                raise APIBadRequest(
+                    f"Collection type '{entity_type}' is not supported for import. "
+                    "Only recording and release collections can be previewed."
+                )
 
             collection_id = int(collection["collection_id"])
             if entity_type == "recording":
-                payload = _serialize_recording_collection_payload(
-                    collection, collection_id, count=count, offset=offset, mb_curs=mb_curs,
-                )
+                serialize = _serialize_recording_collection_payload
             elif flatten_tracks:
-                payload = _serialize_release_collection_flattened_payload(
-                    collection, collection_id, count=count, offset=offset, mb_curs=mb_curs,
-                )
+                serialize = _serialize_release_collection_flattened_payload
             else:
-                payload = _serialize_release_collection_payload(
-                    collection, collection_id, count=count, offset=offset, mb_curs=mb_curs,
-                )
+                serialize = _serialize_release_collection_payload
+            return serialize(collection, collection_id, count=count, offset=offset, mb_curs=mb_curs)
+    except APIError:
+        raise
     except Exception:
         current_app.logger.error("Error fetching MusicBrainz collection:", exc_info=True)
-        return None, ({"error": "Failed to fetch collection from MusicBrainz. Please try again."}, 500)
-
-    return payload, None
+        raise APIInternalServerError("Failed to fetch collection from MusicBrainz. Please try again.")
 
 
 @collection_bp.get("/", defaults={"collection_mbid": ""})
@@ -531,16 +498,11 @@ def load_collection(collection_mbid: str):
     offset = get_non_negative_param("offset", 0)
     flatten_tracks = request.args.get("flatten") == "tracks"
 
-    payload, error = fetch_collection_payload(
+    return jsonify(fetch_collection_payload(
         collection_mbid,
         viewer_editor_id=viewer_editor_id,
         count=count,
         offset=offset,
         flatten_tracks=flatten_tracks,
-    )
-    if error:
-        body, code = error
-        return jsonify(body), code
-
-    return jsonify(payload)
+    ))
 

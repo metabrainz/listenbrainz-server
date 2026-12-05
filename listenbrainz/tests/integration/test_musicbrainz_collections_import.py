@@ -3,6 +3,7 @@ from unittest import mock
 import psycopg2
 import listenbrainz.db.user as db_user
 from listenbrainz.tests.integration import IntegrationTestCase
+from listenbrainz.webserver.errors import APIForbidden, APIUnauthorized
 
 _REAL_PSYCOPG2_CONNECT = psycopg2.connect
 
@@ -87,32 +88,29 @@ class MusicBrainzCollectionsImportTestCase(IntegrationTestCase):
 
     @mock.patch("listenbrainz.webserver.views.collection.fetch_collection_payload")
     def test_public_collection_can_be_viewed_without_login(self, mock_fetch):
-        mock_fetch.return_value = (
-            {
-                "collection": {
-                    "mbid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-                    "name": "Road Trip Songs",
-                    "public": True,
-                    "entity_type": "recording",
-                },
-                "track_count": 1,
-                "count": 100,
-                "offset": 0,
-                "tracks": [
-                    {
-                        "recording_mbid": "cccccccc-cccc-cccc-cccc-cccccccccccc",
-                        "title": "Night Drive",
-                        "artist_credit_name": "The Midnight",
-                        "length": 123000,
-                        "caa_id": 12345,
-                        "caa_release_mbid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
-                    }
-                ],
-                "items": [],
-                "cover_art": "<svg></svg>",
+        mock_fetch.return_value = {
+            "collection": {
+                "mbid": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "name": "Road Trip Songs",
+                "public": True,
+                "entity_type": "recording",
             },
-            None,
-        )
+            "track_count": 1,
+            "count": 100,
+            "offset": 0,
+            "tracks": [
+                {
+                    "recording_mbid": "cccccccc-cccc-cccc-cccc-cccccccccccc",
+                    "title": "Night Drive",
+                    "artist_credit_name": "The Midnight",
+                    "length": 123000,
+                    "caa_id": 12345,
+                    "caa_release_mbid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                }
+            ],
+            "items": [],
+            "cover_art": "<svg></svg>",
+        }
 
         response = self.client.post(
             self.custom_url_for(
@@ -143,31 +141,28 @@ class MusicBrainzCollectionsImportTestCase(IntegrationTestCase):
 
     @mock.patch("listenbrainz.webserver.views.collection.fetch_collection_payload")
     def test_public_release_collection_returns_release_items(self, mock_fetch):
-        mock_fetch.return_value = (
-            {
-                "collection": {
-                    "mbid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
-                    "name": "My Albums",
-                    "public": True,
-                    "entity_type": "release",
-                },
-                "track_count": 2,
-                "count": 100,
-                "offset": 0,
-                "tracks": [],
-                "items": [
-                    {
-                        "release_mbid": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
-                        "title": "Example Album",
-                        "artist_credit_name": "Example Artist",
-                        "caa_id": 12345,
-                        "caa_release_mbid": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
-                    },
-                ],
-                "cover_art": "<svg></svg>",
+        mock_fetch.return_value = {
+            "collection": {
+                "mbid": "dddddddd-dddd-dddd-dddd-dddddddddddd",
+                "name": "My Albums",
+                "public": True,
+                "entity_type": "release",
             },
-            None,
-        )
+            "track_count": 2,
+            "count": 100,
+            "offset": 0,
+            "tracks": [],
+            "items": [
+                {
+                    "release_mbid": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+                    "title": "Example Album",
+                    "artist_credit_name": "Example Artist",
+                    "caa_id": 12345,
+                    "caa_release_mbid": "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+                },
+            ],
+            "cover_art": "<svg></svg>",
+        }
 
         response = self.client.post(
             self.custom_url_for(
@@ -269,10 +264,7 @@ class MusicBrainzCollectionsImportTestCase(IntegrationTestCase):
 
     @mock.patch("listenbrainz.webserver.views.collection.fetch_collection_payload")
     def test_private_collection_requires_login(self, mock_fetch):
-        mock_fetch.return_value = (
-            None,
-            ({"error": "You must be logged in to access this collection"}, 401),
-        )
+        mock_fetch.side_effect = APIUnauthorized("You must be logged in to access this collection")
 
         response = self.client.post(
             self.custom_url_for(
@@ -285,10 +277,7 @@ class MusicBrainzCollectionsImportTestCase(IntegrationTestCase):
 
     @mock.patch("listenbrainz.webserver.views.collection.fetch_collection_payload")
     def test_private_collection_blocks_other_users(self, mock_fetch):
-        mock_fetch.return_value = (
-            None,
-            ({"error": "You are not allowed to access this collection"}, 403),
-        )
+        mock_fetch.side_effect = APIForbidden("You are not allowed to access this collection")
 
         self.temporary_login(self.bob["login_id"])
         response = self.client.post(

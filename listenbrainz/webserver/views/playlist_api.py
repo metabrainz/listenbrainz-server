@@ -21,7 +21,7 @@ from listenbrainz.metadata_cache.apple.client import Apple
 from listenbrainz.metadata_cache.soundcloud.client import SoundCloud
 from listenbrainz.webserver.utils import parse_boolean_arg
 from listenbrainz.webserver.decorators import crossdomain, api_listens_db_needed, api_musicbrainz_needed
-from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound, APIForbidden, APIError, PlaylistAPIXMLError, APIUnauthorized
+from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound, APIForbidden, APIError, PlaylistAPIXMLError, APIUnauthorized, APIServiceUnavailable
 from brainzutils.ratelimit import ratelimit
 from listenbrainz.webserver.views.api_tools import log_raise_400, is_valid_uuid, validate_auth_header, \
     _filter_description_html, get_non_negative_param
@@ -1067,7 +1067,7 @@ def import_musicbrainz_collections():
     user = validate_auth_header()
 
     if not current_app.config.get("MB_DATABASE_URI"):
-        raise APIInternalServerError("MusicBrainz database is not configured on this server.")
+        raise APIServiceUnavailable("MusicBrainz database is not configured on this server.")
 
     if not user.get("musicbrainz_row_id"):
         raise APIBadRequest(
