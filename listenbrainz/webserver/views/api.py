@@ -638,6 +638,8 @@ def get_playlists_for_user(playlist_user_name):
     :type count: ``int``
     :param offset: The offset of into the list of playlists to return (for pagination)
     :type offset: ``int``
+    :queryparam tag: only return playlists that have this tag. Repeat it (``?tag=rock&tag=live``)
+        to require several tags.
     :statuscode 200: Yay, you have data!
     :statuscode 404: User not found
     :resheader Content-Type: *application/json*
@@ -652,8 +654,7 @@ def get_playlists_for_user(playlist_user_name):
         raise APINotFound("Cannot find user: %s" % playlist_user_name)
 
     include_private = True if user and user["id"] == playlist_user["id"] else False
-    tag_param = request.args.get("tag")
-    tags = tag_param.split(",") if tag_param else None
+    tags = request.args.getlist("tag")
     playlists, playlist_count = db_playlist.get_playlists_for_user(db_conn, playlist_user["id"],
                                                                    include_private=include_private,
                                                                    load_recordings=False, count=count, offset=offset,
@@ -675,6 +676,8 @@ def get_playlists_created_for_user(playlist_user_name):
     :type count: ``int``
     :param offset: The offset of into the list of playlists to return (for pagination)
     :type offset: ``int``
+    :queryparam tag: only return playlists that have this tag. Repeat it (``?tag=rock&tag=live``)
+        to require several tags.
     :statuscode 200: Yay, you have data!
     :statuscode 404: User not found
     :resheader Content-Type: *application/json*
@@ -689,7 +692,7 @@ def get_playlists_created_for_user(playlist_user_name):
 
     playlists, playlist_count = db_playlist.get_playlists_created_for_user(
         db_conn, playlist_user["id"], load_recordings=False, count=count, offset=offset,
-        tags=request.args.get("tag").split(",") if request.args.get("tag") else None,
+        tags=request.args.getlist("tag"),
         include_tags=True,
     )
 
@@ -709,6 +712,8 @@ def get_playlists_collaborated_on_for_user(playlist_user_name):
     :type count: ``int``
     :param offset: The offset of into the list of playlists to return (for pagination)
     :type offset: ``int``
+    :queryparam tag: only return playlists that have this tag. Repeat it (``?tag=rock&tag=live``)
+        to require several tags.
     :statuscode 200: Yay, you have data!
     :statuscode 404: User not found
     :resheader Content-Type: *application/json*
@@ -731,7 +736,7 @@ def get_playlists_collaborated_on_for_user(playlist_user_name):
                                                                           load_recordings=False,
                                                                           count=count,
                                                                           offset=offset,
-                                                                          tags=request.args.get("tag").split(",") if request.args.get("tag") else None,
+                                                                          tags=request.args.getlist("tag"),
                                                                           include_tags=True)
 
     return jsonify(serialize_playlists(playlists, playlist_count, count, offset))
@@ -775,6 +780,8 @@ def search_user_playlist(playlist_user_name):
     :queryparam name: deprecated alias for :queryparam:`query`.
     :queryparam count: the number of playlists to return. Default: 25.
     :queryparam offset: the offset of the playlists to return. Default: 0.
+    :queryparam tag: only return playlists that have this tag. Repeat it (``?tag=rock&tag=live``)
+        to require several tags.
     :queryparam include_global: if true, also include all public playlists globally in addition to
         the user's associated playlists. Default: false.
     :queryparam type: restrict which playlists are searched. If ``collaborative``, search only
@@ -803,8 +810,7 @@ def search_user_playlist(playlist_user_name):
     if not query or len(query) < 3:
         log_raise_400("Query string must be at least 3 characters long.")
 
-    tag_param = request.args.get("tag")
-    tags = tag_param.split(",") if tag_param else None
+    tags = request.args.getlist("tag")
 
     viewer_id = user["id"] if user else None
     playlists, playlist_count = db_playlist.search_playlists_for_user(

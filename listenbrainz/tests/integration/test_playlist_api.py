@@ -1282,7 +1282,7 @@ class PlaylistAPITestCase(IntegrationTestCase):
 
         # p1 has both rock and gym; p2 has none
         response = self.client.get(
-            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag="rock,gym"),
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag=["rock", "gym"]),
             headers={"Authorization": "Token {}".format(self.user["auth_token"])},
         )
         self.assert200(response)
@@ -1296,6 +1296,21 @@ class PlaylistAPITestCase(IntegrationTestCase):
         )
         self.assert200(response)
         self.assertEqual(response.json["playlist_count"], 1)
+
+        # A comma is part of a tag, not a separator between tags
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=p2),
+            json={"tags": ["rock,gym"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag="rock,gym"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+        self.assertEqual(response.json["playlists"][0]["playlist"]["identifier"], PLAYLIST_URI_PREFIX + p2)
 
         response = self.client.get(
             self.custom_url_for("api_v1.search_user_playlist", playlist_user_name=self.user["musicbrainz_id"], query="198", tag="rock"),

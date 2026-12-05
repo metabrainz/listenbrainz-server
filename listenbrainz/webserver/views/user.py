@@ -156,8 +156,7 @@ def playlists(user_name: str):
     type = request.args.get("type", "")
     search_query = (request.args.get("search") or "").strip()
     sort = request.args.get("sort", "relevance")
-    tag_param = request.args.get("tag")
-    tags = tag_param.split(",") if tag_param else None
+    tags = request.args.getlist("tag")
 
     user = _get_user(user_name)
     if not user:

@@ -1,9 +1,12 @@
 import React, { ComponentProps } from "react";
-import { screen } from "@testing-library/react";
+import { RouterProvider, createMemoryRouter } from "react-router";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import UserPlaylists, {
   SortOption,
+  UserPlaylistsWrapper,
 } from "../../../src/user/playlists/Playlists";
+import APIService from "../../../src/utils/APIService";
 import { PlaylistType } from "../../../src/playlists/utils";
 import PlaylistView from "../../../src/user/playlists/playlistView.d";
 import { renderWithProviders } from "../../test-utils/rtl-test-utils";
@@ -46,7 +49,9 @@ const createProps = (
   ...overrides,
 });
 
-const renderPlaylists = (overrides: Partial<UserPlaylistsComponentProps> = {}) => {
+const renderPlaylists = (
+  overrides: Partial<UserPlaylistsComponentProps> = {}
+) => {
   const props = createProps(overrides);
   renderWithProviders(
     <UserPlaylists {...props} />,
@@ -153,8 +158,177 @@ describe("UserPlaylists search", () => {
       playlists: searchResults as JSPFObject[],
     });
 
-    await user.selectOptions(screen.getByLabelText("Sort by:"), SortOption.TITLE);
+    await user.selectOptions(
+      screen.getByLabelText("Sort by:"),
+      SortOption.TITLE
+    );
 
     expect(onSortChangeDuringSearch).toHaveBeenCalledWith(SortOption.TITLE);
+  });
+});
+
+describe("UserPlaylistsWrapper tag filter", () => {
+  it("keeps a tag containing a comma as one tag and sends each tag as its own parameter", async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/user/:username/playlists/",
+          element: <UserPlaylistsWrapper />,
+          loader: () => ({
+            playlists: loaderPlaylists,
+            user: { id: 1, name: USER_NAME },
+            playlistCount: loaderPlaylists.length,
+            pageCount: 1,
+          }),
+        },
+      ],
+      { initialEntries: [`/user/${USER_NAME}/playlists/?tag=rock%2Cjazz`] }
+    );
+    const apiService = new APIService("");
+    apiService.getUserPlaylistTags = jest.fn().mockResolvedValue({
+      tags: [
+        { tag: "live", count: 1 },
+        { tag: "rock,jazz", count: 1 },
+      ],
+    });
+    renderWithProviders(
+      <RouterProvider router={router} />,
+      {
+        APIService: apiService,
+        currentUser: { id: 1, name: USER_NAME, auth_token: "token" },
+      },
+      {},
+      false
+    );
+
+    expect(
+      await screen.findByLabelText("rock,jazz", { exact: false })
+    ).toBeChecked();
+
+    await user.click(screen.getByLabelText("live", { exact: false }));
+
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(router.state.location.search).getAll("tag")
+      ).toEqual(["rock,jazz", "live"])
+    );
+  });
+});
+
+describe("UserPlaylistsWrapper tag filter while loading", () => {
+  it("ticks tags as soon as they are clicked, before the new playlists arrive", async () => {
+    let releaseLoad: () => void = () => {};
+    let loads = 0;
+    const loaderData = {
+      playlists: loaderPlaylists,
+      user: { id: 1, name: USER_NAME },
+      playlistCount: loaderPlaylists.length,
+      pageCount: 1,
+    };
+    const router = createMemoryRouter(
+      [
+        {
+          path: "/user/:username/playlists/",
+          element: <UserPlaylistsWrapper />,
+          loader: () => {
+            loads += 1;
+            if (loads === 1) {
+              return loaderData;
+            }
+            return new Promise((resolve) => {
+              releaseLoad = () => resolve(loaderData);
+            });
+          },
+        },
+      ],
+      { initialEntries: [`/user/${USER_NAME}/playlists/`] }
+    );
+    const apiService = new APIService("");
+    apiService.getUserPlaylistTags = jest.fn().mockResolvedValue({
+      tags: [
+        { tag: "live", count: 1 },
+        { tag: "rock", count: 1 },
+      ],
+    });
+    renderWithProviders(
+      <RouterProvider router={router} />,
+      {
+        APIService: apiService,
+        currentUser: { id: 1, name: USER_NAME, auth_token: "token" },
+      },
+      {},
+      false
+    );
+
+    await user.click(await screen.findByLabelText("live", { exact: false }));
+    expect(router.state.navigation.state).toBe("loading");
+    expect(screen.getByLabelText("live", { exact: false })).toBeChecked();
+
+    await user.click(screen.getByLabelText("rock", { exact: false }));
+    expect(screen.getByLabelText("live", { exact: false })).toBeChecked();
+    expect(screen.getByLabelText("rock", { exact: false })).toBeChecked();
+
+    releaseLoad();
+    await waitFor(() =>
+      expect(
+        new URLSearchParams(router.state.location.search).getAll("tag")
+      ).toEqual(["live", "rock"])
+    );
+  });
+});
+
+describe("UserPlaylists search state", () => {
+  const mountWithProps = (props: UserPlaylistsComponentProps) => {
+    const { rerender } = renderWithProviders(
+      <UserPlaylists {...props} />,
+      { currentUser: { id: 1, name: USER_NAME, auth_token: "token" } },
+      {},
+      true
+    );
+    return (next: UserPlaylistsComponentProps) =>
+      rerender(<UserPlaylists {...next} />);
+  };
+  const searchTitles = () =>
+    screen.getAllByText(/ Search$/).map((el) => el.textContent);
+
+  it("keeps the search and the server's order when switching tabs during a search", () => {
+    const props = createProps({
+      playlists: searchResults as JSPFObject[],
+      searchQuery: "search",
+      initialSort: SortOption.TITLE,
+    });
+    const updateProps = mountWithProps(props);
+    expect(searchTitles()).toEqual(["Zebra Search", "Alpha Search"]);
+
+    updateProps({
+      ...props,
+      playlists: [...(searchResults as JSPFObject[])],
+      playlistType: PlaylistType.collaborations,
+    });
+
+    expect(getSearchInput().value).toBe("search");
+    expect(searchTitles()).toEqual(["Zebra Search", "Alpha Search"]);
+    expect(props.setPersistentSort).not.toHaveBeenCalled();
+  });
+
+  it("does not save the search sort as the browse sort when the search is cleared", () => {
+    const props = createProps({
+      playlists: searchResults as JSPFObject[],
+      searchQuery: "search",
+      urlSort: SortOption.RELEVANCE,
+      initialSort: SortOption.TITLE,
+    });
+    const updateProps = mountWithProps(props);
+
+    updateProps({
+      ...props,
+      playlists: loaderPlaylists as JSPFObject[],
+      searchQuery: "",
+    });
+
+    expect(props.setPersistentSort).not.toHaveBeenCalledWith(
+      SortOption.RELEVANCE
+    );
+    expect(props.setPersistentSort).toHaveBeenLastCalledWith(SortOption.TITLE);
   });
 });

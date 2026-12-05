@@ -13,7 +13,12 @@ import { orderBy } from "lodash";
 import NiceModal from "@ebay/nice-modal-react";
 import { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useLoaderData, useNavigation, useSearchParams } from "react-router";
+import {
+  useLoaderData,
+  useLocation,
+  useNavigation,
+  useSearchParams,
+} from "react-router";
 import { toast } from "react-toastify";
 import { Helmet } from "react-helmet";
 import { useAtom } from "jotai";
@@ -36,7 +41,6 @@ import {
 } from "../../playlists/utils";
 import PlaylistView from "./playlistView.d";
 import { faGrid, faStacked } from "../../utils/icons";
-import { getObjectForURLSearchParams } from "../../utils/utils";
 import PlaylistActionsSidebar from "./components/PlaylistActionsSidebar";
 
 export type UserPlaylistsProps = {
@@ -149,18 +153,21 @@ export default class UserPlaylists extends React.Component<
       searchQuery,
       urlSort,
     } = this.props;
-    const { sortBy } = this.state;
 
     if (prevProps.playlistType !== playlistType) {
+      // Switching tabs keeps an active search, whose results arrive already ordered by the server.
+      const isSearchActive = this.isSearchActive();
       this.setState(
         {
           playlists: playlists.map((pl) => pl.playlist),
-          sortBy: initialSort,
+          sortBy: isSearchActive ? urlSort : initialSort,
           view: initialView,
-          searchTerm: "",
+          searchTerm: searchQuery,
         },
         () => {
-          this.applyBrowseSort(initialSort);
+          if (!isSearchActive) {
+            this.applyBrowseSort(initialSort);
+          }
           this.loadTags();
         }
       );
@@ -189,6 +196,8 @@ export default class UserPlaylists extends React.Component<
     if (prevProps.playlists !== playlists) {
       this.setState({ playlists: playlists.map((pl) => pl.playlist) }, () => {
         if (!this.isSearchActive()) {
+          // Read sortBy now: leaving a search resets it above, and the old search sort must not be saved.
+          const { sortBy } = this.state;
           this.applyBrowseSort(sortBy || initialSort);
         }
       });
@@ -674,11 +683,17 @@ const parseUrlSort = (sortParam: string | null): SortOption => {
 export function UserPlaylistsWrapper() {
   const data = useLoaderData() as UserPlaylistsLoaderData;
   const navigation = useNavigation();
+  const location = useLocation();
   const isLoading =
     navigation.state === "loading" &&
-    navigation.location?.pathname === window.location.pathname;
+    navigation.location?.pathname === location.pathname;
   const [searchParams, setSearchParams] = useSearchParams();
-  const searchParamsObj = getObjectForURLSearchParams(searchParams);
+  // The URL only changes once the loader has the new data. Until then, use the URL being
+  // loaded so filter clicks show straight away and quick successive clicks build on each other.
+  const latestSearchParams =
+    isLoading && navigation.location
+      ? new URLSearchParams(navigation.location.search)
+      : searchParams;
   const skipTypeRestoreRef = React.useRef(false);
   const [persistentView, setPersistentView] = useAtom(playlistViewAtom);
   const [persistentSort, setPersistentSort] = useAtom(playlistSortAtom);
@@ -688,23 +703,28 @@ export function UserPlaylistsWrapper() {
   const type = searchParams.get("type") || persistentType;
   const searchQuery = searchParams.get("search") || "";
   const urlSort = parseUrlSort(searchParams.get("sort"));
-  const activeTags = (searchParams.get("tag") || "")
-    .split(",")
+  const activeTags = latestSearchParams
+    .getAll("tag")
     .map((t) => t.trim())
     .filter(Boolean);
 
+  // Edits a copy of the query string, which keeps repeated "tag" parameters intact.
+  const updateSearchParams = (update: (params: URLSearchParams) => void) => {
+    const newParams = new URLSearchParams(latestSearchParams);
+    update(newParams);
+    setSearchParams(newParams);
+  };
+
   const handleClickPrevious = () => {
-    setSearchParams({
-      ...searchParamsObj,
-      page: Math.max(currPageNo - 1, 1).toString(),
-    });
+    updateSearchParams((params) =>
+      params.set("page", Math.max(currPageNo - 1, 1).toString())
+    );
   };
 
   const handleClickNext = () => {
-    setSearchParams({
-      ...searchParamsObj,
-      page: (currPageNo + 1).toString(),
-    });
+    updateSearchParams((params) =>
+      params.set("page", (currPageNo + 1).toString())
+    );
   };
 
   const playlistType =
@@ -728,40 +748,31 @@ export function UserPlaylistsWrapper() {
   };
 
   const setActiveTags = (tags: string[]) => {
-    const newParams: Record<string, string> = {
-      ...searchParamsObj,
-      page: "1",
-    };
-    if (tags.length) {
-      newParams.tag = tags.join(",");
-    } else {
-      delete newParams.tag;
-    }
-    setSearchParams(newParams);
+    updateSearchParams((params) => {
+      params.set("page", "1");
+      params.delete("tag");
+      tags.forEach((tag) => params.append("tag", tag));
+    });
   };
 
   const onSearchSubmit = (query: string) => {
-    const newParams: Record<string, string> = {
-      ...searchParamsObj,
-      page: "1",
-    };
-    if (!query || query.length < MIN_SEARCH_LENGTH) {
-      delete newParams.search;
-      delete newParams.sort;
-    } else {
-      newParams.search = query;
-      newParams.sort = SortOption.RELEVANCE;
-    }
-    setSearchParams(newParams);
+    updateSearchParams((params) => {
+      params.set("page", "1");
+      if (!query || query.length < MIN_SEARCH_LENGTH) {
+        params.delete("search");
+        params.delete("sort");
+      } else {
+        params.set("search", query);
+        params.set("sort", SortOption.RELEVANCE);
+      }
+    });
   };
 
   const onSortChangeDuringSearch = (sort: SortOption) => {
-    const newParams: Record<string, string> = {
-      ...searchParamsObj,
-      sort,
-      page: "1",
-    };
-    setSearchParams(newParams);
+    updateSearchParams((params) => {
+      params.set("sort", sort);
+      params.set("page", "1");
+    });
   };
 
   React.useEffect(() => {
