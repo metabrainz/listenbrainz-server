@@ -89,6 +89,8 @@ class Playlist(BaseModel):
     recordings: List[PlaylistRecording]
     # mbid of the playlist referred to in copied_from_id
     copied_from_mbid: Optional[uuid.UUID]
+    # Loaded from playlist.playlist_tag, never stored in additional_metadata
+    tags: List[str] = []
 
     def is_visible_by(self, user_id: Optional[int]):
         """Check if user is allowed to access a playlist
@@ -144,8 +146,12 @@ class Playlist(BaseModel):
             extension['created_for'] = self.created_for
         if self.collaborators:
             extension['collaborators'] = self.collaborators
-        if self.additional_metadata:
-            extension['additional_metadata'] = self.additional_metadata
+        # Clients read tags from additional_metadata; the stored JSON may hold a stale copy.
+        metadata = {k: v for k, v in (self.additional_metadata or {}).items() if k != "tags"}
+        if self.tags:
+            metadata["tags"] = self.tags
+        if metadata:
+            extension['additional_metadata'] = metadata
 
         pl["extension"] = {PLAYLIST_EXTENSION_URI: extension}
 

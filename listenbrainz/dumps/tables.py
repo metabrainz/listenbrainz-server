@@ -204,6 +204,12 @@ PRIVATE_TABLES = DumpTablesCollection(
         DumpTable(table_name=Identifier("playlist", "playlist_collaborator"), columns=(
             "playlist_id",
             "collaborator_id"
+        )),
+        DumpTable(table_name=Identifier("playlist", "playlist_tag"), columns=(
+            "id",
+            "playlist_id",
+            "tag",
+            "created",
         ))
     ]
 )
