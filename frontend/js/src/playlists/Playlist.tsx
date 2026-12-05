@@ -82,24 +82,27 @@ function getTrackId(track: JSPFTrack): string {
 }
 
 // After add/remove: keep shuffle order, drop missing tracks, append new ones.
-function syncShuffledTracksWithPlaylist(
+// A recording can appear several times, so entries are matched one occurrence at a time.
+export function syncShuffledTracksWithPlaylist(
   shuffledOrder: JSPFTrack[],
   playlistTracks: JSPFTrack[]
 ): JSPFTrack[] {
-  const playlistById = new Map(
-    playlistTracks.map((track) => [getTrackId(track), track])
-  );
+  const unmatchedById = new Map<string, JSPFTrack[]>();
+  playlistTracks.forEach((track) => {
+    const id = getTrackId(track);
+    unmatchedById.set(id, [...(unmatchedById.get(id) ?? []), track]);
+  });
 
-  const keptInShuffleOrder = shuffledOrder
-    .map((track) => playlistById.get(getTrackId(track)))
-    .filter((track) => track !== undefined); // remove wherever undefined
+  const keptInShuffleOrder = shuffledOrder.flatMap((track) => {
+    const match = unmatchedById.get(getTrackId(track))?.shift();
+    return match ? [match] : [];
+  });
 
-  const keptIds = new Set(keptInShuffleOrder.map(getTrackId));
-  const newlyAdded = playlistTracks.filter(
-    (track) => !keptIds.has(getTrackId(track))
-  );
-
-  return [...keptInShuffleOrder, ...newlyAdded];
+  const newlyAdded = new Set([...unmatchedById.values()].flat());
+  return [
+    ...keptInShuffleOrder,
+    ...playlistTracks.filter((track) => newlyAdded.has(track)),
+  ];
 }
 
 const makeJSPFTrack = (trackMetadata: TrackMetadata): JSPFTrack => {

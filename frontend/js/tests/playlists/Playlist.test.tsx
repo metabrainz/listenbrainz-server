@@ -2,7 +2,9 @@ import * as React from "react";
 import { RouterProvider, createMemoryRouter } from "react-router";
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import PlaylistPage from "../../src/playlists/Playlist";
+import PlaylistPage, {
+  syncShuffledTracksWithPlaylist,
+} from "../../src/playlists/Playlist";
 import * as playlistPageProps from "../__mocks__/playlistPageProps.json";
 import { MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION } from "../../src/playlists/utils";
 import {
@@ -105,7 +107,7 @@ describe("PlaylistPage", () => {
         },
       },
     });
-  
+
     const playlistForSortTest: JSPFObject = {
       playlist: {
         creator: "tester",
@@ -141,7 +143,7 @@ describe("PlaylistPage", () => {
         },
       },
     };
-  
+
     const sortRouter = createMemoryRouter(
       [
         {
@@ -158,33 +160,31 @@ describe("PlaylistPage", () => {
         initialEntries: ["/playlist/sort-test/"],
       }
     );
-  
+
     renderWithProviders(
       <RouterProvider router={sortRouter} />,
       {},
       { wrapper: ReactQueryWrapper },
       false
     );
-  
+
     await screen.findByTestId("playlist");
-  
+
     const knownTitles = ["Zoo", "Alpha", "Mango"];
-  
+
     const getRenderedTitles = async () => {
       const listens = await screen.findAllByTestId("listen");
-  
+
       return listens.map((listen) => {
         return (
-          knownTitles.find((title) =>
-            within(listen).queryByText(title)
-          ) ?? null
+          knownTitles.find((title) => within(listen).queryByText(title)) ?? null
         );
       });
     };
-  
+
     const user = userEvent.setup();
     const sortSelect = screen.getByRole("combobox");
-  
+
     const expectSortedOrder = async (
       option: string,
       expectedTitles: string[]
@@ -192,30 +192,50 @@ describe("PlaylistPage", () => {
       await user.selectOptions(sortSelect, option);
       expect(await getRenderedTitles()).toEqual(expectedTitles);
     };
-  
+
     // Default order
-    expect(await getRenderedTitles()).toEqual([
-      "Zoo",
-      "Alpha",
-      "Mango",
+    expect(await getRenderedTitles()).toEqual(["Zoo", "Alpha", "Mango"]);
+
+    await expectSortedOrder("Title (A-Z)", ["Alpha", "Mango", "Zoo"]);
+
+    await expectSortedOrder("Artist (A-Z)", ["Mango", "Zoo", "Alpha"]);
+
+    await expectSortedOrder("Recently Added", ["Mango", "Alpha", "Zoo"]);
+  });
+});
+
+describe("syncShuffledTracksWithPlaylist", () => {
+  const track = (mbid: string, title: string): JSPFTrack => ({
+    identifier: [`https://musicbrainz.org/recording/${mbid}`],
+    title,
+    creator: "Artist",
+  });
+  const a1 = track("aaaaaaaa-0000-4000-8000-000000000000", "A");
+  const a2 = track("aaaaaaaa-0000-4000-8000-000000000000", "A again");
+  const b = track("bbbbbbbb-0000-4000-8000-000000000000", "B");
+  const c = track("cccccccc-0000-4000-8000-000000000000", "C");
+
+  it("keeps the shuffled order, drops removed tracks and appends added ones", () => {
+    expect(syncShuffledTracksWithPlaylist([c, a1, b], [a1, b, c])).toEqual([
+      c,
+      a1,
+      b,
     ]);
-  
-    await expectSortedOrder("Title (A-Z)", [
-      "Alpha",
-      "Mango",
-      "Zoo",
+    expect(syncShuffledTracksWithPlaylist([c, a1, b], [a1, c])).toEqual([
+      c,
+      a1,
     ]);
-  
-    await expectSortedOrder("Artist (A-Z)", [
-      "Mango",
-      "Zoo",
-      "Alpha",
+  });
+
+  it("keeps each occurrence of a recording that is in the playlist twice", () => {
+    expect(syncShuffledTracksWithPlaylist([b, a1], [a1, b, a2])).toEqual([
+      b,
+      a1,
+      a2,
     ]);
-  
-    await expectSortedOrder("Recently Added", [
-      "Mango",
-      "Alpha",
-      "Zoo",
+    expect(syncShuffledTracksWithPlaylist([a2, b, a1], [a1, b])).toEqual([
+      a1,
+      b,
     ]);
   });
 });
