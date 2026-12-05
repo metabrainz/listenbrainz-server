@@ -11,7 +11,8 @@ import {
   getPlaylistId,
   getPlaylistTags,
   isPlaylistOwner,
-  MAX_PLAYLIST_TAG_LENGTH,
+  normalizePlaylistTags,
+  syncPlaylistTags,
 } from "../utils";
 import GlobalAppContext from "../../utils/GlobalAppContext";
 import UserSearch from "../../common/UserSearch";
@@ -55,6 +56,11 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
   ]);
   const [playlistTags, setPlaylistTags] = React.useState<string[]>(
     originalTags
+  );
+  // Survive failed submits, so retrying a failed tag save neither recreates the playlist nor resends saved tags.
+  const createdPlaylistRef = React.useRef<JSPFPlaylist>();
+  const savedTagsRef = React.useRef<string[]>(
+    normalizePlaylistTags(originalTags)
   );
   const collaboratorsWithoutOwner = collaborators.filter(
     (username) => username.toLowerCase() !== currentUser.name
@@ -256,43 +262,34 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
 
   const onSubmit = async (event: React.SyntheticEvent) => {
     event.preventDefault();
-    const normalize = (tags: string[]) =>
-      Array.from(
-        new Set(
-          tags
-            .map((t) => t.trim())
-            .filter(Boolean)
-            .map((t) => t.toLowerCase())
-        )
-      );
+    const nextTags = normalizePlaylistTags(playlistTags);
     try {
       let newPlaylist: JSPFPlaylist | undefined;
       if (isEdit) {
         newPlaylist = await editPlaylist();
       } else {
         // Creating a new playlist
-        newPlaylist = await createPlaylist();
+        newPlaylist = createdPlaylistRef.current ?? (await createPlaylist());
+        createdPlaylistRef.current = newPlaylist;
       }
       let playlistToResolve = newPlaylist;
       const authToken = currentUser?.auth_token;
       if (newPlaylist && authToken) {
         const newPlaylistId = getPlaylistId(newPlaylist);
         if (newPlaylistId) {
-          const nextTags = normalize(playlistTags);
-          const prevTags = normalize(originalTags);
-          const toAdd = nextTags.filter((t) => !prevTags.includes(t));
-          const toRemove = prevTags.filter((t) => !nextTags.includes(t));
-
-          if (toAdd.length) {
-            await APIService.addPlaylistTags(authToken, newPlaylistId, toAdd);
-          }
-          if (toRemove.length) {
-            await Promise.all(
-              toRemove.map((t) =>
-                APIService.removePlaylistTag(authToken, newPlaylistId, t)
-              )
-            );
-          }
+          await syncPlaylistTags(
+            {
+              addTags: (tags) =>
+                APIService.addPlaylistTags(authToken, newPlaylistId, tags),
+              removeTag: (tag) =>
+                APIService.removePlaylistTag(authToken, newPlaylistId, tag),
+            },
+            savedTagsRef.current,
+            nextTags,
+            (saved) => {
+              savedTagsRef.current = saved;
+            }
+          );
           // Re-fetch so returned JSPF includes tags in additional_metadata (and
           // other metadata the edit payload does not resend).
           try {
@@ -303,22 +300,8 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
             const jspf: JSPFObject = await response.json();
             playlistToResolve = jspf.playlist;
           } catch (err) {
+            // Tags are saved; they show up on the next load.
             console.error(err);
-            const ext = getPlaylistExtension(newPlaylist);
-            playlistToResolve = {
-              ...newPlaylist,
-              extension: {
-                ...newPlaylist.extension,
-                [MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION]: {
-                  ...ext,
-                  public: ext?.public ?? true,
-                  additional_metadata: {
-                    ...ext?.additional_metadata,
-                    tags: nextTags,
-                  },
-                },
-              },
-            } as JSPFPlaylist;
           }
         }
       }
@@ -355,7 +338,16 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
       toast.error(
         <ToastMsg
           title="Something went wrong"
-          message={<>We could not save your playlist: {error.toString()}</>}
+          message={
+            createdPlaylistRef.current ? (
+              <>
+                The playlist was created but its tags were not saved:{" "}
+                {error.toString()}. Save again to retry.
+              </>
+            ) : (
+              <>We could not save your playlist: {error.toString()}</>
+            )
+          }
         />,
         { toastId: "save-playlist-error" }
       );
@@ -508,20 +500,9 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
             placeholder="Add tag"
             value={playlistTags.map((t) => ({ value: t, label: t }))}
             options={ownerPlaylistTagOptions}
-            onChange={(values) => {
-              const tags = (values ?? []).map((v) => v.value);
-              if (tags.some((t) => t.trim().length > MAX_PLAYLIST_TAG_LENGTH)) {
-                toast.error(
-                  <ToastMsg
-                    title="Tag"
-                    message={`Keep the tag length less than ${MAX_PLAYLIST_TAG_LENGTH} chars.`}
-                  />,
-                  { toastId: "playlist-tag-length-error" }
-                );
-                return;
-              }
-              setPlaylistTags(tags);
-            }}
+            onChange={(values) =>
+              setPlaylistTags((values ?? []).map((v) => v.value))
+            }
             classNamePrefix="lb-tags"
           />
         </div>

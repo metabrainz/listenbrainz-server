@@ -34,10 +34,10 @@ playlist_api_bp = Blueprint('playlist_api_v1', __name__)
 
 MAX_RECORDINGS_PER_ADD = 100
 DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL = 25
-MAX_TAGS_PER_PLAYLIST_REQUEST = 25
 
 
 def _validate_tags_payload(data):
+    """Check the request shape; the tag rules themselves live in db_playlist.add_tags_to_playlist."""
     if not isinstance(data, dict):
         log_raise_400("Invalid JSON document submitted.")
     tags = data.get("tags")
@@ -45,29 +45,9 @@ def _validate_tags_payload(data):
         log_raise_400("Missing 'tags' in request body.")
     if type(tags) not in (list, tuple):
         log_raise_400("'tags' must be a list.")
-    if len(tags) > MAX_TAGS_PER_PLAYLIST_REQUEST:
-        log_raise_400(
-            "Cannot add more than %d tags in a single request." % MAX_TAGS_PER_PLAYLIST_REQUEST
-        )
-    normalized = []
-    for tag in tags:
-        if type(tag) != str:
-            log_raise_400("Tag values must be strings.")
-        n = db_playlist.normalize_playlist_tag(tag)
-        if n is None:
-            collapsed = " ".join(tag.strip().split())
-            if not collapsed:
-                log_raise_400("Tag values cannot be empty.")
-            log_raise_400(
-                "Please keep tag length to %d characters or less."
-                % db_playlist.MAX_PLAYLIST_TAG_LENGTH
-            )
-        normalized.append(n)
-
-    normalized = list(dict.fromkeys(normalized))
-    if not normalized:
-        log_raise_400("No valid tags submitted.")
-    return normalized
+    if any(type(tag) != str for tag in tags):
+        log_raise_400("Tag values must be strings.")
+    return tags
 
 supported_services = {
     "spotify": SpotifyService,
@@ -547,11 +527,7 @@ def edit_playlist(playlist_mbid):
 
     try:
         if "additional_metadata" in data["playlist"]["extension"][PLAYLIST_EXTENSION_URI]:
-            metadata = data["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["additional_metadata"]
-            # Stripping any submitted tags so they cannot bypass validation or the playlist_tag table.
-            if isinstance(metadata, dict):
-                metadata = {k: v for k, v in metadata.items() if k != "tags"}
-            playlist.additional_metadata = metadata
+            playlist.additional_metadata = data["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["additional_metadata"]
     except KeyError:
         pass
 

@@ -106,11 +106,7 @@ def get_by_mbid(db_conn, playlist_id: str, load_recordings: bool = True) -> Opti
     obj['collaborators'] = get_collaborators_names_from_ids(db_conn, collaborator_ids_list)
 
     tags_map = get_tags_for_playlists(db_conn, [obj['id']])
-    tags = tags_map.get(obj['id'], [])
-    if tags:
-        if obj.get('additional_metadata') is None or not isinstance(obj.get('additional_metadata'), dict):
-            obj['additional_metadata'] = {}
-        obj['additional_metadata']['tags'] = tags
+    obj['tags'] = tags_map.get(obj['id'], [])
 
     return model_playlist.Playlist.parse_obj(obj)
 
@@ -276,13 +272,16 @@ def _playlist_resultset_to_model(db_conn, result, load_recordings, include_tags:
         if include_tags:
             playlist_tags = get_tags_for_playlists(db_conn, playlist_ids)
             for p in playlists:
-                tags = playlist_tags.get(p.id, [])
-                if tags:
-                    if p.additional_metadata is None:
-                        p.additional_metadata = {}
-                    p.additional_metadata["tags"] = tags
+                p.tags = playlist_tags.get(p.id, [])
 
     return playlists
+
+
+def _metadata_for_db(metadata: Optional[dict]) -> str:
+    """Tags live in playlist.playlist_tag, so they are never stored in additional_metadata."""
+    if isinstance(metadata, dict):
+        metadata = {k: v for k, v in metadata.items() if k != "tags"}
+    return orjson.dumps(metadata or {}).decode("utf-8")
 
 
 def normalize_playlist_tag(tag: str) -> Optional[str]:
@@ -305,6 +304,21 @@ def _normalize_playlist_tags(tags: Optional[List[str]]) -> List[str]:
         if n:
             normalized.append(n)
     # preserve order but remove duplicates
+    return list(dict.fromkeys(normalized))
+
+
+def _validate_playlist_tags(tags: List[str]) -> List[str]:
+    """Normalize tags for storage, raising ValueError for an empty list, empty tags or tags that are too long."""
+    if not tags:
+        raise ValueError("No valid tags submitted.")
+    normalized = []
+    for tag in tags:
+        n = normalize_playlist_tag(tag)
+        if n is None:
+            if not tag.strip():
+                raise ValueError("Tag values cannot be empty.")
+            raise ValueError("Please keep tag length to %d characters or less." % MAX_PLAYLIST_TAG_LENGTH)
+        normalized.append(n)
     return list(dict.fromkeys(normalized))
 
 
@@ -335,36 +349,47 @@ def _assemble_with_clause(tag_cte_body: str = "", rest: Optional[str] = None) ->
 
 
 def add_tags_to_playlist(db_conn, playlist_id: int, tags: List[str]) -> int:
-    normalized = _normalize_playlist_tags(tags)
-    if not normalized:
-        return 0
+    """Add tags to a playlist. Raises ValueError if a tag is invalid or the playlist would exceed
+    MAX_TAGS_PER_PLAYLIST tags."""
+    normalized = _validate_playlist_tags(tags)
 
-    existing_query = text("""
-        SELECT tag
-          FROM playlist.playlist_tag
-         WHERE playlist_id = :playlist_id
-    """)
-    existing_tags = {
-        row.tag for row in db_conn.execute(existing_query, {"playlist_id": playlist_id})
-    }
-    new_tags = [tag for tag in normalized if tag not in existing_tags]
-    if not new_tags:
-        return 0
-
-    if len(existing_tags) + len(new_tags) > MAX_TAGS_PER_PLAYLIST:
-        raise ValueError(
-            "Cannot add more than %d tags to a playlist." % MAX_TAGS_PER_PLAYLIST
+    # Lock the playlist row so concurrent additions see each other's tags when checking the limit.
+    # Every path below must commit or roll back to release it.
+    try:
+        db_conn.execute(
+            text("SELECT 1 FROM playlist.playlist WHERE id = :playlist_id FOR UPDATE"),
+            {"playlist_id": playlist_id},
         )
+        existing_query = text("""
+            SELECT tag
+              FROM playlist.playlist_tag
+             WHERE playlist_id = :playlist_id
+        """)
+        existing_tags = {
+            row.tag for row in db_conn.execute(existing_query, {"playlist_id": playlist_id})
+        }
+        new_tags = [tag for tag in normalized if tag not in existing_tags]
+        if not new_tags:
+            db_conn.rollback()
+            return 0
 
-    query = text("""
-        INSERT INTO playlist.playlist_tag (playlist_id, tag)
-        SELECT :playlist_id, t.tag
-          FROM unnest(:tags) AS t(tag)
-        ON CONFLICT DO NOTHING
-    """)
-    result = db_conn.execute(query, {"playlist_id": playlist_id, "tags": new_tags})
-    db_conn.commit()
-    return result.rowcount or 0
+        if len(existing_tags) + len(new_tags) > MAX_TAGS_PER_PLAYLIST:
+            raise ValueError(
+                "Cannot add more than %d tags to a playlist." % MAX_TAGS_PER_PLAYLIST
+            )
+
+        query = text("""
+            INSERT INTO playlist.playlist_tag (playlist_id, tag)
+            SELECT :playlist_id, t.tag
+              FROM unnest(:tags) AS t(tag)
+            ON CONFLICT DO NOTHING
+        """)
+        result = db_conn.execute(query, {"playlist_id": playlist_id, "tags": new_tags})
+        db_conn.commit()
+        return result.rowcount or 0
+    except BaseException:
+        db_conn.rollback()
+        raise
 
 
 def remove_tag_from_playlist(db_conn, playlist_id: int, tag: str) -> int:
@@ -403,40 +428,26 @@ def get_tags_for_playlists(db_conn, playlist_ids: List[int]) -> Dict[int, List[s
 
 def get_tags_for_user(db_conn, user_id: int, include_private: bool = False,
                       collaborated_only: bool = False):
-    params = {}
-    where_public = ""
-    if not include_private:
-        where_public = "AND pl.public = true"
-
+    """Tags on the user's own playlists, or on playlists they collaborate on, with playlist counts."""
     if collaborated_only:
-        params["collaborator_id"] = user_id
-        query = text(f"""
-        SELECT pt.tag
-             , COUNT(DISTINCT pt.playlist_id) AS count
-          FROM playlist.playlist_tag pt
-          JOIN playlist.playlist pl
-            ON pl.id = pt.playlist_id
-          JOIN playlist.playlist_collaborator pc
+        owner_filter = """JOIN playlist.playlist_collaborator pc
             ON pl.id = pc.playlist_id
-         WHERE pc.collaborator_id = :collaborator_id
-               {where_public}
-      GROUP BY pt.tag
-      ORDER BY pt.tag
-    """)
+         WHERE pc.collaborator_id = :user_id"""
     else:
-        params["creator_id"] = user_id
-        query = text(f"""
+        owner_filter = "WHERE pl.creator_id = :user_id"
+    where_public = "" if include_private else "AND pl.public = true"
+    query = text(f"""
         SELECT pt.tag
              , COUNT(DISTINCT pt.playlist_id) AS count
           FROM playlist.playlist_tag pt
           JOIN playlist.playlist pl
             ON pl.id = pt.playlist_id
-         WHERE pl.creator_id = :creator_id
+          {owner_filter}
                {where_public}
       GROUP BY pt.tag
       ORDER BY pt.tag
     """)
-    rows = db_conn.execute(query, params).mappings().all()
+    rows = db_conn.execute(query, {"user_id": user_id}).mappings().all()
     return [dict(r) for r in rows]
 
 
@@ -568,17 +579,17 @@ def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool =
     params = {"collaborator_id": user_id}
     where_public = ""
     if not include_private:
-        where_public = "AND playlist.public = :public"
+        where_public = "AND pl.public = :public"
         params["public"] = True
     tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = sqlalchemy.text(f"""
         {_assemble_with_clause(tag_cte_body)}
         SELECT COUNT(*)
-          FROM playlist.playlist
-          {tag_join.replace('pl.id', 'playlist.playlist.id')}
-     LEFT JOIN playlist.playlist_collaborator
-            ON playlist.playlist.id = playlist_collaborator.playlist_id
-         WHERE playlist.playlist_collaborator.collaborator_id = :collaborator_id
+          FROM playlist.playlist pl
+          {tag_join}
+          JOIN playlist.playlist_collaborator pc
+            ON pl.id = pc.playlist_id
+         WHERE pc.collaborator_id = :collaborator_id
                {where_public}
     """)
     count = db_conn.execute(query, params).fetchone()[0]
@@ -982,7 +993,7 @@ def create(db_conn, playlist: model_playlist.WritablePlaylist) -> model_playlist
     """)
     fields = playlist.dict(include={'creator_id', 'name', 'description', 'public',
                                     'copied_from_id', 'created_for_id'})
-    fields["additional_metadata"] = orjson.dumps(playlist.additional_metadata or {}).decode("utf-8")
+    fields["additional_metadata"] = _metadata_for_db(playlist.additional_metadata)
 
     # This code seems out of place for a create function, but in order to keep the deletion of
     # old collaborative playlists in the same transaction as creating new playlists, it needs to
@@ -1067,7 +1078,7 @@ def update_playlist(db_conn, playlist: model_playlist.Playlist):
         'name': playlist.name,
         'description': playlist.description,
         'public': playlist.public,
-        'additional_metadata': orjson.dumps(playlist.additional_metadata or {}).decode('utf-8')
+        'additional_metadata': _metadata_for_db(playlist.additional_metadata)
     }
     db_conn.execute(query, params)
     # Unconditionally add collaborators, this allows us to delete all collaborators
@@ -1104,7 +1115,10 @@ def copy_playlist(db_conn, playlist: model_playlist.Playlist, creator_id: int):
     newplaylist.collaborators = []
     # TODO: We need a copied_from_mbid (calculated) field in the playlist object so we can show the mbid in the ui
 
-    return create(db_conn, newplaylist)
+    copied = create(db_conn, newplaylist)
+    if playlist.tags:
+        add_tags_to_playlist(db_conn, copied.id, playlist.tags)
+    return copied
 
 
 def delete_playlist(db_conn, playlist: model_playlist.Playlist):

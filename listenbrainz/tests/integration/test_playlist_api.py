@@ -1156,10 +1156,10 @@ class PlaylistAPITestCase(IntegrationTestCase):
         )
         self.assert400(response)
 
-        # Too many tags in one request is rejected
+        # More tags than a playlist may hold is rejected
         response = self.client.post(
             self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
-            json={"tags": ["tag-%d" % i for i in range(26)]},
+            json={"tags": ["tag-%d" % i for i in range(51)]},
             headers={"Authorization": "Token {}".format(self.user["auth_token"])}
         )
         self.assert400(response)

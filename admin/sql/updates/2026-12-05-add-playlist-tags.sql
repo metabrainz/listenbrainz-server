@@ -1,6 +1,6 @@
 BEGIN;
 
-CREATE TABLE IF NOT EXISTS playlist.playlist_tag (
+CREATE TABLE playlist.playlist_tag (
     id serial,
     playlist_id int not null,  -- FK playlist.playlist.id
     tag text not null,
