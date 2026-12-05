@@ -87,6 +87,125 @@ describe("ListenCard", () => {
     expect(screen.getByText("Moondog")).toBeInTheDocument();
   });
 
+  it.each([
+    { caseName: "both names are empty", trackName: "", artistName: "" },
+    {
+      caseName: "only the track name is blank",
+      trackName: "   ",
+      artistName: "Moondog",
+    },
+    {
+      caseName: "only the artist name is blank",
+      trackName: "Bird's Lament",
+      artistName: "   ",
+    },
+  ])(
+    "renders the expected links when $caseName",
+    ({ trackName, artistName }) => {
+      const recordingMBID = "058e6b8c-7834-4635-bfab-da5e70f51031";
+      const artistMBIDs = [
+        "152d8a7c-7159-49bf-92d2-ee4564e74d1e",
+        "4d83a2d6-2ca6-4a32-8bf6-86916280259b",
+      ];
+      renderComponent({
+        listen: {
+          ...listen,
+          track_metadata: {
+            track_name: trackName,
+            artist_name: artistName,
+            additional_info: {
+              recording_mbid: recordingMBID,
+              artist_mbids: artistMBIDs,
+            },
+          },
+        },
+      });
+
+      if (trackName.trim()) {
+        expect(screen.getByRole("link", { name: trackName })).toHaveAttribute(
+          "href",
+          `/track/${recordingMBID}`
+        );
+      } else {
+        expect(
+          screen.getByRole("link", { name: recordingMBID })
+        ).toHaveAttribute(
+          "href",
+          `https://musicbrainz.org/recording/${recordingMBID}`
+        );
+      }
+
+      if (artistName.trim()) {
+        expect(screen.getByRole("link", { name: artistName })).toHaveAttribute(
+          "href",
+          `/artist/${artistMBIDs[0]}/`
+        );
+      } else {
+        artistMBIDs.forEach((mbid) => {
+          expect(screen.getByRole("link", { name: mbid })).toHaveAttribute(
+            "href",
+            `https://musicbrainz.org/artist/${mbid}`
+          );
+        });
+      }
+    }
+  );
+
+  it("uses cached recording and artist names when submitted names are empty", () => {
+    const recordingMBID = "058e6b8c-7834-4635-bfab-da5e70f51031";
+    const artistMBID = "152d8a7c-7159-49bf-92d2-ee4564e74d1e";
+    renderComponent({
+      listen: {
+        ...listen,
+        track_metadata: {
+          track_name: "",
+          artist_name: "",
+          mbid_mapping: {
+            recording_mbid: recordingMBID,
+            recording_name: "Cached recording",
+            release_mbid: "9ee3c7ea-5f80-43f7-8737-3eeec17ef5a1",
+            artist_mbids: [artistMBID],
+            artists: [
+              {
+                artist_mbid: artistMBID,
+                artist_credit_name: "Cached artist",
+                join_phrase: "",
+              },
+            ],
+          },
+        },
+      },
+    });
+
+    expect(
+      screen.getByRole("link", { name: "Cached recording" })
+    ).toHaveAttribute("href", `/track/${recordingMBID}`);
+    expect(screen.getByRole("link", { name: "Cached artist" })).toHaveAttribute(
+      "href",
+      `/artist/${artistMBID}/`
+    );
+  });
+
+  it("keeps the album link for a listen with no recording ID or track name", () => {
+    const releaseGroupMBID = "28f22334-1387-4500-935f-823ca0b1e05a";
+    renderComponent({
+      listen: {
+        ...listen,
+        track_metadata: {
+          track_name: "",
+          artist_name: "Moondog",
+          release_name: "Moondog album",
+          additional_info: { release_group_mbid: releaseGroupMBID },
+        },
+      },
+    });
+
+    expect(screen.getByRole("link", { name: "Moondog album" })).toHaveAttribute(
+      "href",
+      `/album/${releaseGroupMBID}`
+    );
+  });
+
   it("renders correctly for a 'playing_now' listen", () => {
     const playingNowListen = { ...listen, playing_now: true };
     renderComponent({ listen: playingNowListen });
