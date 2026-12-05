@@ -4,6 +4,7 @@ from io import BytesIO
 from unittest.mock import patch
 
 import requests
+import requests_mock
 
 from listenbrainz import config
 from listenbrainz.db import couchdb
@@ -21,6 +22,19 @@ class CouchdbTestCase(unittest.TestCase):
 
     def tearDown(self) -> None:
         delete_all_couch_databases()
+
+    def test_latest_database_within_stat_and_application_prefix(self):
+        prefix = "clickhouse_artists_month_"
+        older, newer = prefix + "20260101", prefix + "20260201"
+        for name in (newer, older, "clickhouse_artists_this_month_20260301"):
+            couchdb.create_database("lookup_" + name)
+        couchdb.create_database("other_" + prefix + "20260301")
+
+        with patch.object(couchdb, "_database_prefix", couchdb._add_database_prefix("lookup_")):
+            self.assertEqual(couchdb.list_databases(prefix), [newer, older])
+            self.assertEqual(couchdb.list_databases(prefix, limit=1), [newer])
+            self.assertEqual(couchdb.latest_database(prefix), newer)
+            self.assertIsNone(couchdb.latest_database("clickhouse_artists_week_"))
 
     def test_lock_unlock_delete(self):
         # delete ignore the latest database thus creating 1 extra here
@@ -74,6 +88,17 @@ class CouchdbTestCase(unittest.TestCase):
 
         mock_lock.assert_called_with(database)
         mock_unlock.assert_called_with(database)
+
+    @requests_mock.Mocker()
+    def test_bulk_request_reports_document_timeout(self, mock):
+        database = "test_bulk_timeout"
+        mock.post(
+            f"{couchdb._get_database_url(database)}/_bulk_docs",
+            status_code=201,
+            json=[{"id": "1", "ok": True}, {"id": "2", "error": "timeout"}],
+        )
+        with self.assertRaises(couchdb.RetryableDocumentError):
+            couchdb.insert_data(database, [{"_id": "1"}, {"_id": "2"}])
 
     def test_insert_new_data_overwrites_conflicts(self):
         database = "couchdb_dump_test_db_20240204"

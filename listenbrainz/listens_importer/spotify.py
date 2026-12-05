@@ -225,10 +225,11 @@ class SpotifyImporter(ListensImporter):
             # There are two playing types, track and episode. We use only the
             # track type. Therefore, when the user's playback type is not a track,
             # Spotify will set the item field to null which becomes None after
-            # parsing the JSON. Due to these reasons, we cannot simplify the
-            # checks below.
+            # parsing the JSON. Spotify also returns the track when playback is
+            # paused, with is_playing set to false; a paused track is not playing
+            # now. Due to these reasons, we cannot simplify the checks below.
             currently_playing = self.get_user_currently_playing(user)
-            if currently_playing is not None:
+            if currently_playing is not None and currently_playing.get('is_playing', False):
                 currently_playing_item = currently_playing.get('item', None)
                 if currently_playing_item is not None:
                     current_app.logger.debug('Received a currently playing track for %s', str(user))
@@ -275,8 +276,7 @@ class SpotifyImporter(ListensImporter):
                 retry=False,
                 error_reason="invalid_grant",
             )
-            if not current_app.config['TESTING']:
-                self.notify_error(user['musicbrainz_id'], error_message)
+            self.notify_new_error(user, error_message, retry=False)
             # Since July 20th 2026, Spotify expires refresh tokens after 6 months
             # and returns invalid_grant when it has expired or been revoked.
             # See https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration
@@ -286,8 +286,7 @@ class SpotifyImporter(ListensImporter):
             # if it is an error from the Spotify API, show the error message to the user
             listens_count = user["status"]["count"] if user["status"] else 0
             self.service.update_status(user['user_id'], "Error", listens_count, error_message=str(e))
-            if not current_app.config['TESTING']:
-                self.notify_error(user['musicbrainz_id'], str(e))
+            self.notify_new_error(user, str(e), retry=True)
             raise ExternalServiceError("Could not refresh user token from spotify")
 
 

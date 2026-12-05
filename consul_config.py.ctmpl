@@ -141,6 +141,7 @@ COUCHDB_PORT = 5984
 COUCHDB_USER = "listenbrainz"
 COUCHDB_ADMIN_KEY = '''{{template "KEY" "couchdb_admin_key"}}'''
 COUCHDB_DATABASE_PREFIX = '''{{template "KEY_OPTIONAL" "couchdb_database_prefix"}}'''
+PREFER_CLICKHOUSE_STATS = {{template "KEY_JSON" "prefer_clickhouse_stats"}}
 
 {{if service "listenbrainz-redis"}}
 {{with index (service "listenbrainz-redis") 0}}
@@ -169,6 +170,7 @@ RABBITMQ_USERNAME = '''{{template "KEY" "rabbitmq_user"}}'''
 RABBITMQ_PASSWORD = '''{{template "KEY" "rabbitmq_pass"}}'''
 RABBITMQ_VHOST = '''{{template "KEY" "rabbitmq_vhost"}}'''
 MAXIMUM_RABBITMQ_CONNECTIONS = 20
+SYNAPSE_RABBITMQ_VHOST = '''{{template "KEY_OPTIONAL" "synapse_rabbitmq_vhost"}}'''
 
 
 INCOMING_EXCHANGE = '''{{template "KEY" "incoming_exchange"}}'''
@@ -332,8 +334,8 @@ CLICKHOUSE_HOST = "{{.Address}}"
 CLICKHOUSE_PORT = {{.Port}}
 {{end}}
 {{else}}
-CLICKHOUSE_HOST = "SERVICEDOESNOTEXIST_clickhouse-listenbrainz"
-CLICKHOUSE_PORT = "SERVICEDOESNOTEXIST_clickhouse-listenbrainz"
+CLICKHOUSE_HOST = None
+CLICKHOUSE_PORT = None
 {{end}}
 CLICKHOUSE_DATABASE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_database" (env "DEPLOY_ENV")) "default" }}'''
 CLICKHOUSE_USERNAME = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_username" (env "DEPLOY_ENV")) "default" }}'''

@@ -121,7 +121,7 @@ class DumpListenStore:
                         user_name = user_id_map.get(result["user_id"])
                         if not user_name:
                             continue
-                        listen = Listen.from_timescale(
+                        listen = Listen.from_db_row(
                             listened_at=result["listened_at"],
                             recording_msid=result["recording_msid"],
                             user_id=result["user_id"],

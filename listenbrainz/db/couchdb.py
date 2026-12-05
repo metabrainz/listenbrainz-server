@@ -72,32 +72,28 @@ def create_database(database: str):
     response.raise_for_status()
 
 
-def list_databases(stat_prefix: str) -> list[str]:
-    """ List all couchdb database whose name starts with the given stat prefix
-    sorted in the descending order of creation.
-
-    Consider statistics, we generate those daily and create a new database each time for each
-    stat daily. We name databases as `stat_prefix_YYYYMMDD` where stat_prefix describes the stat
-    name and YYYYMMDD is the date. After statistics for the day have been inserted, we want to get
-    rid of the older database for that stat. This method looks up all the databases whose name
-    starts with the given stat prefix.
-    """
-    databases_url = f"{get_base_url()}/_all_dbs"
-    response = requests.get(databases_url)
+def list_databases(stat_prefix: str, *, limit: int | None = None) -> list[str]:
+    """Return matching database names in descending order, newest generation first."""
+    prefix = _add_database_prefix(stat_prefix)
+    params = {
+        "descending": "true",
+        # Database names are ASCII. This upper bound includes every suffix of the prefix.
+        "startkey": json.dumps(prefix + "\ufff0"),
+        "endkey": json.dumps(prefix),
+    }
+    if limit is not None:
+        params["limit"] = limit
+    response = requests.get(f"{get_base_url()}/_all_dbs", params=params)
     response.raise_for_status()
-    all_databases = response.json()
-
-    database_prefixed_stat_prefix = _add_database_prefix(stat_prefix)
-    databases = [
-        _remove_database_prefix(database)
-        for database in all_databases
-        if database.startswith(database_prefixed_stat_prefix)
-    ]
-    databases.sort(reverse=True)
-    return databases
+    return [_remove_database_prefix(database) for database in response.json()]
 
 
-def delete_database(prefix: str):
+def latest_database(stat_prefix: str) -> str | None:
+    databases = list_databases(stat_prefix, limit=1)
+    return databases[0] if databases else None
+
+
+def delete_database(prefix: str, *, older_than: str | None = None):
     """ Delete all but the latest database whose name starts with the given prefix.
 
     Before deleting, the existence of a LOCK file is checked. If a file named LOCK,
@@ -105,6 +101,7 @@ def delete_database(prefix: str):
 
     Args:
          prefix: the string to match database names with
+         older_than: the replacement database to keep along with any newer ones
 
     Returns:
         tuple of name of databases that were deleted and which matched the prefix
@@ -112,7 +109,12 @@ def delete_database(prefix: str):
     """
     databases = list_databases(prefix)
     # remove the latest database from the list then delete the databases remaining in the list.
-    databases.pop(0)
+    if older_than is None:
+        databases = databases[1:]
+    else:
+        if older_than not in databases:
+            return [], []  # The replacement has not been created, or it has already been retired.
+        databases = databases[databases.index(older_than) + 1:]
 
     deleted, retained = [], []
 
@@ -161,7 +163,30 @@ def fetch_exact_data(database: str, document_id: str):
     response = requests.get(document_url)
     if response.status_code == 404:
         return None
+    response.raise_for_status()
     return response.json()
+
+
+def fetch_clickhouse_stats(prefix, user_id):
+    """Read the user's report from the current database for this stat and range."""
+    database = latest_database(prefix)
+    if database is None:
+        return None
+    doc = fetch_exact_data(database, str(user_id))
+    return None if doc and doc.get("removed") else doc
+
+
+class RetryableDocumentError(RuntimeError):
+    """CouchDB temporarily failed an individual operation inside a bulk request."""
+
+
+def _check_document_result(result):
+    error = result.get("error")
+    if error:
+        message = f"CouchDB document {result.get('id')} failed: {error}"
+        if error in {"timeout", "internal_server_error", "service_unavailable", "too_many_requests", "conflict"}:
+            raise RetryableDocumentError(message)
+        raise ValueError(message)
 
 
 def insert_data(database: str, data: list[dict]):
@@ -179,6 +204,8 @@ def insert_data(database: str, data: list[dict]):
         for doc_status in response.json():
             if doc_status.get("error") == "conflict":
                 conflict_doc_ids.append(doc_status["id"])
+            else:
+                _check_document_result(doc_status)
 
         if not conflict_doc_ids:
             return
@@ -194,16 +221,26 @@ def insert_data(database: str, data: list[dict]):
         response.raise_for_status()
 
     with start_span(op="deserializing", name="processing conflicting revisions"):
-        revs_map = {}
+        existing_docs = {}
         for result in response.json()["results"]:
-            existing_doc = result["docs"][0]["ok"]
-            revs_map[existing_doc["_id"]] = existing_doc["_rev"]
+            item = result["docs"][0]
+            if "error" in item:
+                _check_document_result(item["error"])
+            existing_doc = item["ok"]
+            existing_docs[existing_doc["_id"]] = existing_doc
 
         docs_to_update = []
         for doc in data:
-            if doc["_id"] in revs_map:
-                doc["_rev"] = revs_map[doc["_id"]]
+            existing = existing_docs.get(doc["_id"])
+            if existing is None:
+                continue
+            # A delayed stats batch can arrive after a newer update for the same user.
+            if "stats_epoch" in doc and existing.get("stats_epoch", -1) >= doc["stats_epoch"]:
+                continue
+            doc["_rev"] = existing["_rev"]
             docs_to_update.append(doc)
+        if not docs_to_update:
+            return
 
     with start_span(op="serializing", name="serialize conflicting docs to update"):
         docs_to_update = orjson.dumps({"docs": docs_to_update})
@@ -211,6 +248,8 @@ def insert_data(database: str, data: list[dict]):
     with start_span(op="http", name="retry updating conflicts in database"):
         response = requests.post(couchdb_url, data=docs_to_update, headers={"Content-Type": "application/json"})
         response.raise_for_status()
+        for doc_status in response.json():
+            _check_document_result(doc_status)
 
 
 def try_insert_data(database: str, data: list[dict]):
@@ -248,7 +287,10 @@ def check_database_lock(database: str):
     """
     url = f"{_get_database_url(database)}/{DATABASE_LOCK_FILE}"
     response = requests.get(url)
-    return response.status_code == 200
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    return True
 
 
 def lock_database(database: str):

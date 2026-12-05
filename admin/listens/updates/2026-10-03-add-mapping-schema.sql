@@ -1,2 +1,2 @@
--- The mapping tables are moving from Timescale to this schema of the listens DB.
+-- The mapping tables are moving from the source database to this schema of the listens DB.
 CREATE SCHEMA mapping;

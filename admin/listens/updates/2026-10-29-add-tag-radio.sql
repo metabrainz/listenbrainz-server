@@ -1,4 +1,4 @@
--- For empty installations only. For existing data, copy the tags schema from Timescale
+-- For empty installations only. For existing data, copy the tags schema from the source database
 -- with pg_dump/pg_restore instead.
 BEGIN;
 CREATE SCHEMA tags;

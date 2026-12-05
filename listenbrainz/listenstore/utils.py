@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from listenbrainz import db
 from listenbrainz.db import listens as listens_db, user as db_user
-from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT
+from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 
 logger = logging.getLogger(__name__)
@@ -64,7 +64,3 @@ def refresh_top_manual_mappings():
     """ Refresh top manual msid-mbid mappings view """
     with listens_db.engine.begin() as connection:
         connection.execute(text("REFRESH MATERIALIZED VIEW mapping.mbid_manual_mapping_top"))
-
-
-class TimescaleListenStoreException(Exception):
-    pass

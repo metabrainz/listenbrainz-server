@@ -4,14 +4,14 @@ from listenbrainz.db.model.feedback import Feedback
 import listenbrainz.db.feedback as db_feedback
 import listenbrainz.db.user as db_user
 from listenbrainz import messybrainz as msb_db
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 
 
-class FeedbackDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
+class FeedbackDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.user = db_user.get_or_create(self.db_conn, 1, "recording_feedback_user")
 
         self.sample_feedback = [
@@ -50,7 +50,7 @@ class FeedbackDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
 
     def tearDown(self):
         DatabaseTestCase.tearDown(self)
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
 
     def insert_test_data(self, user_id):
         """ Insert test data into the database """

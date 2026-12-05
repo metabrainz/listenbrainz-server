@@ -1,6 +1,6 @@
 #!/bin/bash
 
-export service="timescale-writer"
+export service="listen-writer"
 
 . /etc/lb-startup-common.sh
 

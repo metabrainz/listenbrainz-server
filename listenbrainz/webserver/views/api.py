@@ -13,8 +13,8 @@ from listenbrainz.db.lb_radio_artist import lb_radio_artist
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import listens_importer, tags
 from listenbrainz.db.exceptions import DatabaseException
-from listenbrainz.listenstore.timescale_listenstore import ListenStoreException
-from listenbrainz.webserver import timescale_connection, db_conn, listens_conn
+from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
+from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
 from listenbrainz.webserver.decorators import api_listenstore_needed
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINoContent, APINotFound, APIServiceUnavailable, \
@@ -187,7 +187,7 @@ def get_listens(user_name):
         raise APINotFound("Cannot find user: %s" % user_name)
 
     min_ts, max_ts, count = _validate_get_listens_endpoint_params()
-    data = timescale_connection._ts.fetch_listens_with_cache(
+    data = listenstore_connection.store.fetch_listens_with_cache(
         user,
         limit=count,
         from_ts=min_ts,
@@ -217,7 +217,7 @@ def get_listen_count(user_name):
         raise APINotFound("Cannot find user: %s" % user_name)
 
     try:
-        listen_count = timescale_connection._ts.get_listen_count_for_user(user["id"])
+        listen_count = listenstore_connection.store.get_listen_count_for_user(user["id"])
     except psycopg2.OperationalError as err:
         current_app.logger.error("cannot fetch user listen count: %s", str(err))
         raise APIServiceUnavailable("Cannot fetch user listen count right now.")
@@ -594,7 +594,7 @@ def delete_listen():
         log_raise_400("%s: Recording MSID format invalid." % recording_msid)
 
     try:
-        timescale_connection._ts.delete_listen(listened_at=listened_at,
+        listenstore_connection.store.delete_listen(listened_at=listened_at,
                                                recording_msid=recording_msid, user_id=user["id"])
         invalidate_user_listen_caches(user["id"])
     except ListenStoreException as e:
@@ -624,7 +624,7 @@ def serialize_playlists(playlists, playlist_count, count, offset):
             "count": count}
 
 
-@api_bp.get("/user/<playlist_user_name>/playlists")
+@api_bp.get("/user/<mb_username:playlist_user_name>/playlists")
 @crossdomain
 @ratelimit()
 def get_playlists_for_user(playlist_user_name):
@@ -662,7 +662,7 @@ def get_playlists_for_user(playlist_user_name):
     return jsonify(serialize_playlists(playlists, playlist_count, count, offset))
 
 
-@api_bp.get("/user/<playlist_user_name>/playlists/createdfor")
+@api_bp.get("/user/<mb_username:playlist_user_name>/playlists/createdfor")
 @crossdomain
 @ratelimit()
 def get_playlists_created_for_user(playlist_user_name):
@@ -696,7 +696,7 @@ def get_playlists_created_for_user(playlist_user_name):
     return jsonify(serialize_playlists(playlists, playlist_count, count, offset))
 
 
-@api_bp.get("/user/<playlist_user_name>/playlists/collaborator")
+@api_bp.get("/user/<mb_username:playlist_user_name>/playlists/collaborator")
 @crossdomain
 @ratelimit()
 def get_playlists_collaborated_on_for_user(playlist_user_name):
@@ -737,7 +737,7 @@ def get_playlists_collaborated_on_for_user(playlist_user_name):
     return jsonify(serialize_playlists(playlists, playlist_count, count, offset))
 
 
-@api_bp.get("/user/<playlist_user_name>/playlists/recommendations")
+@api_bp.get("/user/<mb_username:playlist_user_name>/playlists/recommendations")
 @crossdomain
 @ratelimit()
 def user_recommendations(playlist_user_name):
@@ -759,7 +759,7 @@ def user_recommendations(playlist_user_name):
     return jsonify(serialize_playlists(playlists, len(playlists), 0, 0))
 
 
-@api_bp.get("/user/<playlist_user_name>/playlists/search")
+@api_bp.get("/user/<mb_username:playlist_user_name>/playlists/search")
 @crossdomain
 @ratelimit()
 def search_user_playlist(playlist_user_name):
