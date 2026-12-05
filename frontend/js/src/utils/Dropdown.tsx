@@ -32,12 +32,11 @@ export default function DropdownRef() {
 
             nextOption.style.backgroundColor = "#353070";
             nextOption.style.color = "#ffffff";
-
             nextOption.selected = true;
+            nextOption.scrollIntoView({
+              block: "nearest",
+            });
           }
-          nextOption.scrollIntoView({
-            block: "nearest",
-          });
         } else if (event.key === "ArrowUp") {
           event.preventDefault();
           const prevOption = dropdown.options[dropdown.selectedIndex - 1];
@@ -51,10 +50,10 @@ export default function DropdownRef() {
             prevOption.style.color = "#ffffff";
 
             prevOption.selected = true;
+            prevOption.scrollIntoView({
+              block: "nearest",
+            });
           }
-          prevOption.scrollIntoView({
-            block: "nearest",
-          });
         } else if (event.key === "Enter") {
           event.preventDefault();
           if (selectedOption) {
