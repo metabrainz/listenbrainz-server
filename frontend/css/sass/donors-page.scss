@@ -53,30 +53,6 @@
   }
 }
 
-// Listen and playlist counts, shared by the donors page and the Recent Donors widget
-.donor-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-
-  .listen-item {
-    display: flex;
-    align-items: center;
-    color: #6b7280;
-    background-color: #edf2f7;
-    padding: 0.25rem 0.75rem;
-    border-radius: 9999px;
-    gap: 0.5rem;
-    font-weight: 300;
-    white-space: nowrap;
-
-    &:hover,
-    &:visited {
-      color: #6b7280 !important;
-    }
-  }
-}
-
 #donors {
   margin-top: 15px;
   .donations-page-header {
@@ -109,13 +85,8 @@
 }
 
 .recent-donor-card {
-  column-gap: 1rem;
-  flex-wrap: wrap;
-  .donor-counts {
-    width: 100%;
-    font-size: 0.85em;
-  }
-  > div:first-child {
+  gap: 1rem;
+  > div {
     width: 150px;
   }
   .user-link {
