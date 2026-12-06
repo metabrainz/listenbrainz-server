@@ -1,7 +1,7 @@
 from datetime import datetime
 from unittest.mock import patch
 
-from pyspark.sql.types import ArrayType, StringType, StructField, StructType
+from pyspark.sql.types import ArrayType, IntegerType, StringType, StructField, StructType
 
 import listenbrainz_spark
 from listenbrainz_spark.popularity.listens import PopularityProvider, TopPerArtistPopularityProvider
@@ -16,18 +16,18 @@ class PopularityProviderTestCase(SparkNewTestCase):
     def setUpClass(cls):
         super().setUpClass()
         listens_schema = StructType([
-            StructField("user_id", StringType(), False),
+            StructField("user_id", IntegerType(), False),
             StructField("release_mbid", StringType(), True),
             StructField("artist_credit_mbids", ArrayType(StringType()), True),
         ])
         listens_data = [
             # Multi-artist release group: 2 listens by 2 distinct users (case-insensitive release_mbid)
-            ("user_1", "rel-1", ["artist-1", "artist-2"]),
-            ("user_2", "REL-1", ["artist-1", "artist-2"]),
+            (1, "rel-1", ["artist-1", "artist-2"]),
+            (2, "REL-1", ["artist-1", "artist-2"]),
             # Same release group via a second release with empty artist_credit_mbids
-            ("user_1", "rel-2", []),
+            (1, "rel-2", []),
             # Different release group: 1 listen by 1 user
-            ("user_3", "rel-3", ["artist-3"]),
+            (3, "rel-3", ["artist-3"]),
         ]
         listens_df = listenbrainz_spark.session.createDataFrame(listens_data, schema=listens_schema)
         listens_df.createOrReplaceTempView("test_popularity_listens")
