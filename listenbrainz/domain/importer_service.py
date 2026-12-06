@@ -68,9 +68,9 @@ class ImporterService(ExternalService, ABC):
         """ Queue a backfill chunk for the user without committing, see listens_importer.queue_backfill. """
         listens_importer.queue_backfill(db_conn, user_id, metadata)
 
-    def take_back_failed_backfills(self, user_id: int, external_user_id: str):
-        """ Take back the windows of the user's failed backfills, see listens_importer.take_back_failed_backfills. """
-        return listens_importer.take_back_failed_backfills(db_conn, user_id, self.service, external_user_id)
+    def requeue_failed_backfills(self, user_id: int, external_user_id: str):
+        """ Queue the user's failed backfills again, see listens_importer.requeue_failed_backfills. """
+        listens_importer.requeue_failed_backfills(db_conn, user_id, self.service, external_user_id)
 
     def update_latest_listen_ts(self, user_id: int, timestamp: Union[int, float]):
         """ Update the latest_listened_at field for user with specified ListenBrainz user ID.

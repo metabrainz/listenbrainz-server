@@ -43,7 +43,7 @@ def backfill_chunk(db_conn, task_row):
         current_app.logger.info("User %s disconnected or switched %s account, stopping the backfill.", user_id, service.value)
         return
     if user["is_paused"]:
-        # the live importer skips paused users and takes the window back once they are unpaused
+        # the live importer skips paused users and queues the chunk again once they are unpaused
         db_listens_importer.fail_backfill_chunk(db_conn, task_row, "user is paused")
         current_app.logger.info("User %s is paused, stopping the backfill.", user_id)
         return
@@ -84,7 +84,7 @@ def backfill_chunk(db_conn, task_row):
             window["to"] = oldest + 1 if oldest + 1 < window["to"] else oldest
     except LastfmUserNotRetryableException as e:
         # the user has to act (private profile, account gone), retrying won't help; the failed row keeps
-        # the window, which the live importer takes back once it can import the user again
+        # the window, which the live importer queues again once it can import the user again
         db_listens_importer.fail_backfill_chunk(db_conn, task_row, str(e))
         importer.service.update_status(user_id, "Error", None, error_message=str(e), retry=False)
         importer.notify_new_error(user, str(e), retry=False)
@@ -95,7 +95,7 @@ def backfill_chunk(db_conn, task_row):
     db_listens_importer.finish_backfill_chunk(db_conn, task_row, service, imported, None if done else window)
 
 
-# a chunk that keeps failing is marked failed and its window is taken back by the next live poll of the user;
+# a chunk that keeps failing is marked failed and queued again after the next successful live poll of the user;
 # one thread keeps backfills within Last.fm's rate limit alongside the live importer
 @task("lastfm_backfill", threads=1, max_attempts=10, timeout=timedelta(minutes=30))
 def lastfm_backfill_task(db_conn, listens_conn, task_row):

@@ -190,55 +190,65 @@ class LastfmBackfillTestCase(DatabaseTestCase):
             self.assertEqual(self.submitted, [])
             self.assertEqual(self.backfill_tasks(), [])
 
-    def assert_window_handed_off_again(self, from_ts):
-        """ The next live poll takes a failed backfill's window back and queues it again. """
+    def assert_requeued(self, failed):
+        """ The next successful live poll queues the failed chunk again, with the window it still had. """
+        cursor = self.latest_listened_at()
         self.hand_off()
         [task_row] = self.backfill_tasks()
+        self.assertEqual(task_row.id, failed.id)
         self.assertIsNone(task_row.failed_at)
-        self.assertEqual(task_row.metadata["from"], from_ts)
+        self.assertEqual(task_row.attempts, 0)
+        self.assertEqual(task_row.metadata, failed.metadata)
+        self.assertEqual(self.latest_listened_at(), cursor)
 
-    def test_paused_user_is_taken_back_once_unpaused(self):
+    def test_paused_user_is_requeued_once_unpaused(self):
         with self.app.app_context():
             self.hand_off_and_forget()
-            from_ts = self.backfill_tasks()[0].metadata["from"]
             self.db_conn.execute(text('UPDATE "user" SET is_paused = true WHERE id = :id'), {"id": self.user["id"]})
             self.db_conn.commit()
 
             with requests_mock.Mocker():
                 self.run_chunk(self.claim_next_chunk())
             self.assertEqual(self.submitted, [])
-            [task_row] = self.backfill_tasks()
-            self.assertIsNotNone(task_row.failed_at)
+            [failed] = self.backfill_tasks()
+            self.assertIsNotNone(failed.failed_at)
 
             self.db_conn.execute(text('UPDATE "user" SET is_paused = false WHERE id = :id'), {"id": self.user["id"]})
             self.db_conn.commit()
-            self.assert_window_handed_off_again(from_ts)
+            self.assert_requeued(failed)
 
     def test_private_profile_keeps_the_window(self):
         with self.app.app_context():
             self.hand_off_and_forget()
-            from_ts = self.backfill_tasks()[0].metadata["from"]
 
             with requests_mock.Mocker() as m:
                 m.get(API_URL, status_code=403, json={"error": 17, "message": "Login: User required to be logged in"})
                 self.run_chunk(self.claim_next_chunk())
-            [task_row] = self.backfill_tasks()
-            self.assertIsNotNone(task_row.failed_at)
+            [failed] = self.backfill_tasks()
+            self.assertIsNotNone(failed.failed_at)
 
-            # the user makes their profile public and saves their settings again, which clears the error;
-            # the next live poll takes the window back
+            # the user makes their profile public and saves their settings again, which clears the error
             self.resave_settings()
-            self.assert_window_handed_off_again(from_ts)
+            self.assert_requeued(failed)
 
-    def test_failed_chunk_is_taken_back_by_the_next_live_poll(self):
-        with self.app.app_context():
-            self.hand_off()
-            from_ts = self.backfill_tasks()[0].metadata["from"]
-            # what the worker does after the last attempt
+    def test_failed_chunk_is_requeued_without_fetching_again(self):
+        with self.app.app_context(), patch("listenbrainz.background.listens_importer.lastfm_backfill.CHUNK_PAGES", 1):
+            self.hand_off_and_forget()
+            with requests_mock.Mocker() as m:
+                m.get(API_URL, json=fake_recent_tracks)
+                self.run_chunk(self.claim_next_chunk())
+            # the next chunk fails for good, as the worker marks it after the last attempt
             self.db_conn.execute(text("UPDATE background_tasks SET failed_at = now(), claimed_at = NULL"))
             self.db_conn.commit()
+            [failed] = self.backfill_tasks()
 
-            self.assert_window_handed_off_again(from_ts)
+            self.assert_requeued(failed)
+            self.run_chunks()
+
+            # every listen arrived, and only the boundary second between the two chunks was fetched twice
+            timestamps = [listen["listened_at"] for listen in self.submitted]
+            self.assertEqual(set(timestamps), set(HISTORY[999:]))
+            self.assertEqual(len(timestamps), len(HISTORY[999:]) + 1)
 
     def test_released_chunk_does_not_queue_a_second_chain(self):
         with self.app.app_context():

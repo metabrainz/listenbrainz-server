@@ -230,7 +230,7 @@ def is_delete_pending(db_conn, user_id: int) -> bool:
 def fail_backfill_chunk(db_conn, task_row, reason: str):
     """ Mark a backfill chunk that can't go on as failed, keeping its row as the record of the window left.
 
-    The live importer takes that window back on its next poll, see take_back_failed_backfills.
+    The live importer queues it again once it can import the user, see requeue_failed_backfills.
     """
     db_conn.execute(text("""
         UPDATE background_tasks
@@ -240,40 +240,37 @@ def fail_backfill_chunk(db_conn, task_row, reason: str):
     db_conn.commit()
 
 
-def take_back_failed_backfills(db_conn, user_id: int, service: ExternalServiceType, external_user_id: str) -> Optional[datetime]:
-    """ Remove the user's failed backfills and move their cursor back to just before the earliest window.
+def requeue_failed_backfills(db_conn, user_id: int, service: ExternalServiceType, external_user_id: str):
+    """ Queue the user's failed backfills again, from the window each one still had to import.
 
-    Called by the live importer while it holds the user's claim, so nothing else moves the cursor meanwhile.
-    It then finds the gap again and imports it or hands it off; listens imported twice are dropped on insert.
-    Failed backfills of another Last.fm account (the user connected a different one) are just removed.
-
-    Returns:
-        the cursor after the move, or None if this account had no failed backfills
+    Called by the live importer after it imported the user, so the account works again (the profile is
+    public, the user unpaused). The row keeps its window, so nothing already imported is fetched again.
+    It goes to the back of the queue, unless a delete is queued, which only removes listens submitted
+    before it. Failed backfills of another Last.fm account (the user connected a different one) are removed.
     """
-    result = db_conn.execute(text("""
-        WITH failed AS (
-            DELETE FROM background_tasks
-             WHERE user_id = :user_id
-               AND task = 'lastfm_backfill'
-               AND failed_at IS NOT NULL
-               AND metadata->>'service' = :service
-         RETURNING metadata
-        ), start AS (
-            SELECT min((metadata->>'from')::bigint) AS from_ts
-              FROM failed
-             WHERE metadata->>'external_user_id' = :external_user_id
-        )
-        UPDATE listens_importer
-           SET latest_listened_at = LEAST(latest_listened_at, to_timestamp(start.from_ts - 1))
-          FROM start
+    lock_user_imports(db_conn, user_id)
+    db_conn.execute(text("""
+        DELETE FROM background_tasks
          WHERE user_id = :user_id
-           AND service = :service
-           AND start.from_ts IS NOT NULL
-     RETURNING latest_listened_at
+           AND task = 'lastfm_backfill'
+           AND failed_at IS NOT NULL
+           AND metadata->>'service' = :service
+           AND metadata->>'external_user_id' IS DISTINCT FROM :external_user_id
     """), {"user_id": user_id, "service": service.value, "external_user_id": external_user_id})
-    row = result.first()
+    db_conn.execute(text(f"""
+        UPDATE background_tasks
+           SET failed_at = NULL
+             , attempts = 0
+             , last_error = NULL
+             , created = now()
+             , due_at = now()
+         WHERE user_id = :user_id
+           AND task = 'lastfm_backfill'
+           AND failed_at IS NOT NULL
+           AND metadata->>'service' = :service
+           AND NOT {DELETE_PENDING}
+    """), {"user_id": user_id, "service": service.value})
     db_conn.commit()
-    return row.latest_listened_at if row else None
 
 
 def get_user_for_backfill(db_conn, user_id: int, service: ExternalServiceType) -> Optional[dict]:

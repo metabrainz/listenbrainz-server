@@ -233,12 +233,6 @@ class BaseLastfmImporter(ListensImporter):
             # counts are added in SQL, never written whole: a backfill of this user counts its chunks meanwhile
             self.service.update_status(user["user_id"], "Importing", None)
 
-            if self.backfill_page_threshold is not None:
-                # take back the windows of failed backfills; the gap below is then imported here or handed off again
-                taken_back = self.service.take_back_failed_backfills(user["user_id"], user["external_user_id"])
-                if taken_back is not None:
-                    user = dict(user, latest_listened_at=taken_back)
-
             # pin the window's end so scrobbles made during the import can't shift page offsets onto pages
             # already done; newer ones are picked up next run
             user = dict(user, import_until=int(time.time()))
@@ -271,6 +265,10 @@ class BaseLastfmImporter(ListensImporter):
 
                 imported_listen_count += page_imported
                 self.service.update_status(user["user_id"], "Importing", None, added=page_imported)
+
+            if self.backfill_page_threshold is not None:
+                # the user could be imported, so a backfill that failed (private profile, paused) can go on
+                self.service.requeue_failed_backfills(user["user_id"], user["external_user_id"])
 
             # Importing while a backfill is pending, decided by the database: one may finish meanwhile
             self.service.update_status(user["user_id"], None, None)
