@@ -2363,20 +2363,8 @@
           background: var(--lb-card-hover);
         }
 
-        .donation-date,
-        .recent-listens .listen-item,
-        .recent-listens .listen-item:visited {
+        .donation-date {
           color: var(--lb-text-muted) !important;
-        }
-
-        .recent-listens .listen-item {
-          background-color: var(--lb-surface-muted);
-
-          &:hover,
-          &:focus-visible {
-            background-color: #35323d;
-            color: #fff !important;
-          }
         }
       }
 

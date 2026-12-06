@@ -8,6 +8,7 @@ import {
   pinnedRecordingToListen,
 } from "../../utils/utils";
 import Username from "../../common/Username";
+import DonorCounts from "../../donors/DonorCounts";
 
 type RecentDonorsCardProps = {
   donors: DonationInfoWithPinnedRecording[];
@@ -61,6 +62,13 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
                     {donor.donation}
                     {donor.currency === "eur" && "€"}
                   </p>
+                  {donor.musicbrainz_id && donor.is_listenbrainz_user ? (
+                    <DonorCounts
+                      username={donor.musicbrainz_id}
+                      listenCount={donor.listenCount}
+                      playlistCount={donor.playlistCount}
+                    />
+                  ) : null}
                 </div>
                 {pinnedRecordingListen && (
                   <Link
