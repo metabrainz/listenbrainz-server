@@ -2368,21 +2368,6 @@
         }
       }
 
-      .donor-counts .listen-item {
-        background-color: var(--lb-surface-muted);
-
-        &,
-        &:visited {
-          color: var(--lb-text-muted) !important;
-        }
-
-        &:hover,
-        &:focus-visible {
-          background-color: #35323d;
-          color: #fff !important;
-        }
-      }
-
       .recent-donor-card .donor-pinned-recording {
         background: var(--lb-surface-muted);
         border: 1px solid var(--lb-border);

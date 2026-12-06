@@ -10,7 +10,12 @@ type DonorCountsProps = {
   playlistCount?: number | null;
 };
 
-/** A donor's listen and playlist counts, linking to their stats and playlists. */
+/**
+ * A donor's listen and playlist counts, linking to their stats and playlists.
+ *
+ * Uses the site-wide pill style so the counts look the same on the donors page
+ * and in the Recent Donors widget, and follow the theme with the other pills.
+ */
 function DonorCounts(props: DonorCountsProps) {
   const { username, listenCount, playlistCount } = props;
 
@@ -21,24 +26,24 @@ function DonorCounts(props: DonorCountsProps) {
   const userPath = `/user/${encodeURIComponent(username)}`;
 
   return (
-    <div className="donor-counts">
+    <div className="d-flex flex-wrap gap-1">
       {listenCount ? (
         <Link
-          className="listen-item"
+          className="pill"
           to={`${userPath}/stats/?range=all_time`}
           title={`See ${username}'s stats`}
         >
-          <FontAwesomeIcon icon={faMusic} />
+          <FontAwesomeIcon icon={faMusic} className="me-1" fixedWidth />
           {formatListenCount(listenCount)} Listens
         </Link>
       ) : null}
       {playlistCount ? (
         <Link
-          className="listen-item"
+          className="pill"
           to={`${userPath}/playlists/`}
           title={`See ${username}'s playlists`}
         >
-          <FontAwesomeIcon icon={faListAlt} />
+          <FontAwesomeIcon icon={faListAlt} className="me-1" fixedWidth />
           {formatListenCount(playlistCount)} Playlists
         </Link>
       ) : null}
