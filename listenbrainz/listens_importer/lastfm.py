@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 
+import time
+
 import requests
 from flask import current_app
 from requests.adapters import HTTPAdapter
@@ -90,7 +92,10 @@ class BaseLastfmImporter(ListensImporter):
         return ExternalServiceAPIError("Error from the API while getting listens: %s" % body)
 
     def get_user_recent_tracks(self, session, user, page):
-        """ Get user's recently played tracks from last.fm api. """
+        """ Get user's recently played tracks from last.fm api.
+
+        The window runs from just after the user's latest imported listen up to their import_until, if set.
+        """
         latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
         params = {
             "method": "user.getrecenttracks",
@@ -101,6 +106,8 @@ class BaseLastfmImporter(ListensImporter):
             "from": int(latest_listened_at.timestamp()) + 1,
             "page": page
         }
+        if user.get("import_until"):
+            params["to"] = user["import_until"]
         response = session.get(self.api_base_url, params=params)
         match response.status_code:
             case 200:
@@ -176,6 +183,9 @@ class BaseLastfmImporter(ListensImporter):
             initial_imported_listens = user["status"]["count"] if user["status"] else 0
             self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
 
+            # pin the window's end so scrobbles made during the import can't shift page offsets onto pages
+            # already done; newer ones are picked up next run
+            user = dict(user, import_until=int(time.time()))
             pages = self.get_total_pages(session, user)
 
             for page in range(pages, 0, -1):
