@@ -13,6 +13,7 @@ from listenbrainz.background.listens_importer.spotify import SpotifyListensImpor
 from listenbrainz.background.listens_importer.panoscrobbler import PanoScrobblerListensImporter
 from listenbrainz.background.listens_importer.audioscrobbler import AudioscrobblerListensImporter
 from listenbrainz.background.listens_importer.spinitron import SpinitronListensImporter
+from listenbrainz.background.listens_importer import lastfm_backfill
 
 
 def import_listens(db_conn, listens_conn, user_id, bg_task_metadata):
