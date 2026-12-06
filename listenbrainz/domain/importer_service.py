@@ -1,5 +1,5 @@
 from abc import ABC
-from typing import Union
+from typing import Optional, Union
 
 from flask import current_app
 
@@ -32,18 +32,21 @@ class ImporterService(ExternalService, ABC):
     def update_status(
         self,
         user_id: int,
-        state: str,
-        listens_count: int,
+        state: Optional[str],
+        listens_count: Optional[int],
         error_message: str = None,
         retry: bool = True,
         error_reason: str = None,
+        added: int = 0,
     ):
         """ Update import status for the user.
 
         Args:
             user_id: the ListenBrainz row ID of the user
-            state: import state string (e.g. "Importing", "Synced", "Error")
-            listens_count: number of listens imported so far
+            state: import state string (e.g. "Importing", "Synced", "Error"), or None to decide it from
+                pending backfills, see listens_importer.update_status
+            listens_count: number of listens imported so far, or None to keep the stored count
+            added: listens to add to the count, see listens_importer.update_status
             error_message: user-friendly error message; if set, stored alongside the status
             retry: whether to retry the import on next run (only relevant when error is set)
             error_reason: stable machine-readable reason for the error
@@ -58,16 +61,16 @@ class ImporterService(ExternalService, ABC):
 
         listens_importer.update_status(
             db_conn, user_id, self.service, state, listens_count,
-            error=error
+            error=error, added=added
         )
 
     def queue_backfill(self, user_id: int, metadata: dict):
         """ Queue a backfill chunk for the user without committing, see listens_importer.queue_backfill. """
         listens_importer.queue_backfill(db_conn, user_id, metadata)
 
-    def take_back_failed_backfills(self, user_id: int, connected_at):
+    def take_back_failed_backfills(self, user_id: int, external_user_id: str):
         """ Take back the windows of the user's failed backfills, see listens_importer.take_back_failed_backfills. """
-        return listens_importer.take_back_failed_backfills(db_conn, user_id, self.service, connected_at)
+        return listens_importer.take_back_failed_backfills(db_conn, user_id, self.service, external_user_id)
 
     def update_latest_listen_ts(self, user_id: int, timestamp: Union[int, float]):
         """ Update the latest_listened_at field for user with specified ListenBrainz user ID.

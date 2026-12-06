@@ -28,7 +28,7 @@ def backfill_chunk(db_conn, task_row):
 
     Args:
         task_row: the claimed background_tasks row, whose metadata is the window left to import: service,
-            external_service_oauth_id and connected_at of the connection that queued it, from (unix
+            external_service_oauth_id and external_user_id of the connection that queued it, from (unix
             timestamp, included) and to (unix timestamp, exclusive, as in Last.fm)
     """
     user_id = task_row.user_id
@@ -37,9 +37,10 @@ def backfill_chunk(db_conn, task_row):
 
     user = db_listens_importer.get_user_for_backfill(db_conn, user_id, service)
     if user is None or user["external_service_oauth_id"] != window["external_service_oauth_id"] \
-            or user["connected_at"].isoformat() != window["connected_at"]:
-        # connecting again resets the cursor to the start the user picked, so the live importer covers it
-        current_app.logger.info("User %s disconnected or reconnected %s, stopping the backfill.", user_id, service.value)
+            or user["external_user_id"] != window["external_user_id"]:
+        # re-saving the same Last.fm account keeps the backfill going, its window is still missing;
+        # the history of another account is not this user's to import
+        current_app.logger.info("User %s disconnected or switched %s account, stopping the backfill.", user_id, service.value)
         return
     if user["is_paused"]:
         # the live importer skips paused users and takes the window back once they are unpaused
@@ -82,10 +83,10 @@ def backfill_chunk(db_conn, task_row):
             # the window never shrinks
             window["to"] = oldest + 1 if oldest + 1 < window["to"] else oldest
     except LastfmUserNotRetryableException as e:
-        # the user has to act (private profile, account gone), retrying won't help; once they reconnect,
-        # the live importer finds the gap again and hands it off again
-        count = user["status"]["count"] if user["status"] else 0
-        importer.service.update_status(user_id, "Error", count, error_message=str(e), retry=False)
+        # the user has to act (private profile, account gone), retrying won't help; the failed row keeps
+        # the window, which the live importer takes back once it can import the user again
+        db_listens_importer.fail_backfill_chunk(db_conn, task_row, str(e))
+        importer.service.update_status(user_id, "Error", None, error_message=str(e), retry=False)
         importer.notify_new_error(user, str(e), retry=False)
         current_app.logger.info("Stopping the backfill of user %s: %s", user_id, str(e))
         return

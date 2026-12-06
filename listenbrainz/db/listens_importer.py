@@ -160,7 +160,6 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
     result = db_conn.execute(text("""
         SELECT external_service_oauth.user_id
              , external_service_oauth.id AS external_service_oauth_id
-             , external_service_oauth.last_updated AS connected_at
              , "user".musicbrainz_id
              , "user".musicbrainz_row_id
              , access_token
@@ -172,21 +171,13 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
              , status
              , external_service_oauth.external_user_id
              , error
-             , EXISTS (
-                    SELECT 1
-                      FROM background_tasks bt
-                     WHERE bt.user_id = listens_importer.user_id
-                       AND bt.task = 'lastfm_backfill'
-                       AND bt.failed_at IS NULL
-                       AND bt.metadata->>'service' = :service
-               ) AS backfill_pending
           FROM external_service_oauth
           JOIN "user"
             ON "user".id = external_service_oauth.user_id
           JOIN listens_importer
             ON listens_importer.external_service_oauth_id = external_service_oauth.id
          WHERE listens_importer.id = ANY(:claimed_ids)
-    """), {"claimed_ids": claimed_ids, "service": service.value})
+    """), {"claimed_ids": claimed_ids})
     users = [dict(row) for row in result.mappings()]
     db_conn.rollback()
     return users
@@ -249,15 +240,15 @@ def fail_backfill_chunk(db_conn, task_row, reason: str):
     db_conn.commit()
 
 
-def take_back_failed_backfills(db_conn, user_id: int, service: ExternalServiceType, connected_at: datetime) -> Optional[datetime]:
+def take_back_failed_backfills(db_conn, user_id: int, service: ExternalServiceType, external_user_id: str) -> Optional[datetime]:
     """ Remove the user's failed backfills and move their cursor back to just before the earliest window.
 
     Called by the live importer while it holds the user's claim, so nothing else moves the cursor meanwhile.
     It then finds the gap again and imports it or hands it off; listens imported twice are dropped on insert.
-    Failed backfills of an earlier connection are just removed, since reconnecting already reset the cursor.
+    Failed backfills of another Last.fm account (the user connected a different one) are just removed.
 
     Returns:
-        the cursor after the move, or None if this connection had no failed backfills
+        the cursor after the move, or None if this account had no failed backfills
     """
     result = db_conn.execute(text("""
         WITH failed AS (
@@ -270,7 +261,7 @@ def take_back_failed_backfills(db_conn, user_id: int, service: ExternalServiceTy
         ), start AS (
             SELECT min((metadata->>'from')::bigint) AS from_ts
               FROM failed
-             WHERE metadata->>'connected_at' = :connected_at
+             WHERE metadata->>'external_user_id' = :external_user_id
         )
         UPDATE listens_importer
            SET latest_listened_at = LEAST(latest_listened_at, to_timestamp(start.from_ts - 1))
@@ -279,7 +270,7 @@ def take_back_failed_backfills(db_conn, user_id: int, service: ExternalServiceTy
            AND service = :service
            AND start.from_ts IS NOT NULL
      RETURNING latest_listened_at
-    """), {"user_id": user_id, "service": service.value, "connected_at": connected_at.isoformat()})
+    """), {"user_id": user_id, "service": service.value, "external_user_id": external_user_id})
     row = result.first()
     db_conn.commit()
     return row.latest_listened_at if row else None
@@ -290,7 +281,6 @@ def get_user_for_backfill(db_conn, user_id: int, service: ExternalServiceType) -
     result = db_conn.execute(text("""
         SELECT external_service_oauth.user_id
              , external_service_oauth.id AS external_service_oauth_id
-             , external_service_oauth.last_updated AS connected_at
              , "user".is_paused
              , "user".musicbrainz_id
              , latest_listened_at
@@ -372,9 +362,10 @@ def update_status(
     db_conn,
     user_id: int,
     service: ExternalServiceType,
-    state: str,
-    listens_count: int,
-    error: dict = None
+    state: Optional[str],
+    listens_count: Optional[int],
+    error: dict = None,
+    added: int = 0,
 ):
     """
         Update status information for a user's import.
@@ -383,16 +374,18 @@ def update_status(
         db_conn: database connection
         user_id: ListenBrainz row ID of the user
         service: ExternalServiceType enum of the service
-        state: Import status of that service
-        listens_count: Number of listens imported
+        state: Import status of that service, or None for Importing while a Last.fm backfill of the user
+            is pending and Synced otherwise, decided in this statement so a backfill finishing meanwhile counts
+        listens_count: Number of listens imported, or None to keep the stored count
         error: optional error dict with 'message' (str) and 'retry' (bool) fields
+        added: listens to add to the count; added in SQL, so a Last.fm backfill counting its chunks
+            meanwhile isn't overwritten
     """
 
     params = {
-        "status": json.dumps({
-            "state": state,
-            "count": listens_count
-        }),
+        "state": state,
+        "count": listens_count,
+        "added": added,
         "error": json.dumps(error) if error else None,
         "service": service.value,
         "user_id": user_id,
@@ -400,7 +393,17 @@ def update_status(
 
     query = """
         UPDATE listens_importer
-           SET status = :status
+           SET status = jsonb_build_object(
+                    'state', COALESCE(CAST(:state AS text), CASE WHEN EXISTS (
+                                 SELECT 1
+                                   FROM background_tasks bt
+                                  WHERE bt.user_id = listens_importer.user_id
+                                    AND bt.task = 'lastfm_backfill'
+                                    AND bt.failed_at IS NULL
+                                    AND bt.metadata->>'service' = :service
+                             ) THEN 'Importing' ELSE 'Synced' END),
+                    'count', COALESCE(CAST(:count AS int), (status->>'count')::int, 0) + :added
+               )
              , last_updated = now()
              , error = :error
          WHERE user_id = :user_id

@@ -50,10 +50,14 @@ class LastfmBackfillTestCase(DatabaseTestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def connect(self):
+    def connect(self, external_user_id="lastfm_backfiller", latest_listened_at=None):
         db_oauth.save_token(self.db_conn, user_id=self.user["id"], service=ExternalServiceType.LASTFM, access_token=None,
                             refresh_token=None, token_expires_ts=None, record_listens=True, scopes=[],
-                            external_user_id="lastfm_backfiller")
+                            external_user_id=external_user_id, latest_listened_at=latest_listened_at)
+
+    def resave_settings(self):
+        """ Save the Last.fm settings again, as the form does: same account, import from the current cursor. """
+        self.connect(latest_listened_at=datetime.fromtimestamp(self.latest_listened_at(), timezone.utc))
 
     def backfill_tasks(self):
         return self.db_conn.execute(text(
@@ -165,10 +169,21 @@ class LastfmBackfillTestCase(DatabaseTestCase):
             self.assertEqual(self.submitted, [])
             self.assertEqual(self.backfill_tasks(), [])
 
-    def test_reconnecting_stops_the_old_backfill(self):
+    def test_resaving_settings_keeps_the_backfill_going(self):
         with self.app.app_context():
             self.hand_off_and_forget()
-            self.connect()
+            self.resave_settings()
+
+            with requests_mock.Mocker() as m:
+                m.get(API_URL, json=fake_recent_tracks)
+                self.run_chunk(self.claim_next_chunk())
+            # the rest of the history, the boundary second included, still arrives
+            self.assertEqual({listen["listened_at"] for listen in self.submitted}, set(HISTORY[999:]))
+
+    def test_switching_account_stops_the_old_backfill(self):
+        with self.app.app_context():
+            self.hand_off_and_forget()
+            self.connect(external_user_id="another_lastfm_user")
 
             with requests_mock.Mocker():
                 self.run_chunk(self.claim_next_chunk())
@@ -197,6 +212,22 @@ class LastfmBackfillTestCase(DatabaseTestCase):
 
             self.db_conn.execute(text('UPDATE "user" SET is_paused = false WHERE id = :id'), {"id": self.user["id"]})
             self.db_conn.commit()
+            self.assert_window_handed_off_again(from_ts)
+
+    def test_private_profile_keeps_the_window(self):
+        with self.app.app_context():
+            self.hand_off_and_forget()
+            from_ts = self.backfill_tasks()[0].metadata["from"]
+
+            with requests_mock.Mocker() as m:
+                m.get(API_URL, status_code=403, json={"error": 17, "message": "Login: User required to be logged in"})
+                self.run_chunk(self.claim_next_chunk())
+            [task_row] = self.backfill_tasks()
+            self.assertIsNotNone(task_row.failed_at)
+
+            # the user makes their profile public and saves their settings again, which clears the error;
+            # the next live poll takes the window back
+            self.resave_settings()
             self.assert_window_handed_off_again(from_ts)
 
     def test_failed_chunk_is_taken_back_by_the_next_live_poll(self):

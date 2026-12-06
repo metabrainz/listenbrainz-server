@@ -204,7 +204,7 @@ class BaseLastfmImporter(ListensImporter):
         self.service.queue_backfill(user["user_id"], {
             "service": self.service.service.value,
             "external_service_oauth_id": user["external_service_oauth_id"],
-            "connected_at": user["connected_at"].isoformat(),
+            "external_user_id": user["external_user_id"],
             "from": int(latest_listened_at.timestamp()) + 1,
             # `to` is exclusive: boundary + 1 fetches the boundary second again, so scrobbles sharing it that
             # fell onto the next page aren't skipped (duplicates are dropped on insert)
@@ -230,12 +230,12 @@ class BaseLastfmImporter(ListensImporter):
         try:
             session = self.make_session()
 
-            initial_imported_listens = user["status"]["count"] if user["status"] else 0
-            self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
+            # counts are added in SQL, never written whole: a backfill of this user counts its chunks meanwhile
+            self.service.update_status(user["user_id"], "Importing", None)
 
             if self.backfill_page_threshold is not None:
                 # take back the windows of failed backfills; the gap below is then imported here or handed off again
-                taken_back = self.service.take_back_failed_backfills(user["user_id"], user["connected_at"])
+                taken_back = self.service.take_back_failed_backfills(user["user_id"], user["external_user_id"])
                 if taken_back is not None:
                     user = dict(user, latest_listened_at=taken_back)
 
@@ -248,10 +248,10 @@ class BaseLastfmImporter(ListensImporter):
                     and self.hand_off_to_backfill(session, user):
                 # keep the old `from` (the stored cursor now sits at the boundary), so pages 1..threshold are still the newest
                 pages = self.backfill_page_threshold
-                user = dict(user, backfill_pending=True)
 
             for page in range(pages, 0, -1):
                 current_app.logger.info("Processing page %s", page)
+                page_imported = 0
                 response = self.get_user_recent_tracks(session, user, page)
                 now_playing_listen, listens, latest_listened_at = self.parse_and_validate_listen_items(
                     self.convert_scrobble_to_listen,
@@ -261,27 +261,27 @@ class BaseLastfmImporter(ListensImporter):
                 if now_playing_listen is not None:
                     self.submit_listens_to_listenbrainz(user, [now_playing_listen], listen_type=LISTEN_TYPE_PLAYING_NOW)
                     current_app.logger.info('imported now playing listen for %s' % (str(user['musicbrainz_id']),))
-                    imported_listen_count += 1
+                    page_imported += 1
 
                 if listens:
                     self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
                     self.service.update_latest_listen_ts(user['user_id'], latest_listened_at)
                     current_app.logger.info('imported %d listens for %s' % (len(listens), str(user['musicbrainz_id'])))
-                    imported_listen_count += len(listens)
-                
-                self.service.update_status(user["user_id"], "Importing", initial_imported_listens + imported_listen_count)
+                    page_imported += len(listens)
 
-            # a queued backfill sets Synced when it finishes
-            state = "Importing" if user.get("backfill_pending") else "Synced"
-            self.service.update_status(user["user_id"], state, initial_imported_listens + imported_listen_count)
+                imported_listen_count += page_imported
+                self.service.update_status(user["user_id"], "Importing", None, added=page_imported)
+
+            # Importing while a backfill is pending, decided by the database: one may finish meanwhile
+            self.service.update_status(user["user_id"], None, None)
 
             return imported_listen_count
         except LastfmUserNotRetryableException as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=False)
+            self.service.update_status(user["user_id"], "Error", None, error_message=str(e), retry=False)
             self.notify_new_error(user, str(e), retry=False)
             raise e
         except ExternalServiceAPIError as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=True)
+            self.service.update_status(user["user_id"], "Error", None, error_message=str(e), retry=True)
             self.notify_new_error(user, str(e), retry=True)
             raise e
 
