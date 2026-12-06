@@ -1,5 +1,7 @@
 #!/usr/bin/python3
 
+import time
+
 import requests
 from flask import current_app
 from requests.adapters import HTTPAdapter
@@ -16,6 +18,12 @@ from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_IMPORT, \
 
 
 class BaseLastfmImporter(ListensImporter):
+
+    # a user more than this many pages (200 listens each) behind has the rest of the gap handed off to
+    # the backfill; None (Libre.fm) imports every gap here
+    backfill_page_threshold = None
+    # seconds to wait for an API response, so a stuck request can't hold the worker; None waits forever
+    request_timeout = None
 
     def __init__(self, name: str, user_friendly_name: str, service: ImporterService, api_base_url: str, api_key: str):
         super(BaseLastfmImporter, self).__init__(
@@ -89,19 +97,29 @@ class BaseLastfmImporter(ListensImporter):
             body = f"received an HTML page instead of an API response (HTTP {response.status_code})"
         return ExternalServiceAPIError("Error from the API while getting listens: %s" % body)
 
-    def get_user_recent_tracks(self, session, user, page):
-        """ Get user's recently played tracks from last.fm api. """
-        latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
+    def get_user_recent_tracks(self, session, user, page, from_ts=None, to_ts=None):
+        """ Get user's recently played tracks from last.fm api.
+
+        The window runs from just after the user's latest imported listen up to their import_until,
+        if set; from_ts and to_ts replace those bounds, as the backfill does.
+        """
+        if from_ts is None:
+            latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
+            from_ts = int(latest_listened_at.timestamp()) + 1
+        if to_ts is None:
+            to_ts = user.get("import_until")
         params = {
             "method": "user.getrecenttracks",
             "format": "json",
             "api_key": self.api_key,
             "limit": 200,
             "user": user["external_user_id"],
-            "from": int(latest_listened_at.timestamp()) + 1,
+            "from": from_ts,
             "page": page
         }
-        response = session.get(self.api_base_url, params=params)
+        if to_ts:
+            params["to"] = to_ts
+        response = session.get(self.api_base_url, params=params, timeout=self.request_timeout)
         match response.status_code:
             case 200:
                 try:
@@ -148,6 +166,55 @@ class BaseLastfmImporter(ListensImporter):
         response = self.get_user_recent_tracks(session, user, page=1)
         return int(response["recenttracks"]["@attr"]["totalPages"])
 
+    @staticmethod
+    def make_session():
+        session = requests.Session()
+        session.mount(
+            "https://",
+            HTTPAdapter(max_retries=Retry(
+                total=3,
+                backoff_factor=1,
+                allowed_methods=["GET"],
+                # retry on 400 because last.fm wraps some service errors in 400 errors
+                status_forcelist=[400, 413, 429, 500, 502, 503, 504]
+            ))
+        )
+        return session
+
+    def hand_off_to_backfill(self, session, user: dict) -> bool:
+        """ Hand the history older than the newest backfill_page_threshold pages to the backfill.
+
+        The backfill imports it in chunks on the background tasks workers, so a long history can't hold
+        this worker, while the newest pages are imported here so the user sees recent listens right away.
+        It is queued, and the cursor moved up to it, before the newest pages are imported, so stopping
+        partway through leaves no gap.
+
+        Returns:
+            whether the older history was handed off
+        """
+        response = self.get_user_recent_tracks(session, user, page=self.backfill_page_threshold)
+
+        timestamps = [int(track["date"]["uts"]) for track in response["recenttracks"]["track"] if "date" in track]
+        if not timestamps:
+            return False
+
+        boundary = min(timestamps)
+        latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
+
+        self.service.queue_backfill(user["user_id"], {
+            "service": self.service.service.value,
+            "external_service_oauth_id": user["external_service_oauth_id"],
+            "external_user_id": user["external_user_id"],
+            "from": int(latest_listened_at.timestamp()) + 1,
+            # `to` is exclusive: boundary + 1 fetches the boundary second again, so scrobbles sharing it that
+            # fell onto the next page aren't skipped (duplicates are dropped on insert)
+            "to": boundary + 1,
+        })
+
+        # commits the queued backfill too, so the older history is handed off in full or not at all
+        self.service.update_latest_listen_ts(user["user_id"], boundary)
+        current_app.logger.info("Handed %s's older history over to the backfill.", user["musicbrainz_id"])
+        return True
 
     def process_one_user(self, user: dict) -> int:
         """ Get recently played songs for this user and submit them to ListenBrainz.
@@ -161,25 +228,24 @@ class BaseLastfmImporter(ListensImporter):
             raise LastfmUserNotRetryableException("Last.fm/Libre.fm username is empty")
 
         try:
-            session = requests.Session()
-            session.mount(
-                "https://",
-                HTTPAdapter(max_retries=Retry(
-                    total=3,
-                    backoff_factor=1,
-                    allowed_methods=["GET"],
-                    # retry on 400 because last.fm wraps some service errors in 400 errors
-                    status_forcelist=[400, 413, 429, 500, 502, 503, 504]
-                ))
-            )
+            session = self.make_session()
 
-            initial_imported_listens = user["status"]["count"] if user["status"] else 0
-            self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
+            # counts are added in SQL, never written whole: a backfill of this user counts its chunks meanwhile
+            self.service.update_status(user["user_id"], "Importing", None)
 
+            # pin the window's end so scrobbles made during the import can't shift page offsets onto pages
+            # already done; newer ones are picked up next run
+            user = dict(user, import_until=int(time.time()))
             pages = self.get_total_pages(session, user)
+
+            if self.backfill_page_threshold is not None and pages > self.backfill_page_threshold \
+                    and self.hand_off_to_backfill(session, user):
+                # keep the old `from` (the stored cursor now sits at the boundary), so pages 1..threshold are still the newest
+                pages = self.backfill_page_threshold
 
             for page in range(pages, 0, -1):
                 current_app.logger.info("Processing page %s", page)
+                page_imported = 0
                 response = self.get_user_recent_tracks(session, user, page)
                 now_playing_listen, listens, latest_listened_at = self.parse_and_validate_listen_items(
                     self.convert_scrobble_to_listen,
@@ -189,25 +255,31 @@ class BaseLastfmImporter(ListensImporter):
                 if now_playing_listen is not None:
                     self.submit_listens_to_listenbrainz(user, [now_playing_listen], listen_type=LISTEN_TYPE_PLAYING_NOW)
                     current_app.logger.info('imported now playing listen for %s' % (str(user['musicbrainz_id']),))
-                    imported_listen_count += 1
+                    page_imported += 1
 
                 if listens:
                     self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
                     self.service.update_latest_listen_ts(user['user_id'], latest_listened_at)
                     current_app.logger.info('imported %d listens for %s' % (len(listens), str(user['musicbrainz_id'])))
-                    imported_listen_count += len(listens)
-                
-                self.service.update_status(user["user_id"], "Importing", initial_imported_listens + imported_listen_count)
+                    page_imported += len(listens)
 
-            self.service.update_status(user["user_id"], "Synced", initial_imported_listens + imported_listen_count)
+                imported_listen_count += page_imported
+                self.service.update_status(user["user_id"], "Importing", None, added=page_imported)
+
+            if self.backfill_page_threshold is not None:
+                # the user could be imported, so a backfill that failed (private profile, paused) can go on
+                self.service.requeue_failed_backfills(user["user_id"], user["external_user_id"])
+
+            # Importing while a backfill is pending, decided by the database: one may finish meanwhile
+            self.service.update_status(user["user_id"], None, None)
 
             return imported_listen_count
         except LastfmUserNotRetryableException as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=False)
+            self.service.update_status(user["user_id"], "Error", None, error_message=str(e), retry=False)
             self.notify_new_error(user, str(e), retry=False)
             raise e
         except ExternalServiceAPIError as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=True)
+            self.service.update_status(user["user_id"], "Error", None, error_message=str(e), retry=True)
             self.notify_new_error(user, str(e), retry=True)
             raise e
 
@@ -218,6 +290,9 @@ class BaseLastfmImporter(ListensImporter):
 
 
 class LastfmImporter(BaseLastfmImporter):
+
+    backfill_page_threshold = 5
+    request_timeout = 60
 
     def __init__(self):
         super().__init__(

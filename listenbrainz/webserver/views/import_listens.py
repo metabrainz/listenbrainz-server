@@ -34,6 +34,17 @@ def _validate_datetime_param(param, default=None):
         raise APIBadRequest(f"Invalid {param} format!")
 
 
+def _explain_waiting(user_id, imports):
+    """ Tell the user why a waiting import hasn't started, if a Last.fm backfill holds it up. """
+    if any(im["metadata"].get("status") == "waiting" for im in imports):
+        message = background.backfill_wait_message(db_conn, user_id, "import")
+        if message:
+            for im in imports:
+                if im["metadata"].get("status") == "waiting":
+                    im["metadata"]["progress"] = message
+    return imports
+
+
 @import_api_bp.post("/")
 @web_listenstore_needed
 @crossdomain
@@ -155,14 +166,14 @@ def get_import_task(import_id):
     row = result.first()
     if row is None:
         raise APINotFound("Import not found")
-    return jsonify({
+    return jsonify(_explain_waiting(user["id"], [{
         "import_id": row.id,
         "service": row.service,
         "created": row.created.isoformat(),
         "metadata": _with_validation_counts(row.metadata),
         "to_date": row.to_date.isoformat(),
         "from_date": row.from_date.isoformat(),
-    })
+    }])[0])
 
 
 @import_api_bp.get("/list/")
@@ -177,14 +188,14 @@ def list_import_tasks():
         {"user_id": user["id"]}
     )
     rows = result.mappings().all()
-    return jsonify([{
+    return jsonify(_explain_waiting(user["id"], [{
         "import_id": row.id,
         "service": row.service,
         "created": row.created.isoformat(),
         "metadata": _with_validation_counts(row.metadata),
         "to_date": row.to_date.isoformat(),
         "from_date": row.from_date.isoformat(),
-    } for row in rows])
+    } for row in rows]))
 
 
 @import_api_bp.post("/cancel/<import_id>/")
