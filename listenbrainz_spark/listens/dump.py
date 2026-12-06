@@ -233,12 +233,13 @@ def process_incremental_listens_dump(temp_path):
     inc_listens_location = os.path.join(location, "incremental")
 
     incoming = read_files_from_HDFS(temp_path)
-    existing = None
-    if hdfs_connection.client.status(inc_listens_location, strict=False):
-        existing = get_incremental_listens_df()
-    # Checkpoint before appending so the write does not re-read the directory it is appending to.
-    incoming = new_incremental_listens(incoming, existing).localCheckpoint(eager=True)
-    if not incoming.isEmpty() or not hdfs_connection.client.status(inc_listens_location, strict=False):
+    stored = hdfs_connection.client.status(inc_listens_location, strict=False)
+    existing = get_incremental_listens_df() if stored else None
+    incoming = new_incremental_listens(incoming, existing)
+    if stored:
+        # The join reads this directory, so materialize before appending to it.
+        incoming = incoming.localCheckpoint(eager=True)
+    if not stored or not incoming.isEmpty():
         incoming.repartition(1).write.mode("append").parquet(inc_listens_location)
     unpersist_incremental_df()
 

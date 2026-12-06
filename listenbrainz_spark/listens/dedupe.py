@@ -1,26 +1,18 @@
 """ One listen per (user_id, listened_at, recording_msid).
 
-That is the listen store's unique key. Spark keeps full dumps and incremental
-dumps as separate parquet datasets and incremental stats add the two aggregates.
-Appending an incremental dump is not idempotent, so a retried import of a bulk
-history (old listened_at, new created) is stored twice and the annual counts
-double. The same listen can also sit in both datasets when an incremental dump
-overlaps the full dump that the partial aggregate was built from.
+That is the listen store's unique key. Incremental dumps are appended, so
+importing one again stores the same listens twice, and a listen can also sit
+in both the full dump and the incremental dataset. Incremental stats add those
+aggregates, which doubles the annual counts.
 """
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Optional
 
 from pyspark.sql import DataFrame, Window, functions
 
 
 _LISTEN_KEY = ["user_id", "listened_at", "recording_msid"]
-
-
-def _naive_utc(value: datetime) -> datetime:
-    if value.tzinfo is None:
-        return value
-    return value.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def deduplicate_listens(listens_df: DataFrame) -> DataFrame:
@@ -37,16 +29,11 @@ def exclude_listens_covered_by_full_dump(listens_df: DataFrame,
     """ Drop incremental listens already included in the full-dump aggregate.
 
     Full-dump listens have created at or before the newest created time stored
-    for that dump. A created time far in the future is ignored: one bad row
-    would otherwise hide every later incremental listen.
+    for that dump.
     """
     if full_dump_max_created is None:
         return listens_df
-    cutoff = _naive_utc(full_dump_max_created)
-    now = _naive_utc(datetime.now(timezone.utc))
-    if cutoff > now + timedelta(days=2):
-        return listens_df
-    return listens_df.where(functions.col("created") > functions.lit(cutoff))
+    return listens_df.where(functions.col("created") > functions.lit(full_dump_max_created))
 
 
 def listens_for_incremental_stats(listens_df: DataFrame,
