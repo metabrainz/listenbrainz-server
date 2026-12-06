@@ -7,7 +7,7 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db.lastfm_user import User
 from listenbrainz.listen import Listen
 from listenbrainz.tests.integration import IntegrationTestCase
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 
 
 class TestAPICompatUserClass(IntegrationTestCase):
@@ -15,7 +15,7 @@ class TestAPICompatUserClass(IntegrationTestCase):
     def setUp(self):
         super(TestAPICompatUserClass, self).setUp()
         self.log = logging.getLogger(__name__)
-        self.logstore = timescale_connection._ts
+        self.logstore = listenstore_connection.store
 
         # Create a user
         uid = db_user.create(self.db_conn, 1009, "test_api_compat_user")

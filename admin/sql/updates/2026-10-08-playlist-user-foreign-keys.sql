@@ -1,6 +1,6 @@
 -- Add foreign keys from the playlist tables to "user" now that both live in the main database.
--- Run this after the playlist data has been copied from Timescale (see 2026-09-29-playlists.sql).
--- Timescale could not enforce these references, so first remove rows that point to deleted users,
+-- Run this after the playlist data has been copied from the source database (see 2026-09-29-playlists.sql).
+-- These references spanned databases before the move, so first remove rows that point to deleted users,
 -- matching what ON DELETE CASCADE would have done had the constraints existed.
 BEGIN;
 

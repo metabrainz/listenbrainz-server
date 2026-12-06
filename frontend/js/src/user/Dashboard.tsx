@@ -521,7 +521,13 @@ export default function Listen() {
               removePinFromPinsList={() => {}}
             />
           )}
-          {user && <ListenCountCard user={user} listenCount={listenCount} />}
+          {user && (
+            <ListenCountCard
+              user={user}
+              listenCount={listenCount}
+              oldestListenTs={oldestListenTs}
+            />
+          )}
           {user && <UserSocialNetwork userName={user.name} />}
         </div>
         <div className="col-lg-8 order-lg-1">

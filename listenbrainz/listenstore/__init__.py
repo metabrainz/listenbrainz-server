@@ -16,4 +16,4 @@ LISTEN_MINIMUM_TS = int(LISTEN_MINIMUM_DATE.timestamp())
 
 # ╭∩╮
 from listenbrainz.listenstore.redis_listenstore import RedisListenStore
-from listenbrainz.listenstore.timescale_listenstore import TimescaleListenStore
+from listenbrainz.listenstore.postgres_listenstore import PostgresListenStore

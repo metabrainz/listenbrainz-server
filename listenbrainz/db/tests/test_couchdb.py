@@ -23,6 +23,19 @@ class CouchdbTestCase(unittest.TestCase):
     def tearDown(self) -> None:
         delete_all_couch_databases()
 
+    def test_latest_database_within_stat_and_application_prefix(self):
+        prefix = "clickhouse_artists_month_"
+        older, newer = prefix + "20260101", prefix + "20260201"
+        for name in (newer, older, "clickhouse_artists_this_month_20260301"):
+            couchdb.create_database("lookup_" + name)
+        couchdb.create_database("other_" + prefix + "20260301")
+
+        with patch.object(couchdb, "_database_prefix", couchdb._add_database_prefix("lookup_")):
+            self.assertEqual(couchdb.list_databases(prefix), [newer, older])
+            self.assertEqual(couchdb.list_databases(prefix, limit=1), [newer])
+            self.assertEqual(couchdb.latest_database(prefix), newer)
+            self.assertIsNone(couchdb.latest_database("clickhouse_artists_week_"))
+
     def test_lock_unlock_delete(self):
         # delete ignore the latest database thus creating 1 extra here
         # so that we can actually test functions

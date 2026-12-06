@@ -4,10 +4,10 @@ from datetime import timedelta
 from dateutil.relativedelta import relativedelta
 
 from data.stats_range import dates_for_stats_range
-from listenbrainz.clickhouse.query_worker.activity import refresh_activity
+from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_activity
 
 
-def _listening_activity_rows(client, start, end_day, step, label, bucket):
+def _calendar(start, end_day, step, label):
     # Build the calendar once so every active user gets the same ordered buckets.
     calendar = {}
     cursor = start
@@ -19,19 +19,23 @@ def _listening_activity_rows(client, start, end_day, step, label, bucket):
             "to_ts": int(next_cursor.timestamp()) - 1,
         }
         cursor = next_cursor
+    return calendar
 
+
+def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
+    user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
     query = f"""
         SELECT user_id, groupArray((period, total))
           FROM (
                 SELECT user_id, {bucket} AS period, sum(listen_count) AS total
-                  FROM stats_snapshot
-                 WHERE day >= {{start:Date}} AND day < {{end:Date}}
+                  FROM hourly_listen_counts
+                 WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
                  GROUP BY user_id, period
                 HAVING total > 0
           )
          GROUP BY user_id
     """
-    with client.query_rows_stream(query, parameters={"start": start.date(), "end": end_day}) as rows:
+    with client.query_rows_stream(query, parameters={"start": start.date(), "end": end_day, "users": users}) as rows:
         for user_id, cells in rows:
             counts = dict(cells)
             yield {"user_id": user_id, "data": [
@@ -61,8 +65,10 @@ def _listening_activity_range(client, stats_range, as_of):
             step, bucket = timedelta(days=1), "day"
             label = "%A %d %B %Y" if period == "week" else "%d %B %Y"
 
-    return start, end, _listening_activity_rows(client, start, end_day, step, label, bucket)
+    calendar = _calendar(start, end_day, step, label)
+    return StatsRange(start, end, end_day,
+                      lambda users: _listening_activity_rows(client, start, end_day, bucket, calendar, users))
 
 
-def listening_activity(stats_ranges=None):
-    yield from refresh_activity("listening_activity", stats_ranges, _listening_activity_range)
+def listening_activity(stats_ranges=None, incremental=False):
+    yield from refresh_activity("listening_activity", stats_ranges, _listening_activity_range, incremental)

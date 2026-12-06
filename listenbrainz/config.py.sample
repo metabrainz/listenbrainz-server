@@ -58,6 +58,9 @@ RABBITMQ_PASSWORD = "guest"
 RABBITMQ_VHOST = "/"
 MAXIMUM_RABBITMQ_CONNECTIONS = 20
 
+# Synapse's vhost on the RabbitMQ above. Leave empty to not publish notifications.
+SYNAPSE_RABBITMQ_VHOST = ""
+
 # RabbitMQ exchanges and queues
 INCOMING_EXCHANGE = "incoming"
 INCOMING_QUEUE = "incoming"
@@ -98,6 +101,7 @@ COUCHDB_USER = "listenbrainz"
 COUCHDB_ADMIN_KEY = "listenbrainz"
 # Prefix is used verbatim; include the trailing separator, e.g. "test_".
 COUCHDB_DATABASE_PREFIX = ""
+PREFER_CLICKHOUSE_STATS = False
 
 # MetaBrainz OAuth
 OAUTH_BASE_URL = "https://metabrainz.org"

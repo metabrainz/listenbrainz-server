@@ -3,18 +3,25 @@ from contextlib import closing, contextmanager
 from uuid import uuid4
 
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, LISTEN_AGGREGATES, ListenAggregate
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
+    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RECORDING_COUNTS, DAILY_RELEASE_GROUP_COUNTS,
+    HOURLY_COUNTS, LISTEN_AGGREGATES, RELEASE_GROUP_METADATA, USER_INGESTIONS,
+)
 
 
 LIVE_STREAM = "listen_changes"
+LOOKUP_AGGREGATES = {
+    "artist_lookup": (DAILY_ARTIST_COUNTS, ARTIST_METADATA),
+    "release_group_lookup": (DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA),
+}
 
 
 def _source_columns():
     return ", ".join(dict.fromkeys(col for table in LISTEN_AGGREGATES for col in table.source_columns))
 
 
-def _target(stream, table):
-    return table.name if stream == LIVE_STREAM else f"{stream}_{table.name}"
+def _target(stream, name):
+    return name if stream == LIVE_STREAM else f"{stream}_{name}"
 
 
 def _drop(client, name):
@@ -41,17 +48,68 @@ def staged_source(client, source, stream):
         _drop(client, source + "_to_changes")
 
 
+def _snapshot_artist_lookup(client, name):
+    """Keep the same artist IDs for inserts and deletions until the next full build."""
+    client.command(f"""
+        CREATE TABLE {name} (mbid String, mb_artist_id Nullable(Int32), canonical_name Nullable(String))
+        ENGINE = Join(ANY, LEFT, mbid)
+    """)
+    if client.command("EXISTS TABLE artist_metadata_cache"):
+        client.command(f"INSERT INTO {name} SELECT toString(artist_mbid), artist_id, artist_name "
+                       "FROM artist_metadata_cache")
+
+
+def _snapshot_release_groups(client, stream):
+    """Store group metadata once, with a compact release-to-group lookup for incoming changes."""
+    lookup = _target(stream, "release_group_lookup")
+    metadata = _target(stream, RELEASE_GROUP_METADATA.name)
+    client.command(f"""
+        CREATE TABLE {lookup} (release_mbid UUID, group_mbid Nullable(UUID), has_title Bool)
+        ENGINE = Join(ANY, LEFT, release_mbid)
+    """)
+    if not (client.command("EXISTS TABLE release_metadata_cache")
+            and client.command("EXISTS TABLE release_group_metadata_cache")):
+        return
+    client.command(f"""
+        INSERT INTO {metadata}
+        SELECT (true, release_group_mbid), title, artist_credit_name, artist_credit_mbids, artists, caa_id,
+               caa_release_mbid
+          FROM release_group_metadata_cache
+    """)
+    client.command(f"""
+        INSERT INTO {lookup}
+        SELECT rel.release_mbid, rg.release_group_id.2, notEmpty(rg.release_group_name)
+          FROM release_metadata_cache AS rel
+         INNER JOIN {metadata} AS rg ON rel.release_group_mbid = rg.release_group_id.2
+    """)
+
+
 def _attach_aggregate(client, stream, table):
-    target = _target(stream, table)
-    client.command(f"CREATE MATERIALIZED VIEW {target}_mv TO {target} AS {table.select.format(source=stream)}")
+    target = _target(stream, table.name)
+    select = table.select.format(source=stream, **{name: _target(stream, name) for name in LOOKUP_AGGREGATES})
+    client.command(f"CREATE MATERIALIZED VIEW {target}_mv TO {target} AS {select}")
 
 
-def _create_target(client, stream, table):
-    client.command(f"CREATE TABLE {_target(stream, table)} ({table.columns}) ENGINE = {table.engine}")
+def _build_aggregates(client, stream, tables):
+    for table in tables:
+        client.command(f"CREATE TABLE {_target(stream, table.name)} ({table.columns}) ENGINE = {table.engine}")
+    if DAILY_ARTIST_COUNTS in tables:
+        _snapshot_artist_lookup(client, _target(stream, "artist_lookup"))
+    if DAILY_RELEASE_GROUP_COUNTS in tables:
+        _snapshot_release_groups(client, stream)
+    for table in tables:
+        # A backfill or full replacement starts a fresh ingestion history.
+        if table != USER_INGESTIONS:
+            _attach_aggregate(client, stream, table)
 
 
 def send_changes(client, stream, source, sign, where="1", parameters=None):
-    columns = _source_columns()
+    # During full replacement the old live stream can still have only the
+    # hourly columns. Retract deletes using the schema it actually accepts.
+    columns = ", ".join(name for (name,) in client.query(
+        "SELECT name FROM system.columns WHERE database = currentDatabase() AND table = {stream:String} "
+        "AND name != 'delta' ORDER BY position", parameters={"stream": stream},
+    ).result_rows)
     client.command(f"INSERT INTO {stream} ({columns}, delta) SELECT {columns}, toInt8({sign}) "
                    f"FROM {source} WHERE {where}", parameters=parameters)
 
@@ -62,10 +120,15 @@ def ensure_aggregates(client):
         "SELECT name FROM system.tables WHERE database = currentDatabase()"
     ).result_rows}
     missing_stream = not {LIVE_STREAM, "listens_to_changes"} <= objects
-    missing = []
-    for table in LISTEN_AGGREGATES:
-        if missing_stream or not {table.name, table.name + "_mv"} <= objects:
-            missing.append(table)
+    missing = {table for table in LISTEN_AGGREGATES
+               if missing_stream or not {table.name, table.name + "_mv"} <= objects}
+    # The counts and their labels must use the same MusicBrainz lookup generation.
+    for lookup, tables in LOOKUP_AGGREGATES.items():
+        if missing.intersection(tables) or lookup not in objects:
+            missing.update(tables)
+    # Rebuilding the release-group lookup also changes the group IDs used by recording counts.
+    if DAILY_RELEASE_GROUP_COUNTS in missing:
+        missing.add(DAILY_RECORDING_COUNTS)
     if HOURLY_COUNTS not in missing and client.command("""
         SELECT count() FROM system.columns WHERE database = currentDatabase()
           AND table = 'hourly_listen_counts' AND name = 'midnight_listen_count'
@@ -88,13 +151,15 @@ def ensure_aggregates(client):
             _drop(client, legacy)
     _drop(client, LIVE_STREAM)
     _create_stream(client, LIVE_STREAM, "listens")
+    for lookup, tables in LOOKUP_AGGREGATES.items():
+        if missing.intersection(tables):
+            _drop(client, lookup)
     for table in missing:
         _drop(client, table.name)
-        _create_target(client, LIVE_STREAM, table)
-        _attach_aggregate(client, LIVE_STREAM, table)
+    _build_aggregates(client, LIVE_STREAM, missing)
     send_changes(client, LIVE_STREAM, "listens", 1)
     for table in LISTEN_AGGREGATES:
-        if table not in missing:
+        if table not in missing or table == USER_INGESTIONS:
             _attach_aggregate(client, LIVE_STREAM, table)
     attach_source(client, "listens", LIVE_STREAM)
 
@@ -105,30 +170,63 @@ def full_dump_aggregates(client, source):
     stream = source + "_changes"
     _create_stream(client, stream, source)
     try:
-        for table in LISTEN_AGGREGATES:
-            _create_target(client, stream, table)
-            _attach_aggregate(client, stream, table)
+        _build_aggregates(client, stream, LISTEN_AGGREGATES)
         yield stream
     finally:
         for table in LISTEN_AGGREGATES:
-            _drop(client, _target(stream, table) + "_mv")
-            _drop(client, _target(stream, table))
+            _drop(client, _target(stream, table.name) + "_mv")
+            _drop(client, _target(stream, table.name))
+        for lookup in LOOKUP_AGGREGATES:
+            _drop(client, _target(stream, lookup))
         _drop(client, stream)
 
 
-def replace_live_aggregates(client, staged_stream):
+def replace_live_aggregates(client, staged_stream, staged_listens):
+    """Detach the source until all targets and listens have been published.
+
+    The missing source view is the durable marker for an interrupted publication.
+    ensure_aggregates rebuilds every target from the authoritative listens in that case.
+    """
+    objects = {row[0] for row in client.query(
+        "SELECT name FROM system.tables WHERE database = currentDatabase()"
+    ).result_rows}
+    _drop(client, "listens_to_changes")
     for table in LISTEN_AGGREGATES:
-        client.command(f"EXCHANGE TABLES {_target(staged_stream, table)} AND {table.name}")
+        _drop(client, table.name + "_mv")
+    _drop(client, LIVE_STREAM)
+    _create_stream(client, LIVE_STREAM, staged_listens)
+
+    for live in [*LOOKUP_AGGREGATES, *(table.name for table in LISTEN_AGGREGATES)]:
+        staged = _target(staged_stream, live)
+        if live in objects:
+            client.command(f"EXCHANGE TABLES {staged} AND {live}")
+        else:
+            client.command(f"RENAME TABLE {staged} TO {live}")
+    for table in LISTEN_AGGREGATES:
+        _attach_aggregate(client, LIVE_STREAM, table)
+
+
+def recover_publication(client):
+    required = ["listens_to_changes", USER_INGESTIONS.name, USER_INGESTIONS.name + "_mv"]
+    found = client.command("SELECT count() FROM system.tables WHERE database = currentDatabase() "
+                           "AND name IN {names:Array(String)}", parameters={"names": required})
+    if found != len(required):
+        ensure_aggregates(client)
 
 
 @contextmanager
-def aggregate_snapshot(table: ListenAggregate):
-    """Pin one live aggregate across the queries of a stats job."""
+def aggregate_client():
     connection = ClickHouseConnection.from_config()
     with closing(connection.connect(session_id=uuid4().hex, settings={"session_timeout": 3600},
-                                    send_receive_timeout=7200)) as client:
-        client.command(f"CREATE TEMPORARY TABLE stats_snapshot CLONE AS {table.name} ENGINE = {table.engine}")
-        try:
-            yield client
-        finally:
-            client.command("DROP TEMPORARY TABLE IF EXISTS stats_snapshot")
+                                    send_receive_timeout=7200, form_encode_query_params=True)) as client:
+        recover_publication(client)
+        yield client
+
+
+@contextmanager
+def temporary_table(client, name, definition, parameters=None):
+    client.command(f"CREATE TEMPORARY TABLE {name} {definition}", parameters=parameters)
+    try:
+        yield
+    finally:
+        client.command(f"DROP TEMPORARY TABLE {name} SETTINGS max_table_size_to_drop = 0")

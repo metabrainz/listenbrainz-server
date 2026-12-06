@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 from brainzutils import cache
 
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT
+from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT
 from listenbrainz.db import user as db_user, listens as listens_db, listens_importer
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.background.registry import task

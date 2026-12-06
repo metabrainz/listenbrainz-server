@@ -11,6 +11,7 @@ from listenbrainz.domain.external_service import ExternalServiceAPIError, Extern
     ExternalServiceInvalidGrantError
 from listenbrainz.domain.spotify import SpotifyService, SPOTIFY_INVALID_GRANT_ERROR_MESSAGE
 from listenbrainz.listens_importer.spotify import SpotifyImporter
+from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_PLAYING_NOW
 from unittest.mock import patch
 from listenbrainz.db.testing import DatabaseTestCase
 from listenbrainz.db import external_service_oauth as db_oauth, listens_importer as db_import
@@ -179,6 +180,27 @@ class ConvertListensTestCase(DatabaseTestCase):
             importer.process_all_users()
             mock_spotipy.return_value.current_user_playing_track.assert_called_once()
             mock_spotipy.return_value.current_user_recently_played.assert_called_once_with(limit=50, after=1400000000000)
+
+    @patch.object(SpotifyImporter, 'submit_listens_to_listenbrainz')
+    @patch.object(SpotifyImporter, 'get_user_recently_played')
+    @patch.object(SpotifyImporter, 'get_user_currently_playing')
+    def test_paused_track_is_not_submitted_as_playing_now(self, mock_currently_playing, mock_recently_played,
+                                                          mock_submit):
+        with open(os.path.join(self.DATA_DIR, 'spotify_play_two_artists.json')) as f:
+            track = json.load(f)['track']
+        mock_recently_played.return_value = None
+
+        with listenbrainz.webserver.create_app().app_context():
+            importer = SpotifyImporter()
+
+            mock_currently_playing.return_value = {'is_playing': False, 'item': track}
+            importer.process_all_users()
+            mock_submit.assert_not_called()
+
+            mock_currently_playing.return_value = {'is_playing': True, 'item': track}
+            importer.process_all_users()
+            mock_submit.assert_called_once()
+            self.assertEqual(mock_submit.call_args[1]['listen_type'], LISTEN_TYPE_PLAYING_NOW)
 
     @patch('spotipy.Spotify.current_user_recently_played')
     @patch('spotipy.Spotify.current_user_playing_track')

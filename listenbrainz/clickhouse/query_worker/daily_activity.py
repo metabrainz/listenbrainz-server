@@ -1,25 +1,26 @@
-"""Full refresh of user daily activity from a reusable UTC hourly aggregate."""
+"""User daily activity from a reusable UTC hourly aggregate."""
 import calendar
 from datetime import datetime, time, timedelta, timezone
 
 from data.stats_range import dates_for_stats_range
-from listenbrainz.clickhouse.query_worker.activity import refresh_activity
+from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_activity
 
 
-def daily_activity_rows(client, start_day, end_day):
-    query = """
+def daily_activity_rows(client, start_day, end_day, users=None):
+    user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
+    query = f"""
         SELECT user_id, groupArray((weekday, hour, total))
           FROM (
                 SELECT user_id, toDayOfWeek(day) AS weekday, hour,
                        sum(listen_count) AS total
-                  FROM stats_snapshot
-                 WHERE day >= {start:Date} AND day < {end:Date}
+                  FROM hourly_listen_counts
+                 WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
                  GROUP BY user_id, weekday, hour
                 HAVING total > 0
           )
       GROUP BY user_id
     """
-    parameters = {"start": start_day, "end": end_day}
+    parameters = {"start": start_day, "end": end_day, "users": users}
     with client.query_rows_stream(query, parameters=parameters) as rows:
         for user_id, cells in rows:
             yield {
@@ -37,8 +38,8 @@ def _daily_activity_range(client, stats_range, as_of):
         end = datetime.combine(as_of.date(), time.max, timezone.utc)
     tomorrow = as_of.date() + timedelta(days=1)
     end_day = tomorrow if stats_range == "all_time" else min(end.date(), tomorrow)
-    return start, end, daily_activity_rows(client, start.date(), end_day)
+    return StatsRange(start, end, end_day, lambda users: daily_activity_rows(client, start.date(), end_day, users))
 
 
-def daily_activity(stats_ranges=None):
-    yield from refresh_activity("daily_activity", stats_ranges, _daily_activity_range)
+def daily_activity(stats_ranges=None, incremental=False):
+    yield from refresh_activity("daily_activity", stats_ranges, _daily_activity_range, incremental)
