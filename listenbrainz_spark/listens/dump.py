@@ -19,7 +19,8 @@ from listenbrainz_spark.dump.local import ListenbrainzLocalDumpLoader
 from listenbrainz_spark.exceptions import PathNotFoundException
 from listenbrainz_spark.hdfs.upload import upload_archive_to_hdfs_temp, upload_sample_dump
 from listenbrainz_spark.hdfs.utils import path_exists, delete_dir, rename
-from listenbrainz_spark.listens.cache import unpersist_incremental_df
+from listenbrainz_spark.listens.cache import get_incremental_listens_df, unpersist_incremental_df
+from listenbrainz_spark.listens.dedupe import new_incremental_listens
 from listenbrainz_spark.listens.compact import write_partitioned_listens
 from listenbrainz_spark.listens.metadata import get_listens_metadata, generate_new_listens_location, \
     update_listens_metadata
@@ -231,11 +232,14 @@ def process_incremental_listens_dump(temp_path):
         location = metadata.location
     inc_listens_location = os.path.join(location, "incremental")
 
-    read_files_from_HDFS(temp_path) \
-        .repartition(1) \
-        .write \
-        .mode("append") \
-        .parquet(inc_listens_location)
+    incoming = read_files_from_HDFS(temp_path)
+    existing = None
+    if hdfs_connection.client.status(inc_listens_location, strict=False):
+        existing = get_incremental_listens_df()
+    # Checkpoint before appending so the write does not re-read the directory it is appending to.
+    incoming = new_incremental_listens(incoming, existing).localCheckpoint(eager=True)
+    if not incoming.isEmpty() or not hdfs_connection.client.status(inc_listens_location, strict=False):
+        incoming.repartition(1).write.mode("append").parquet(inc_listens_location)
     unpersist_incremental_df()
 
     inc_users_location = os.path.join(location, "incremental-users")

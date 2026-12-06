@@ -1,10 +1,13 @@
 import os
 
+from pyspark.sql import functions
+
 import listenbrainz_spark
 from listenbrainz_spark import hdfs_connection
 from listenbrainz_spark.hdfs.utils import path_exists
 from listenbrainz_spark.listens.cache import unpersist_incremental_df
 from listenbrainz_spark.listens.data import get_listens_from_dump
+from listenbrainz_spark.listens.dedupe import deduplicate_listens
 from listenbrainz_spark.listens.metadata import get_listens_metadata, generate_new_listens_location, \
     update_listens_metadata
 from listenbrainz_spark.path import LISTENBRAINZ_BASE_STATS_DIRECTORY
@@ -26,19 +29,20 @@ def main():
 
 def write_partitioned_listens(table):
     """ Read listens from the given table and write them to a new HDFS location partitioned
-     by listened_at's year and month. """
-    query = f"""
-        select extract(year from listened_at) as year
-             , extract(month from listened_at) as month
-             , *
-          from {table}
+     by listened_at's year and month.
+
+    Keeps one row per listen so a dump that contains the same listen twice does not
+    survive into the full-dump aggregate.
     """
+    listens = deduplicate_listens(listenbrainz_spark.session.table(table))
+    listens = listens \
+        .withColumn("year", functions.year("listened_at")) \
+        .withColumn("month", functions.month("listened_at"))
+
     new_location = generate_new_listens_location()
     new_base_listens_location = os.path.join(new_location, "base")
 
-    listenbrainz_spark \
-        .session \
-        .sql(query) \
+    listens \
         .write \
         .partitionBy("year", "month") \
         .mode("overwrite") \
