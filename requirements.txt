@@ -16,6 +16,7 @@ xmltodict==0.14.2
 brainzutils@git+https://github.com/metabrainz/brainzutils-python.git@v3.0.0
 spotipy==2.26.0
 datasethoster@git+https://github.com/metabrainz/data-set-hoster.git@830ecb2b2120acbd5deed2dab4587784c7be04b6
+metabrainz-synapse@git+https://github.com/metabrainz/synapse.git@f1fc0428102ddf85bf5a6811c46d29161eed0475#subdirectory=clients/python
 troi==2026.9.1.0
 gevent==25.5.1
 gevent-websocket==0.10.1
