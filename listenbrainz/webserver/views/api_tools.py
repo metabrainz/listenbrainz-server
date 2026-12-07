@@ -206,6 +206,9 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
     validate_basic_metadata(listen, "release_name", required=False)
 
     if 'additional_info' in listen['track_metadata']:
+        if not isinstance(listen['track_metadata']['additional_info'], dict):
+            raise ListenValidationError("track_metadata.additional_info must be an object.", listen)
+
         # Tags
         if 'tags' in listen['track_metadata']['additional_info']:
             tags = listen['track_metadata']['additional_info']['tags']
