@@ -1013,6 +1013,36 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual('track_metadata.artist_name must be a single string.',
                          response.json['error'])
 
+    def test_submit_listens_with_future_timestamps(self):
+        with open(self.path_to_data_file('valid_import.json'), 'r') as f:
+            payload = json.load(f)
+        now = int(time.time())
+        last_track_start = now + 3 * 60 * 60 - 1
+        payload['payload'][0]['listened_at'] = now
+        payload['payload'][1]['listened_at'] = last_track_start
+
+        with patch('listenbrainz.webserver.views.api_tools.time') as clock:
+            clock.time.return_value = now
+            response = self.send_data(payload, wait_for_writer=True)
+        self.assert200(response)
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
+        response = self.wait_for_query_to_have_items(url, 2)
+        self.assertEqual([listen['listened_at'] for listen in response.json['payload']['listens']],
+                         [last_track_start, now])
+
+    def test_submit_listen_at_future_timestamp_limit(self):
+        now = int(time.time())
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        payload['payload'][0]['listened_at'] = now + 3 * 60 * 60
+
+        with patch('listenbrainz.webserver.views.api_tools.time') as clock:
+            clock.time.return_value = now
+            response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['error'], 'Value for key listened_at is too high.')
+
     def test_too_high_timestamps(self):
         """ Tests for timestamps greater than current time """
 
