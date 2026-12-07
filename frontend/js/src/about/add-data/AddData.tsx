@@ -42,6 +42,13 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://cassettecat.caffeinelabs.in/">CassetteCat</a>
+          </em>
+          , a music player for local files and media servers on Android,
+          Windows, macOS and Linux
+        </li>
+        <li>
+          <em>
             <a href="https://github.com/ciderapp">Cider</a>
           </em>
           , a cross-platform Apple Music player:{" "}
@@ -73,6 +80,25 @@ export default function AddData() {
           <a href="https://github.com/phw/foo_listenbrainz2">
             <code>foo_listenbrainz2</code>
           </a>
+        </li>
+        <li>
+          <em>
+            <a href="https://github.com/Nokse22/high-tide">High Tide</a>
+          </em>
+          , a Linux client for the TIDAL streaming service
+        </li>
+        <li>
+          <em>
+            <a href="https://icanhazapps.d7.wtf/music">iCanHazMusic</a>
+          </em>
+          , an old-school music player for macOS &ge; 15.4
+        </li>
+        <li>
+          <em>
+            <a href="https://jellybox.app/">JellyBox</a>
+          </em>
+          , a music player for Jellyfin, Emby and Navidrome on desktop and
+          mobile
         </li>
         <li>
           <em>
@@ -147,6 +173,13 @@ export default function AddData() {
             <a href="https://wiki.gnome.org/Apps/Rhythmbox/">Rhythmbox</a>
           </em>
           , a music playing application for GNOME
+        </li>
+        <li>
+          <em>
+            <a href="https://github.com/rufin-app/rufin">Rufin</a>
+          </em>
+          , a music player for local & remote files, Jellyfin, Emby, Navidrome,
+          and Plex on desktop and Android
         </li>
         <li>
           <em>

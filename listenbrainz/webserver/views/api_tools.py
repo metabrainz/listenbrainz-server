@@ -21,7 +21,7 @@ from typing import NoReturn
 from flask import current_app, jsonify, request
 
 from listenbrainz.listenstore import LISTEN_MINIMUM_TS
-from listenbrainz.webserver import API_LISTENED_AT_ALLOWED_SKEW, db_conn
+from listenbrainz.webserver import API_LISTENED_AT_ALLOWED_SKEW, auth_db_connection
 from listenbrainz.webserver.errors import APIServiceUnavailable, APIBadRequest, APIUnauthorized, \
     ListenValidationError
 
@@ -58,7 +58,7 @@ MAX_DURATION_MS_LIMIT = MAX_DURATION_LIMIT * 1000
 
 MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP = 100
 
-MAX_LISTENS_PER_RMQ_MESSAGE = 100  # internal limit on number of listens per RMQ message to avoid timeouts in TS writer
+MAX_LISTENS_PER_RMQ_MESSAGE = 100  # internal limit on number of listens per RMQ message to avoid timeouts in listen writer
 
 
 # Define the values for types of listens
@@ -223,6 +223,16 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
         # check duration validity
         validate_duration_field(listen, "duration", MAX_DURATION_LIMIT)
         validate_duration_field(listen, "duration_ms", MAX_DURATION_MS_LIMIT)
+
+        # if both duration_played and duration_played_ms are given and valid, an error will be raised.
+        if (
+            'duration_played' in listen['track_metadata']['additional_info']
+            and 'duration_played_ms' in listen['track_metadata']['additional_info']
+        ):
+            raise ListenValidationError("JSON document should not contain both duration_played and duration_played_ms.", listen)
+        # check duration_played validity
+        validate_duration_field(listen, "duration_played", MAX_DURATION_LIMIT)
+        validate_duration_field(listen, "duration_played_ms", MAX_DURATION_MS_LIMIT)
 
         # MBIDs, both of the mbid validation methods mutate the listen payload if needed.
         single_mbid_keys = ['release_mbid', 'recording_mbid', 'release_group_mbid', 'track_mbid']
@@ -430,6 +440,25 @@ def get_non_negative_param(param, default=None):
     return value
 
 
+def get_positive_param(param, default=None):
+    """ Gets the value of a request parameter, validating that it is a positive integer (> 0).
+
+    Args:
+        param (str): the parameter to get
+        default: the value to return if the parameter doesn't exist in the request
+    """
+    value = request.args.get(param, default)
+    if value is not None:
+        try:
+            value = int(value)
+        except ValueError:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
+
+        if value <= 0:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
+    return value
+
+
 def parse_param_list(params: str) -> list:
     """ Splits a string of comma separated values into a list """
     param_list = []
@@ -566,9 +595,18 @@ def validate_auth_header(*, optional: bool = False, fetch_email: bool = False, s
                 if scope not in token_scopes:
                     raise APIUnauthorized("Insufficient scope.")
 
-        user = db_user.get_by_mb_id(db_conn, token["sub"], fetch_email=fetch_email)
+        # The introspection response identifies the user with the numeric
+        # MetaBrainz account id in "sub" and carries the MusicBrainz username in
+        # "username". get_by_mb_id() matches against the musicbrainz_id column,
+        # so it needs the username.
+        username = token.get("username")
+        if not username:
+            raise APIUnauthorized("Invalid authorization token.")
+        with auth_db_connection() as conn:
+            user = db_user.get_by_mb_id(conn, username, fetch_email=fetch_email)
     else:
-        user = db_user.get_by_token(db_conn, auth_token, fetch_email=fetch_email)
+        with auth_db_connection() as conn:
+            user = db_user.get_by_token(conn, auth_token, fetch_email=fetch_email)
 
     if user is None:
         raise APIUnauthorized("Invalid authorization token.")

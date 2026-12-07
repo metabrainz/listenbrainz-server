@@ -138,7 +138,8 @@ CREATE TABLE listens_importer (
     last_updated                TIMESTAMP WITH TIME ZONE,
     latest_listened_at          TIMESTAMP WITH TIME ZONE,
     status                      JSONB,
-    error                       JSONB    -- {message: text, retry: boolean}
+    error                       JSONB,   -- {message: text, retry: boolean}
+    claimed_at                  TIMESTAMP WITH TIME ZONE
 );
 
 CREATE TABLE recommendation_feedback (
@@ -234,7 +235,11 @@ CREATE TABLE background_tasks (
     task            background_tasks_type NOT NULL,
     created         TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
     metadata        JSONB,
-    claimed_at      TIMESTAMP WITH TIME ZONE
+    claimed_at      TIMESTAMP WITH TIME ZONE,
+    due_at          TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    attempts        INTEGER NOT NULL DEFAULT 0,
+    failed_at       TIMESTAMP WITH TIME ZONE,
+    last_error      TEXT
 );
 
 CREATE TABLE user_data_export (
@@ -323,6 +328,13 @@ CREATE TABLE playlist.playlist_recording (
 CREATE TABLE playlist.playlist_collaborator (
     playlist_id int not null,  -- FK playlist.id
     collaborator_id int not null  -- link to user.id in main database
+);
+CREATE TABLE playlist.playlist_tag (
+    id serial,
+    playlist_id int not null,  -- FK playlist.playlist.id
+    tag text not null,
+    created timestamp with time zone default now() not null,
+    UNIQUE (playlist_id, tag)
 );
 
 COMMIT;

@@ -35,11 +35,10 @@ import listenbrainz.db as db
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
 from listenbrainz import DUMP_LICENSE_FILE_PATH
 from listenbrainz.db import couchdb
-from listenbrainz.db.timescale import SCHEMA_VERSION_TIMESCALE
-from listenbrainz.dumps import DUMP_DEFAULT_THREAD_COUNT, SCHEMA_VERSION_CORE
+from listenbrainz.dumps import DUMP_DEFAULT_THREAD_COUNT, SCHEMA_VERSION_CORE, SCHEMA_VERSION_MAPPING
 from listenbrainz.dumps.models import DumpTablesCollection
 from listenbrainz.dumps.sample import dump_sample_data
-from listenbrainz.dumps.tables import PUBLIC_TABLES_TIMESCALE_DUMP, PUBLIC_TABLES_DUMP, \
+from listenbrainz.dumps.tables import PUBLIC_TABLES_MAPPING_DUMP, PUBLIC_TABLES_DUMP, \
     PRIVATE_TABLES
 from listenbrainz.utils import create_path
 
@@ -48,7 +47,7 @@ def dump_database(db_name, locations, dump_time=datetime.today(), threads=DUMP_D
     """ Create the specified database dump in the specified location
 
         Arguments:
-            db_name: the name of the database to create dumps for
+            db_name: "postgres" for the main database or "mapping" for the public mapping tables
             locations: dict referencing the directories where the final public and private dumps will be stored
             dump_time: datetime object representing when the dump was started
             threads: Maximal number of threads to run during compression
@@ -63,16 +62,16 @@ def dump_database(db_name, locations, dump_time=datetime.today(), threads=DUMP_D
         }
         schema_version = SCHEMA_VERSION_CORE
         dump_type_suffix = ""
-    elif db_name == "timescale":
+    elif db_name == "mapping":
         tables_dict = {
-            "public": PUBLIC_TABLES_TIMESCALE_DUMP,
+            "public": PUBLIC_TABLES_MAPPING_DUMP,
         }
-        schema_version = SCHEMA_VERSION_TIMESCALE
-        dump_type_suffix = "-timescale"
+        schema_version = SCHEMA_VERSION_MAPPING
+        dump_type_suffix = "-mapping"
     else:
         raise ValueError(f"Unknown database type: {db_name}")
 
-    current_app.logger.info(f"Beginning dump of {db_name} database...")
+    current_app.logger.info("Beginning %s dump...", db_name)
 
     dump_locations = {}
     for dump_type in tables_dict:

@@ -20,7 +20,11 @@ In production, webservers run uwsgi server to serve the flask application. In de
 
    * - `web <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L35>`__
      - listenbrainz-web-prod
-     - serves the ListenBrainz flask app for the website and APIs (except compat APIs).
+     - serves the ListenBrainz flask app for the website.
+
+   * - `api <https://github.com/metabrainz/listenbrainz-server/blob/122b4f4d09e946e6518fbcb36b46bf5afbbda4fa/docker/docker-compose.yml#L99>`__
+     - listenbrainz-api-prod
+     - serves the ListenBrainz flask app for the APIs (except compat APIs).
 
    * - `api_compat <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L58>`__
      - listenbrainz-api-compat-prod
@@ -43,9 +47,9 @@ In production, webservers run uwsgi server to serve the flask application. In de
      - redis instance used for caching all stuff ListenBrainz.
 
    * - `lb_db <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L21>`__
-     - listenbrainz-timescale
-     - timescale instance for ListenBrainz to store listens and mapping metadata. in development environment, all the databases
-       are part of `lb_db` container.
+     - listenbrainz-user-listenstore
+     - postgres instance for ListenBrainz to store listens, partitioned by user, and mapping metadata. in development
+       environment, all the databases are part of `lb_db` container.
 
    * - `lb_db <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L21>`__
      - postgres-floyd
@@ -60,10 +64,9 @@ In production, webservers run uwsgi server to serve the flask application. In de
      - Production
      - Description
 
-   * - `timescale_writer <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L70>`__
-     - listenbrainz-timescale-writer-prod
-     - runs timescale writer which consumes listens from incoming rabbitmq queue, performs a messybrainz lookup and
-       inserts listens in the database.
+   * - `listen_writer <https://github.com/metabrainz/listenbrainz-server/blob/master/docker/docker-compose.yml#L153>`__
+     - listenbrainz-listen-writer-prod
+     - Consumes listens from the incoming RabbitMQ queue, looks up MessyBrainz IDs and writes listens to PostgreSQL.
 
    * - `spotify_reader <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/docker/docker-compose.yml#L79>`__
      - listenbrainz-spotify-reader-prod
@@ -134,15 +137,15 @@ display listens on the website without manually reloading the page.
 You can get a recording_msid for the purpose of submitting love/hate feedback by submitting a ``playing_now`` listen
 with the parameter :code:`return_msid` set to :json:`true`. See the :ref:`submit-listens` example for more details.
 
-On the other hand, "Permanent" Listens need to be persisted in the database. Timescale Writer service consumes from the
-Incoming queue. It begins with `querying <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/listenbrainz/timescale_writer/timescale_writer.py#L72>`_
+The listen writer consumes permanent listens from the Incoming queue. It begins by
+`querying <https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/listen_writer/listen_writer.py>`_
 the MessyBrainz database for MessyBrainz IDs. MessyBrainz tries to find an existing match for the hash of the listen in
 the database. If one exists, it is returned otherwise it inserts the hash and data into the database and returns a new
 MessyBrainz ID.
 
 Once the writer receives MSIDs from MessyBrainz, the MSID is added to the track metadata and the listen is inserted in the
-listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/4a0304e33ef84981f38c38fae61511fe5efde25a/listenbrainz/listenstore/timescale_listenstore.py#L263>`_
-listens based on a (user, timestamp, track_name) triplet i.e. at a given timestamp, a user can have a track entry only
+listen table. The insert `deduplicates <https://github.com/metabrainz/listenbrainz-server/blob/master/listenbrainz/db/listens.py#L26>`_
+listens based on a (user_id, listened_at, recording_msid) triplet i.e. at a given timestamp, a user can have a track entry only
 once. As you can see, listens of different tracks at the same timestamp are allowed for a user. The database returns the
 "unique" listens to the writer which publishes those to Unique queue.
 

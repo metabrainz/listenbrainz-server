@@ -184,6 +184,26 @@ class PlaylistTestCase(IntegrationTestCase):
         self.assertEqual(count, 1)
         self.assertEqual(playlists[0].name, playlist_2.name)
 
+    def test_search_playlist_multiple_collaborators(self):
+        """ A public playlist with several collaborators must appear only once in search results """
+        user_3 = db_user.get_or_create(self.db_conn, 3, 'ansh_3')
+        playlist = WritablePlaylist(
+            name="playlist_with_collaborators",
+            creator_id=self.user_1['id'],
+            description="shared playlist",
+            collaborator_ids=[self.user_2['id'], user_3['id']],
+            collaborators=["ansh_2", "ansh_3"],
+            public=True,
+            additional_metadata={}
+        )
+        db_playlist.create(self.db_conn, playlist)
+
+        playlists, count = db_playlist.search_playlist(self.db_conn, "playlist")
+
+        self.assertEqual(len(playlists), 1)
+        self.assertEqual(count, 1)
+        self.assertEqual(playlists[0].name, playlist.name)
+
     def test_search_playlist_for_user(self):
         playlist_1 = WritablePlaylist(
             name="playlist_1",
@@ -274,6 +294,64 @@ class PlaylistTestCase(IntegrationTestCase):
         self.assertEqual(len(playlists), 3)
         self.assertEqual(count, 3)
         self.assertEqual({p.name for p in playlists}, {playlist_1.name, playlist_2.name, playlist_3.name})
+
+        playlists, count = db_playlist.search_playlists_for_user(
+            self.db_conn, self.user_1['id'], "test", viewer_id=self.user_1['id'],
+            playlist_type="owned"
+        )
+
+        # Owned search should only include playlists created by user_1.
+        self.assertEqual(len(playlists), 2)
+        self.assertEqual(count, 2)
+        self.assertEqual({p.name for p in playlists}, {playlist_1.name, playlist_3.name})
+
+        playlists, count = db_playlist.search_playlists_for_user(
+            self.db_conn, self.user_1['id'], "test", viewer_id=self.user_1['id'],
+            playlist_type="collaborative"
+        )
+
+        # user_1 is not a collaborator on any playlist in this test data.
+        self.assertEqual(len(playlists), 0)
+        self.assertEqual(count, 0)
+
+        playlists, count = db_playlist.search_playlists_for_user(
+            self.db_conn, self.user_2['id'], "test", viewer_id=self.user_2['id'],
+            playlist_type="collaborative"
+        )
+
+        # Collaborative search for user_2 should only include playlist_1.
+        self.assertEqual(len(playlists), 1)
+        self.assertEqual(count, 1)
+        self.assertEqual(playlists[0].name, playlist_1.name)
+
+        playlist_a = WritablePlaylist(
+            name="alpha_search_playlist",
+            creator_id=self.user_1['id'],
+            description="search sort test",
+            collaborator_ids=[],
+            collaborators=[],
+            public=True,
+            additional_metadata={}
+        )
+        playlist_z = WritablePlaylist(
+            name="zulu_search_playlist",
+            creator_id=self.user_1['id'],
+            description="search sort test",
+            collaborator_ids=[],
+            collaborators=[],
+            public=True,
+            additional_metadata={}
+        )
+        db_playlist.create(self.db_conn, playlist_a)
+        db_playlist.create(self.db_conn, playlist_z)
+
+        playlists, count = db_playlist.search_playlists_for_user(
+            self.db_conn, self.user_1['id'], "search sort",
+            viewer_id=self.user_1['id'], playlist_type="owned", sort="title"
+        )
+        self.assertEqual(count, 2)
+        self.assertEqual(playlists[0].name, playlist_a.name)
+        self.assertEqual(playlists[1].name, playlist_z.name)
 
     def test_delete_deletes_user_playlists(self):
         """Tests that deleting a user also deletes their playlists"""

@@ -4,13 +4,49 @@ import GlobalAppContext from "../../utils/GlobalAppContext";
 
 export type ListenCountCardProps = {
   listenCount?: number;
+  oldestListenTs?: number;
   user: ListenBrainzUser;
 };
 
 function ListenCountCard(props: ListenCountCardProps) {
   const { currentUser } = React.useContext(GlobalAppContext);
-  const { listenCount, user } = props;
+  const { listenCount, oldestListenTs, user } = props;
   const isCurrentUser = currentUser?.name === user?.name;
+
+  const joinDateString = React.useMemo(() => {
+    if (!user?.created) {
+      return null;
+    }
+    const date = new Date(user.created * 1000);
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }, [user?.created]);
+
+  const oldestListenDateString = React.useMemo(() => {
+    if (!oldestListenTs) {
+      return null;
+    }
+    const date = new Date(oldestListenTs * 1000);
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }, [oldestListenTs]);
+
+  const memberSinceString = React.useMemo(() => {
+    if (!user?.created) {
+      return null;
+    }
+    const date = new Date(user.created * 1000);
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "long",
+    });
+  }, [user?.created]);
 
   let content;
 
@@ -22,6 +58,17 @@ function ListenCountCard(props: ListenCountCardProps) {
         {listenCount.toLocaleString()}
         <br />
         <small className="text-muted">songs so far</small>
+        {oldestListenDateString && (
+          <>
+            <br />
+            <small className="text-muted">since {oldestListenDateString}</small>
+          </>
+        )}
+        {memberSinceString && (
+          <div style={{ fontSize: "12px" }} className="text-muted">
+            Member since {memberSinceString}
+          </div>
+        )}
       </div>
     );
   } else {
@@ -35,6 +82,14 @@ function ListenCountCard(props: ListenCountCardProps) {
           {isCurrentUser ? "You haven't" : `${user.name} hasn't`} listened to
           any songs yet.
         </div>
+        {joinDateString && (
+          <div
+            style={{ fontSize: "12px", marginTop: "8px" }}
+            className="text-muted"
+          >
+            Member since {joinDateString}
+          </div>
+        )}
       </>
     );
   }

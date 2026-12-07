@@ -3,18 +3,18 @@ import listenbrainz.db.missing_musicbrainz_data as db_missing_musicbrainz_data
 import listenbrainz.db.user as db_user
 
 from data.model.user_missing_musicbrainz_data import UserMissingMusicBrainzDataJson
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 
 
-class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
+class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.user = db_user.get_or_create(self.db_conn, 1, 'vansika')
 
     def tearDown(self):
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
         DatabaseTestCase.tearDown(self)
 
     def insert_test_data(self):

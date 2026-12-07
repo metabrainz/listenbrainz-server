@@ -63,6 +63,7 @@ class Listen(object):
         'duration_ms',
         'duration',
         'duration_played',
+        'duration_played_ms',
         'origin_url',
         'music_service',
         'music_service_name',
@@ -129,11 +130,11 @@ class Listen(object):
         )
 
     @classmethod
-    def from_timescale(cls, listened_at, user_id, created, recording_msid, track_metadata,
+    def from_db_row(cls, listened_at, user_id, created, recording_msid, track_metadata,
                        recording_mbid=None, recording_name=None, release_mbid=None, artist_mbids=None,
                        ac_names=None, ac_join_phrases=None, user_name=None,
                        caa_id=None, caa_release_mbid=None, url_rels=None, release_group_mbid=None):
-        """Factory to make Listen() objects from a timescale dict"""
+        """Create a listen from a database row and its mapping metadata."""
         if recording_mbid is not None:
             track_metadata["mbid_mapping"] = {"recording_mbid": str(recording_mbid)}
 
@@ -203,7 +204,7 @@ class Listen(object):
             'recording_msid': self.recording_msid
         }
 
-    def to_timescale(self):
+    def to_db_row(self):
         track_metadata = deepcopy(self.data)
         track_metadata['additional_info']['recording_msid'] = self.recording_msid
         del track_metadata['additional_info']['recording_msid']

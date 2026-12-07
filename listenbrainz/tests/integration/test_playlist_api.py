@@ -134,8 +134,21 @@ class PlaylistAPITestCase(IntegrationTestCase):
         self.assertEqual(response.json["playlist"]["extension"]
                          [PLAYLIST_EXTENSION_URI]["created_for"], self.user["musicbrainz_id"])
         self.assertEqual(response.json["playlist"]["extension"]
+                         [PLAYLIST_EXTENSION_URI].get("collaborators", []), [])
+        self.assertEqual(response.json["playlist"]["extension"]
                          [PLAYLIST_EXTENSION_URI]["additional_metadata"],
                          playlist["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["additional_metadata"])
+
+        # Try to submit a playlist on a different user's behalf where created_for user does not exist
+        playlist_bad = get_test_data()
+        playlist_bad["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["created_for"] = "non_existent_user"
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=playlist_bad,
+            headers={"Authorization": "Token {}".format(self.user3["auth_token"])}
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "created_for user does not exist.")
 
         # Try to submit a playlist on a different users's behalf without the right perms
         # (a user must be part of config. APPROVED_PLAYLIST_BOTS to be able to create playlists
@@ -655,6 +668,23 @@ class PlaylistAPITestCase(IntegrationTestCase):
         self.assertEqual(response.json["playlist"]["track"][1]["identifier"],
                          playlist["playlist"]["track"][0]["identifier"])
 
+        # Test count <= 0 returns 400 Bad Request
+        move_invalid_count = {"mbid": "57ef4803-5181-4b3d-8dd6-8b9d9ca83e2a", "from": 1, "to": 0, "count": 0}
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.move_playlist_item", playlist_mbid=playlist_mbid),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            json=move_invalid_count
+        )
+        self.assert400(response)
+
+        move_negative_count = {"mbid": "57ef4803-5181-4b3d-8dd6-8b9d9ca83e2a", "from": 1, "to": 0, "count": -1}
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.move_playlist_item", playlist_mbid=playlist_mbid),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            json=move_negative_count
+        )
+        self.assert400(response)
+
     def test_playlist_recording_delete(self):
         playlist = {
             "playlist": {
@@ -699,6 +729,23 @@ class PlaylistAPITestCase(IntegrationTestCase):
         self.assertEqual(response.json["playlist"]["identifier"], PLAYLIST_URI_PREFIX + playlist_mbid)
         self.assertEqual(response.json["playlist"]["track"][0]["identifier"],
                          playlist["playlist"]["track"][1]["identifier"])
+
+        # Test count <= 0 returns 400 Bad Request
+        delete_invalid_count = {"index": 0, "count": 0}
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.delete_playlist_item", playlist_mbid=playlist_mbid),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            json=delete_invalid_count
+        )
+        self.assert400(response)
+
+        delete_negative_count = {"index": 0, "count": -1}
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.delete_playlist_item", playlist_mbid=playlist_mbid),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            json=delete_negative_count
+        )
+        self.assert400(response)
 
     def test_playlist_delete_playlist(self):
 
@@ -1068,6 +1115,292 @@ class PlaylistAPITestCase(IntegrationTestCase):
         self.assertEqual(response.json["playlist_count"], 2)
         self.assertEqual(response.json["count"], 1)
         self.assertEqual(response.json["offset"], 1)
+
+    def test_playlist_tags_owner_only(self):
+        """Only playlist owner can add/remove tags; collaborators can view."""
+        playlist = get_test_data()
+        # Private with a collaborator
+        playlist["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["public"] = False
+        playlist["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["collaborators"] = [self.user2["musicbrainz_id"]]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=playlist,
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        playlist_mbid = response.json["playlist_mbid"]
+
+        # Collaborator cannot add tags
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["gym", "Hip-Hop"]},
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])}
+        )
+        self.assert403(response)
+
+        # Owner can add tags
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["gym", "Hip-Hop", "  gym  "]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["added"], 2)
+
+        # Empty or whitespace-only tags are rejected
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["   "]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert400(response)
+
+        # More tags than a playlist may hold is rejected
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["tag-%d" % i for i in range(51)]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert400(response)
+
+        # Collaborator can view tags on playlist fetch
+        response = self.client.get(
+            self.custom_url_for("playlist_api_v1.get_playlist", playlist_mbid=playlist_mbid, fetch_metadata="false"),
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])}
+        )
+        self.assert200(response)
+        md = response.json["playlist"]["extension"][PLAYLIST_EXTENSION_URI].get("additional_metadata", {})
+        self.assertIn("tags", md)
+        self.assertListEqual(sorted(md["tags"]), ["gym", "hip-hop"])
+
+        # Collaborator cannot remove tags
+        response = self.client.delete(
+            self.custom_url_for("playlist_api_v1.delete_playlist_tag", playlist_mbid=playlist_mbid, tag="gym"),
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])}
+        )
+        self.assert403(response)
+
+        # Owner can remove tags
+        response = self.client.delete(
+            self.custom_url_for("playlist_api_v1.delete_playlist_tag", playlist_mbid=playlist_mbid, tag="gym"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+
+        response = self.client.get(
+            self.custom_url_for("playlist_api_v1.get_playlist", playlist_mbid=playlist_mbid, fetch_metadata="false"),
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])}
+        )
+        self.assert200(response)
+        md = response.json["playlist"]["extension"][PLAYLIST_EXTENSION_URI].get("additional_metadata", {})
+        self.assertListEqual(md.get("tags", []), ["hip-hop"])
+
+    def test_playlist_tags_per_playlist_limit(self):
+        """A playlist cannot have more than MAX_TAGS_PER_PLAYLIST tags in total."""
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=get_test_data(),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        playlist_mbid = response.json["playlist_mbid"]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["tag-%d" % i for i in range(25)]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["added"], 25)
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["tag-%d" % i for i in range(25, 50)]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["added"], 25)
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=playlist_mbid),
+            json={"tags": ["tag-50"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert400(response)
+
+    def test_playlist_tags_sidebar_endpoint_and_filtering(self):
+        """Tags list endpoint returns tags; tag filter works for get playlists and search."""
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=get_test_data(),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        p1 = response.json["playlist_mbid"]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=get_test_data(),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        p2 = response.json["playlist_mbid"]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=p1),
+            json={"tags": ["rock"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+
+        # Sidebar endpoint
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlist_tags_for_user", playlist_user_name=self.user["musicbrainz_id"]),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["tags"][0]["tag"], "rock")
+        self.assertEqual(response.json["tags"][0]["count"], 1)
+
+        # Tag filtering for list endpoint
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag="rock"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+        self.assertEqual(response.json["playlists"][0]["playlist"]["identifier"], PLAYLIST_URI_PREFIX + p1)
+
+        # Add a second tag to p1 and verify AND semantics
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=p1),
+            json={"tags": ["gym"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+
+        # p1 has both rock and gym; p2 has none
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag=["rock", "gym"]),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+        self.assertEqual(response.json["playlists"][0]["playlist"]["identifier"], PLAYLIST_URI_PREFIX + p1)
+
+        # If we filter by gym alone, we should still only get p1
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag="gym"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+
+        # A comma is part of a tag, not a separator between tags
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=p2),
+            json={"tags": ["rock,gym"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        response = self.client.get(
+            self.custom_url_for("api_v1.get_playlists_for_user", playlist_user_name=self.user["musicbrainz_id"], tag="rock,gym"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+        self.assertEqual(response.json["playlists"][0]["playlist"]["identifier"], PLAYLIST_URI_PREFIX + p2)
+
+        response = self.client.get(
+            self.custom_url_for("api_v1.search_user_playlist", playlist_user_name=self.user["musicbrainz_id"], query="198", tag="rock"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["playlist_count"], 1)
+        self.assertEqual(response.json["playlists"][0]["playlist"]["identifier"], PLAYLIST_URI_PREFIX + p1)
+
+    def test_playlist_tags_sidebar_by_section(self):
+        """Tags sidebar lists tags from owned playlists or collaborated playlists only."""
+        owned = get_test_data()
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=owned,
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        owned_mbid = response.json["playlist_mbid"]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=owned_mbid),
+            json={"tags": ["owned-tag"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+
+        collab = get_test_data()
+        collab["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["collaborators"] = [
+            self.user2["musicbrainz_id"]
+        ]
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=collab,
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        collab_mbid = response.json["playlist_mbid"]
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.add_playlist_tags", playlist_mbid=collab_mbid),
+            json={"tags": ["collab-tag"]},
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+
+        response = self.client.get(
+            self.custom_url_for(
+                "api_v1.get_playlist_tags_for_user",
+                playlist_user_name=self.user2["musicbrainz_id"],
+            ),
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["tags"], [])
+
+        response = self.client.get(
+            self.custom_url_for(
+                "api_v1.get_playlist_tags_for_user",
+                playlist_user_name=self.user2["musicbrainz_id"],
+                collaborator=True,
+            ),
+            headers={"Authorization": "Token {}".format(self.user2["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(len(response.json["tags"]), 1)
+        self.assertEqual(response.json["tags"][0]["tag"], "collab-tag")
+        self.assertEqual(response.json["tags"][0]["count"], 1)
+
+        response = self.client.get(
+            self.custom_url_for(
+                "api_v1.get_playlist_tags_for_user",
+                playlist_user_name=self.user["musicbrainz_id"],
+            ),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        owned_tags = {t["tag"] for t in response.json["tags"]}
+        self.assertEqual(owned_tags, {"owned-tag", "collab-tag"})
+
+        response = self.client.get(
+            self.custom_url_for(
+                "api_v1.get_playlist_tags_for_user",
+                playlist_user_name=self.user["musicbrainz_id"],
+                collaborator=True,
+            ),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["tags"], [])
 
     def test_playlist_unauthorized_access(self):
         """ Test for checking that unauthorized access return 401 """

@@ -4,7 +4,7 @@
 import signal
 import socket
 import time
-from collections.abc import Iterable
+from collections.abc import Generator, Iterable
 
 import orjson
 import sentry_sdk
@@ -15,6 +15,7 @@ from kombu.mixins import ConsumerProducerMixin
 
 from listenbrainz.clickhouse import jobs, queues
 from listenbrainz.clickhouse.query_worker import query_map
+from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.webserver import create_app, db_conn
 
@@ -87,9 +88,9 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             self._producer_connection = None
 
     def push_to_result_queue(self, messages: Iterable[dict]) -> int:
-        """Publish results, skipping unserializable or rejected messages.
+        """Publish stats in order, stopping on failure so their cursor cannot advance.
 
-        Handler errors and PublishErrors propagate.
+        Other query results can skip individual unserializable or rejected messages.
         """
         if not messages:
             return 0
@@ -100,6 +101,8 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             try:
                 body = orjson.dumps(message, option=orjson.OPT_NON_STR_KEYS)
             except TypeError as e:
+                if "stats_range" in message:
+                    raise
                 current_app.logger.error(
                     "Skipping ClickHouse result message of type %s that cannot be serialized: %s",
                     message.get("type"),
@@ -111,6 +114,8 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             if self.publish(body):
                 total_size += len(body)
                 message_count += 1
+            elif "stats_range" in message:
+                raise RuntimeError(f"RabbitMQ rejected {message['type']} for range {message['stats_range']}")
         if message_count:
             current_app.logger.info(
                 "Pushed %d ClickHouse result messages, average size %d bytes",
@@ -124,7 +129,11 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
     def process_job(self, job):
         results = self.get_result(job.query, job.params)
         if results:
-            self.push_to_result_queue(results)
+            try:
+                self.push_to_result_queue(results)
+            finally:
+                if isinstance(results, Generator):
+                    results.close()
 
     def _release_on_shutdown(self, signum, frame):
         if self._current_job is not None:
@@ -164,6 +173,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
         """Start the worker, letting failures exit so the service can restart."""
         try:
             current_app.logger.info("ClickHouse query worker starting...")
+            ClickHouseConnection.from_config()
             signal.signal(signal.SIGTERM, self._release_on_shutdown)
             self.init_rabbitmq_connection()
             self.do_run()

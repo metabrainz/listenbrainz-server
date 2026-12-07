@@ -6,7 +6,7 @@ from listenbrainz.db.model.user_timeline_event import UserTimelineEventType
 from listenbrainz.webserver.decorators import crossdomain, api_listenstore_needed, api_listens_db_needed
 from brainzutils.ratelimit import ratelimit
 import listenbrainz.db.user as db_user
-from listenbrainz.webserver import db_conn, ts_conn, timescale_connection, API_PREFIX
+from listenbrainz.webserver import db_conn, listens_conn, listenstore_connection, API_PREFIX
 from listenbrainz.webserver.views.api_tools import (
     _parse_int_arg,
     get_non_negative_param,
@@ -192,7 +192,7 @@ def get_listens(user_name):
 
     to_ts = datetime.now()
     from_ts = to_ts - timedelta(minutes=minutes)
-    listens = timescale_connection._ts.fetch_listens(
+    listens = listenstore_connection.store.fetch_listens(
         user, from_ts=from_ts, to_ts=to_ts, limit=MAX_ITEMS_PER_GET
     )
     
@@ -270,7 +270,7 @@ def get_fresh_releases():
     try:
         # Get past fresh releases sorted by release date
         db_releases, _ = get_sitewide_fresh_releases(
-            ts_conn, date.today(), days, "release_date", True, False
+            listens_conn, date.today(), days, "release_date", True, False
         )
     except Exception as e:
         current_app.logger.error(
@@ -748,7 +748,7 @@ def get_recommendation(user_name):
 
     :param recommendation_type: Type of recommendation to get. See `RECOMMENDATION_TYPES` for possible values.
     :statuscode 200: The feed was successfully generated.
-    :statuscode 204: Recommendation for the user haven't been generated.
+    :statuscode 204: Recommendations haven't been generated for the user.
     :statuscode 400: Bad Request.
     :statuscode 401: Invalid authentication.
     :statuscode 404: Playlist not found
@@ -782,10 +782,17 @@ def get_recommendation(user_name):
 
     if playlist is None:
         return Response(
-            status=204, response="Recommedation for the user haven't been generated."
+            status=204,
+            response=f"Recommendations haven't been generated for {user_name}.",
         )
-        
+
     playlist = db_playlist.get_by_mbid(db_conn, playlist.mbid, True)
+
+    if playlist is None:
+        return Response(
+            status=204,
+            response=f"Recommendations haven't been generated for {user_name}.",
+        )
 
     fetch_playlist_recording_metadata(playlist)
 
