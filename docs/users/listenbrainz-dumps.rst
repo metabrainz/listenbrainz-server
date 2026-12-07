@@ -24,12 +24,14 @@ The main data archives are listed below with their dump ids and timestamps omitt
 
 #. ``listenbrainz-public-dump.tar.zst``
 
+#. ``listenbrainz-public-mapping-dump.tar.zst``
+
 #. ``listenbrainz-listens-dump.tar.zst``
 
 #. ``listenbrainz-spark-dump.tar``
 
 The database dumps and the listens dumps are created by separate jobs, so they are published in two directories per
-dump cycle. The ``listenbrainz-public-dump.tar.zst`` archive is in the directory whose name ends in ``-db`` and the
+dump cycle. The public database and mapping archives are in the directory whose name ends in ``-db`` and the
 listens archives are in the directory whose name ends in ``-full``. Their ids and timestamps do not match each other,
 so always pick the newest directory of each kind.
 
@@ -39,6 +41,14 @@ listenbrainz-public-dump.tar.zst
 
 This file contains information about ListenBrainz users and statistics derived
 from listens submitted to ListenBrainz calculated from users, artists, recordings etc.
+
+
+listenbrainz-public-mapping-dump.tar.zst
+----------------------------------------
+
+This archive contains MessyBrainz submissions, recording mappings and mapping
+metadata. Use ``manage.py dump import_dump --public-mapping-archive <path>``
+to import it. The same option accepts older mapping archives by their original filename.
 
 
 listenbrainz-listens-dump.tar.zst

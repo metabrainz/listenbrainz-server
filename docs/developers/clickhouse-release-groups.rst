@@ -4,8 +4,6 @@ User top release groups
 Run ``python manage.py clickhouse release_groups --range month`` to refresh
 per-user top release groups. Omit ``--range`` to refresh all nine ranges.
 The worker uses the same UTC calendar boundaries as :doc:`clickhouse-artists`.
-The latest day with listens anchors the ranges, even if those listens have
-no release title.
 
 Editions of the same MusicBrainz release group count together. The group's
 title, ordered artist credits and cover art come from MusicBrainz. If either

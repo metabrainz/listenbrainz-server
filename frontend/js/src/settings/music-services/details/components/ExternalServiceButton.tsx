@@ -37,18 +37,28 @@ export default function ServicePermissionButton(
 
   const isChecked = current === value;
 
-  const onChange = () => {
-    handlePermissionChange(service, value);
+  const onClick = () => {
+    if (!isChecked) {
+      handlePermissionChange(service, value);
+    }
   };
 
   return (
-    <div className={className}>
+    <button
+      type="button"
+      className={className}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={isChecked}
+    >
       <input
         type="radio"
         id={`${service}_${value}`}
         name={service}
         value={value}
-        onChange={onChange}
+        readOnly
+        aria-hidden="true"
+        tabIndex={-1}
         checked={isChecked}
         disabled={disabled}
       />
@@ -56,6 +66,6 @@ export default function ServicePermissionButton(
         <div className="title">{title}</div>
         <div className="details">{details}</div>
       </label>
-    </div>
+    </button>
   );
 }

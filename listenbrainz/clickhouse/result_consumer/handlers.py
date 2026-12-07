@@ -5,6 +5,7 @@ import requests
 from flask import current_app
 from requests import HTTPError
 
+from data.model.common_stat import ALLOWED_STATISTICS_RANGE
 from listenbrainz.db import couchdb, stats
 
 
@@ -61,10 +62,26 @@ def _handle_couchdb_errors(handler):
     return wrapped
 
 
+def _stats_database(stat, message):
+    if (message["stats_range"] not in ALLOWED_STATISTICS_RANGE
+            or not re.fullmatch(r"[0-9]{20}-[0-9]{20}", message["run_id"])):
+        raise ValueError(f"Invalid {stat} stats range or run ID")
+    return f"clickhouse_{stat}_{message['stats_range']}_{message['run_id']}"
+
+
+def _is_current_database(database):
+    latest = couchdb.latest_database(database.rsplit("_", 1)[0] + "_")
+    if latest is None or latest < database:
+        raise RetryClickHouseResult(f"Waiting for the bulk start for {database}")
+    return latest == database
+
+
 @_handle_couchdb_errors
 def handle_stats_start(message):
+    stat = message["type"].removeprefix("clk_").removesuffix("_start")
+    database = _stats_database(stat, message)
     try:
-        couchdb.create_database(message["database"])
+        couchdb.create_database(database)
     except HTTPError as exc:
         if exc.response.status_code != 412:  # Replay of a start message.
             raise
@@ -72,38 +89,40 @@ def handle_stats_start(message):
 
 @_handle_couchdb_errors
 def handle_stats(message):
-    stats.insert(message["database"], message["from_ts"], message["to_ts"], message["data"])
+    stat = message["type"].removeprefix("clk_")
+    database = _stats_database(stat, message)
+    if message.get("incremental") and not _is_current_database(database):
+        return
+    epoch = message["epoch"]
+    data = [{**doc, "stats_epoch": epoch} for doc in message["data"]]
+    try:
+        stats.insert(database, message["from_ts"], message["to_ts"], data)
+    except HTTPError as exc:
+        if exc.response.status_code != 404:
+            raise
+        # A requeued start can arrive after its data. Drop the batch only if its generation was retired.
+        if _is_current_database(database):
+            raise RetryClickHouseResult(f"Retrying write to {database}") from exc
 
 
 @_handle_couchdb_errors
 def handle_stats_end(message):
-    database = message["database"]
     stat = message["type"].removeprefix("clk_").removesuffix("_end")
-    if not re.fullmatch(rf"clickhouse_{stat}_[a-z_]+_[0-9]{{20}}", database):
-        raise ValueError(f"Invalid {stat} database {database}")
-    # Keep the previous generation if a batch failed to reach CouchDB.
-    if couchdb.get_document_count(database) != message["user_count"]:
-        raise ValueError(f"Incomplete {stat} database {database}")
+    database = _stats_database(stat, message)
+    if not _is_current_database(database):
+        return
     prefix = database.rsplit("_", 1)[0] + "_"
     couchdb.delete_database(prefix, older_than=database)
 
 
 RESPONSE_HANDLERS = {
-    "clk_artists_start": handle_stats_start,
-    "clk_artists": handle_stats,
-    "clk_artists_end": handle_stats_end,
-    "clk_release_groups_start": handle_stats_start,
-    "clk_release_groups": handle_stats,
-    "clk_release_groups_end": handle_stats_end,
-    "clk_daily_activity_start": handle_stats_start,
-    "clk_daily_activity": handle_stats,
-    "clk_daily_activity_end": handle_stats_end,
-    "clk_listening_activity_start": handle_stats_start,
-    "clk_listening_activity": handle_stats,
-    "clk_listening_activity_end": handle_stats_end,
     "clk_dump_import": handle_dump_imported,
     "clk_schema_initialization": handle_schema_initialized,
 }
+for _stat in stats.CLICKHOUSE_USER_STATS:
+    RESPONSE_HANDLERS[f"clk_{_stat}_start"] = handle_stats_start
+    RESPONSE_HANDLERS[f"clk_{_stat}"] = handle_stats
+    RESPONSE_HANDLERS[f"clk_{_stat}_end"] = handle_stats_end
 
 
 def get_handler(message_type: str):

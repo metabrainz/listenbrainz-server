@@ -225,10 +225,11 @@ class SpotifyImporter(ListensImporter):
             # There are two playing types, track and episode. We use only the
             # track type. Therefore, when the user's playback type is not a track,
             # Spotify will set the item field to null which becomes None after
-            # parsing the JSON. Due to these reasons, we cannot simplify the
-            # checks below.
+            # parsing the JSON. Spotify also returns the track when playback is
+            # paused, with is_playing set to false; a paused track is not playing
+            # now. Due to these reasons, we cannot simplify the checks below.
             currently_playing = self.get_user_currently_playing(user)
-            if currently_playing is not None:
+            if currently_playing is not None and currently_playing.get('is_playing', False):
                 currently_playing_item = currently_playing.get('item', None)
                 if currently_playing_item is not None:
                     current_app.logger.debug('Received a currently playing track for %s', str(user))

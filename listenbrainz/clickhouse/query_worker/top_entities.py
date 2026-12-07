@@ -1,52 +1,46 @@
 """Rank per-user entities across calendar ranges using daily signed counts."""
-from contextlib import contextmanager
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta
+from functools import cache
 from itertools import groupby
 from operator import itemgetter
 
 from more_itertools import chunked
 
 from data.stats_range import dates_for_stats_range
-from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_snapshot
-from listenbrainz.clickhouse.query_worker.stats import refresh_stats
+from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_stats
 
 
-def refresh_top_entities(stat, stats_ranges, counts, labels_query, rows, day_table="stats_snapshot"):
-    @contextmanager
-    def snapshot():
-        with aggregate_snapshot(counts) as client:
-            users = client.query("SELECT DISTINCT user_id FROM stats_snapshot ORDER BY user_id").result_rows
-            # Signed changes can leave fully deleted days in unmerged parts.
-            latest_day = client.query(f"""
-                SELECT maxOrNull(day) FROM (
-                    SELECT day FROM {day_table} GROUP BY day HAVING sum(listen_count) > 0
-                )
-            """).first_row[0]
-            client.command(labels_query)
-            try:
-                yield client, users, latest_day
-            finally:
-                client.command("DROP TEMPORARY TABLE stats_labels")
+def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental):
+    def prepare_ranges(client, as_of):
+        tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
-    def query_range(source, stats_range, as_of):
-        client, users, latest_day = source
-        reference = datetime.combine(latest_day or as_of.date(), time.min, timezone.utc)
-        if stats_range in ("this_week", "this_month", "this_year"):
-            reference -= timedelta(days=1)
-        start, end = dates_for_stats_range(stats_range, reference)
-        if stats_range == "all_time":
-            end = reference + timedelta(days=1)
-        return start, end, rows(client, users, start, end)
+        @cache
+        def all_users():
+            users = client.query(f"SELECT DISTINCT user_id FROM {counts.name} ORDER BY user_id").result_rows
+            return [user_id for (user_id,) in users]
 
-    yield from refresh_stats(stat, stats_ranges, query_range, snapshot)
+        def plan(stats_range):
+            start, end = dates_for_stats_range(stats_range, as_of)
+            if stats_range == "all_time":
+                end = tomorrow
+            query_end = min(end, tomorrow)
+
+            def range_rows(users):
+                return rows(client, all_users() if users is None else users, start, query_end)
+
+            return StatsRange(start, end, query_end.date(), range_rows)
+
+        return plan
+
+    yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=metadata)
 
 
-def ranked_entities(client, users, start, end, entity_id, fields, tie_breakers):
+def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers):
     query = f"""
         WITH counts AS (
             SELECT user_id, {entity_id}, sum(listen_count) AS listens
-              FROM stats_snapshot
-             WHERE user_id BETWEEN {{first:UInt32}} AND {{last:UInt32}}
+              FROM {counts.name}
+             WHERE user_id IN {{users:Array(UInt32)}}
                AND day >= {{start:Date}} AND day < {{end:Date}}
              GROUP BY user_id, {entity_id}
             HAVING listens > 0
@@ -62,7 +56,6 @@ def ranked_entities(client, users, start, end, entity_id, fields, tie_breakers):
          LIMIT 1000 BY user_id
     """
     for batch in chunked(users, 1000):
-        params = {"start": start.date(), "end": end.date(),
-                  "first": batch[0][0], "last": batch[-1][0]}
+        params = {"start": start.date(), "end": end.date(), "users": batch}
         with client.query_rows_stream(query, parameters=params, query_formats={"UUID": "string"}) as rows:
             yield from groupby(rows, itemgetter(0))

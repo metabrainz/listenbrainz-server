@@ -555,6 +555,12 @@ export default function BrainzPlayer() {
       return;
     }
     stopOtherBrainzPlayers();
+    // Stop the previous provider before switching playback within this tab.
+    const previousDataSource =
+      dataSourceRefs[getCurrentDataSourceIndex()]?.current;
+    if (previousDataSource && previousDataSource !== dataSource) {
+      previousDataSource.stop();
+    }
     setCurrentDataSourceIndex(selectedDatasourceIndex);
     setCurrentDataSourceName(dataSource.name);
     // Make sure the datasource is ready to play
@@ -1039,6 +1045,11 @@ export default function BrainzPlayer() {
         );
         return;
       }
+    }
+    if (brainzplayer_event === "toggle-play") {
+      // Play/pause the current track without restarting it (unlike "force-play")
+      togglePlay();
+      return;
     }
     if (
       !["play-listen", "force-play", "play-ambient-queue"].includes(

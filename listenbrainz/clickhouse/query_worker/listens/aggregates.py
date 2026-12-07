@@ -4,8 +4,8 @@ from uuid import uuid4
 
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
-    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS, LISTEN_AGGREGATES,
-    RELEASE_GROUP_METADATA, ListenAggregate,
+    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RECORDING_COUNTS, DAILY_RELEASE_GROUP_COUNTS,
+    HOURLY_COUNTS, LISTEN_AGGREGATES, RELEASE_GROUP_METADATA, USER_INGESTIONS,
 )
 
 
@@ -98,7 +98,9 @@ def _build_aggregates(client, stream, tables):
     if DAILY_RELEASE_GROUP_COUNTS in tables:
         _snapshot_release_groups(client, stream)
     for table in tables:
-        _attach_aggregate(client, stream, table)
+        # A backfill or full replacement starts a fresh ingestion history.
+        if table != USER_INGESTIONS:
+            _attach_aggregate(client, stream, table)
 
 
 def send_changes(client, stream, source, sign, where="1", parameters=None):
@@ -124,6 +126,9 @@ def ensure_aggregates(client):
     for lookup, tables in LOOKUP_AGGREGATES.items():
         if missing.intersection(tables) or lookup not in objects:
             missing.update(tables)
+    # Rebuilding the release-group lookup also changes the group IDs used by recording counts.
+    if DAILY_RELEASE_GROUP_COUNTS in missing:
+        missing.add(DAILY_RECORDING_COUNTS)
     if HOURLY_COUNTS not in missing and client.command("""
         SELECT count() FROM system.columns WHERE database = currentDatabase()
           AND table = 'hourly_listen_counts' AND name = 'midnight_listen_count'
@@ -154,7 +159,7 @@ def ensure_aggregates(client):
     _build_aggregates(client, LIVE_STREAM, missing)
     send_changes(client, LIVE_STREAM, "listens", 1)
     for table in LISTEN_AGGREGATES:
-        if table not in missing:
+        if table not in missing or table == USER_INGESTIONS:
             _attach_aggregate(client, LIVE_STREAM, table)
     attach_source(client, "listens", LIVE_STREAM)
 
@@ -202,19 +207,26 @@ def replace_live_aggregates(client, staged_stream, staged_listens):
 
 
 def recover_publication(client):
-    if not client.command("EXISTS TABLE listens_to_changes"):
+    required = ["listens_to_changes", USER_INGESTIONS.name, USER_INGESTIONS.name + "_mv"]
+    found = client.command("SELECT count() FROM system.tables WHERE database = currentDatabase() "
+                           "AND name IN {names:Array(String)}", parameters={"names": required})
+    if found != len(required):
         ensure_aggregates(client)
 
 
 @contextmanager
-def aggregate_snapshot(table: ListenAggregate):
-    """Pin one live aggregate across the queries of a stats job."""
+def aggregate_client():
     connection = ClickHouseConnection.from_config()
     with closing(connection.connect(session_id=uuid4().hex, settings={"session_timeout": 3600},
-                                    send_receive_timeout=7200)) as client:
+                                    send_receive_timeout=7200, form_encode_query_params=True)) as client:
         recover_publication(client)
-        client.command(f"CREATE TEMPORARY TABLE stats_snapshot CLONE AS {table.name} ENGINE = {table.engine}")
-        try:
-            yield client
-        finally:
-            client.command("DROP TEMPORARY TABLE IF EXISTS stats_snapshot")
+        yield client
+
+
+@contextmanager
+def temporary_table(client, name, definition, parameters=None):
+    client.command(f"CREATE TEMPORARY TABLE {name} {definition}", parameters=parameters)
+    try:
+        yield
+    finally:
+        client.command(f"DROP TEMPORARY TABLE {name} SETTINGS max_table_size_to_drop = 0")

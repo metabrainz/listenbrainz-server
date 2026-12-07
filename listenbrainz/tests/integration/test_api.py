@@ -13,9 +13,9 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 import listenbrainz.db.user_relationship as db_user_relationship
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_utils import delete_listens
+from listenbrainz.listenstore.utils import delete_listens
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
-from listenbrainz.webserver import redis_connection, timescale_connection
+from listenbrainz.webserver import redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import _get_listens_cache_key
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
 from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET
@@ -90,8 +90,8 @@ class APITestCase(ListenAPIIntegrationTestCase):
             url, query_string={'max_ts': '1400000000', 'min_ts': '1500000000'})
         self.assert400(response)
 
-    @patch("listenbrainz.webserver.timescale_connection._ts", None)
-    def test_get_listens_ts_unavailable(self):
+    @patch("listenbrainz.webserver.listenstore_connection.store", None)
+    def test_get_listens_store_unavailable(self):
         """Check that an error message is returned if the listenstore is unavailable"""
         url = self.custom_url_for('api_v1.get_listens',
                                   user_name=self.user['musicbrainz_id'])
@@ -1627,9 +1627,9 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
     def setUp(self):
         super(ListenAPICachingTestCase, self).setUp()
         patcher = patch.object(
-            timescale_connection._ts,
+            listenstore_connection.store,
             "fetch_listens",
-            wraps=timescale_connection._ts.fetch_listens
+            wraps=listenstore_connection.store.fetch_listens
         )
         self.mock_fetch_listens = patcher.start()
         self.addCleanup(patcher.stop)

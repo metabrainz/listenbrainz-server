@@ -178,11 +178,11 @@ COPY ./docker/services/librefm_importer/librefm_importer.service /etc/service/li
 COPY ./docker/services/librefm_importer/librefm_importer.finish /etc/service/librefm_importer/finish
 RUN touch /etc/service/librefm_importer/down
 
-# Timescale writer
-COPY ./docker/services/timescale_writer/consul-template-timescale-writer.conf /etc/consul-template-timescale-writer.conf
-COPY ./docker/services/timescale_writer/timescale_writer.service /etc/service/timescale_writer/run
-COPY ./docker/services/timescale_writer/timescale_writer.finish /etc/service/timescale_writer/finish
-RUN touch /etc/service/timescale_writer/down
+# Listen writer
+COPY ./docker/services/listen_writer/consul-template-listen-writer.conf /etc/consul-template-listen-writer.conf
+COPY ./docker/services/listen_writer/listen_writer.service /etc/service/listen_writer/run
+COPY ./docker/services/listen_writer/listen_writer.finish /etc/service/listen_writer/finish
+RUN touch /etc/service/listen_writer/down
 
 # Background tasks
 COPY ./docker/services/background_tasks/consul-template-background-tasks.conf /etc/consul-template-background-tasks.conf

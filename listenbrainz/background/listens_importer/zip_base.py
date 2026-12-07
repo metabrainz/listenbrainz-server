@@ -1,3 +1,4 @@
+import os
 import zipfile
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -54,6 +55,8 @@ class ZipBaseListensImporter(BaseListensImporter, ABC):
         """
         import_files = []
         for file in zip_file.namelist():
+            if file.startswith("__MACOSX/") or os.path.basename(file).startswith("._"):
+                continue
             if self.filter_zip_file(file):
                 info = zip_file.getinfo(file)
                 self._validate_file_size(info, import_id)

@@ -1,6 +1,7 @@
 """ClickHouse tables maintained from signed listen changes."""
 from dataclasses import dataclass
 
+from listenbrainz.clickhouse.query_worker.listens.import_state import STATS_EPOCH
 from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS
 
 
@@ -23,6 +24,20 @@ HOURLY_COUNTS = ListenAggregate(
                sum(delta) AS listen_count
           FROM {source}
          GROUP BY user_id, day, hour
+    """,
+)
+
+# Group changes by ingestion epoch so a stats run can find changes since publication,
+# even for an old listen or a deletion of a user's final listen.
+USER_INGESTIONS = ListenAggregate(
+    name="user_listen_ingestions",
+    source_columns=("user_id", "listened_at", "created"),
+    columns="epoch UInt64, day Date, user_id UInt32, last_created SimpleAggregateFunction(max, DateTime64(3))",
+    engine="AggregatingMergeTree ORDER BY (epoch, day, user_id)",
+    select=f"""
+        SELECT (SELECT max(last_id) FROM import_state WHERE name = '{STATS_EPOCH}') AS epoch,
+               toDate(listened_at, 'UTC') AS day, user_id, max(created) AS last_created
+          FROM {{source}} GROUP BY day, user_id
     """,
 )
 
@@ -73,13 +88,14 @@ ARTIST_METADATA = ListenAggregate(
 RELEASE_GROUP_SOURCE_COLUMNS = ("user_id", "listened_at", "release_mbid", "release_name", "artist_name",
                                 "artist_credit_mbids")
 # The flag keeps real MusicBrainz UUIDs separate from hashes of submitted credits.
-RESOLVED_RELEASE_GROUPS = """
+RELEASE_GROUP_ID = """(isNotNull(group_mbid), coalesce(group_mbid, reinterpretAsUUID(sipHash128(
+    lowerUTF8(ifNull(release_name, '')), lowerUTF8(artist_name), artist_credit_mbids
+))))"""
+RESOLVED_RELEASE_GROUPS = f"""
     WITH resolved AS (
         SELECT user_id, listened_at, delta, release_name, artist_name, artist_credit_mbids,
-               (isNotNull(group_mbid), coalesce(group_mbid, reinterpretAsUUID(sipHash128(
-                    lowerUTF8(ifNull(release_name, '')), lowerUTF8(artist_name), artist_credit_mbids
-               )))) AS release_group_id
-          FROM {source} ANY LEFT JOIN {release_group_lookup} USING (release_mbid)
+               {RELEASE_GROUP_ID} AS release_group_id
+          FROM {{source}} ANY LEFT JOIN {{release_group_lookup}} USING (release_mbid)
          WHERE if(isNull(group_mbid), notEmpty(release_name), has_title)
     )
 """
@@ -112,5 +128,42 @@ RELEASE_GROUP_METADATA = ListenAggregate(
     """,
 )
 
-LISTEN_AGGREGATES = (HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
-                     DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA)
+RECORDING_SOURCE_COLUMNS = ("user_id", "listened_at", "recording_name", "recording_mbid", "artist_name",
+                            "artist_credit_mbids", "release_name", "release_mbid")
+# The API counts the same recording separately on different releases within a release group.
+# Hash track, artist and release names as submitted so a deletion decrements the count for that exact spelling.
+RECORDING_ID = """reinterpretAsUInt128(sipHash128(
+    recording_name, ifNull(toString(recording_mbid), ''), artist_name, artist_credit_mbids,
+    ifNull(release_name, ''), ifNull(toString(release_mbid), '')
+))"""
+
+DAILY_RECORDING_COUNTS = ListenAggregate(
+    name="user_recording_stats_daily",
+    source_columns=RECORDING_SOURCE_COLUMNS,
+    columns="user_id UInt32, day Date, recording_id UInt128, release_group_id Tuple(Bool, UUID), listen_count Int64",
+    engine="""SummingMergeTree(listen_count) PARTITION BY toYear(day) PRIMARY KEY (user_id, day)
+              ORDER BY (user_id, day, recording_id, release_group_id)""",
+    select=f"""
+        SELECT user_id, toDate(listened_at, 'UTC') AS day, {RECORDING_ID} AS recording_id,
+               {RELEASE_GROUP_ID} AS release_group_id, sum(delta) AS listen_count
+          FROM {{source}} ANY LEFT JOIN {{release_group_lookup}} USING (release_mbid)
+         GROUP BY user_id, day, recording_id, release_group_id
+    """,
+)
+
+RECORDING_METADATA = ListenAggregate(
+    name="recording_metadata",
+    source_columns=RECORDING_SOURCE_COLUMNS,
+    columns="""recording_id UInt128, track_name String, recording_mbid Nullable(UUID), artist_name String,
+               artist_mbids Array(UUID), release_name String, release_mbid Nullable(UUID)""",
+    engine="ReplacingMergeTree ORDER BY recording_id",
+    select=f"""
+        SELECT DISTINCT {RECORDING_ID} AS recording_id, recording_name AS track_name, recording_mbid,
+               artist_name, artist_credit_mbids AS artist_mbids, ifNull(changes.release_name, '') AS release_name,
+               release_mbid
+          FROM {{source}} AS changes WHERE delta > 0
+    """,
+)
+
+LISTEN_AGGREGATES = (USER_INGESTIONS, HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
+                     DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA, DAILY_RECORDING_COUNTS, RECORDING_METADATA)

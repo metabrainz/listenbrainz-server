@@ -4,7 +4,19 @@ from flask import current_app, url_for
 from data.model.external_service import ExternalServiceType
 from listenbrainz.domain.brainz_service import BaseBrainzService
 
-MUSICBRAINZ_SCOPES = ["musicbrainz:tag", "musicbrainz:rating", "profile", "email", "synapse:notifications:inbox"]
+MUSICBRAINZ_SCOPES = ["musicbrainz:tag", "musicbrainz:rating", "profile", "email"]
+SYNAPSE_SCOPES = ["synapse:notifications:inbox"]
+
+
+def get_musicbrainz_scopes() -> list[str]:
+    """ The scopes to request, which include Synapse's only where Synapse is set up.
+
+    MetaBrainz rejects a login that requests Synapse scopes with an OAuth client that is not allowed them,
+    such as one registered for local development.
+    """
+    if current_app.config.get("SYNAPSE_RABBITMQ_VHOST"):
+        return MUSICBRAINZ_SCOPES + SYNAPSE_SCOPES
+    return MUSICBRAINZ_SCOPES
 
 
 def get_musicbrainz_service_type() -> ExternalServiceType:
@@ -28,7 +40,7 @@ class MusicBrainzService(BaseBrainzService):
             redirect_uri=url_for("login.musicbrainz_post", _external=True),
             authorize_url=current_app.config["OAUTH_AUTHORIZE_URL"],
             token_url=current_app.config["OAUTH_TOKEN_URL"],
-            scopes=MUSICBRAINZ_SCOPES
+            scopes=get_musicbrainz_scopes()
         )
 
     def get_user_info(self, token: str):
