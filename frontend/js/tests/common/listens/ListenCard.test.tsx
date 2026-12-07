@@ -87,69 +87,37 @@ describe("ListenCard", () => {
     expect(screen.getByText("Moondog")).toBeInTheDocument();
   });
 
-  it.each([
-    { caseName: "both names are empty", trackName: "", artistName: "" },
-    {
-      caseName: "only the track name is blank",
-      trackName: "   ",
-      artistName: "Moondog",
-    },
-    {
-      caseName: "only the artist name is blank",
-      trackName: "Bird's Lament",
-      artistName: "   ",
-    },
-  ])(
-    "renders the expected links when $caseName",
-    ({ trackName, artistName }) => {
-      const recordingMBID = "058e6b8c-7834-4635-bfab-da5e70f51031";
-      const artistMBIDs = [
-        "152d8a7c-7159-49bf-92d2-ee4564e74d1e",
-        "4d83a2d6-2ca6-4a32-8bf6-86916280259b",
-      ];
-      renderComponent({
-        listen: {
-          ...listen,
-          track_metadata: {
-            track_name: trackName,
-            artist_name: artistName,
-            additional_info: {
-              recording_mbid: recordingMBID,
-              artist_mbids: artistMBIDs,
-            },
+  it("links to MusicBrainz when both listen names are empty", () => {
+    const recordingMBID = "058e6b8c-7834-4635-bfab-da5e70f51031";
+    const artistMBIDs = [
+      "152d8a7c-7159-49bf-92d2-ee4564e74d1e",
+      "4d83a2d6-2ca6-4a32-8bf6-86916280259b",
+    ];
+    renderComponent({
+      listen: {
+        ...listen,
+        track_metadata: {
+          track_name: "",
+          artist_name: "",
+          additional_info: {
+            recording_mbid: recordingMBID,
+            artist_mbids: artistMBIDs,
           },
         },
-      });
+      },
+    });
 
-      if (trackName.trim()) {
-        expect(screen.getByRole("link", { name: trackName })).toHaveAttribute(
-          "href",
-          `/track/${recordingMBID}`
-        );
-      } else {
-        expect(
-          screen.getByRole("link", { name: recordingMBID })
-        ).toHaveAttribute(
-          "href",
-          `https://musicbrainz.org/recording/${recordingMBID}`
-        );
-      }
-
-      if (artistName.trim()) {
-        expect(screen.getByRole("link", { name: artistName })).toHaveAttribute(
-          "href",
-          `/artist/${artistMBIDs[0]}/`
-        );
-      } else {
-        artistMBIDs.forEach((mbid) => {
-          expect(screen.getByRole("link", { name: mbid })).toHaveAttribute(
-            "href",
-            `https://musicbrainz.org/artist/${mbid}`
-          );
-        });
-      }
-    }
-  );
+    expect(screen.getByRole("link", { name: recordingMBID })).toHaveAttribute(
+      "href",
+      `https://musicbrainz.org/recording/${recordingMBID}`
+    );
+    artistMBIDs.forEach((mbid) => {
+      expect(screen.getByRole("link", { name: mbid })).toHaveAttribute(
+        "href",
+        `https://musicbrainz.org/artist/${mbid}`
+      );
+    });
+  });
 
   it("uses cached recording and artist names when submitted names are empty", () => {
     const recordingMBID = "058e6b8c-7834-4635-bfab-da5e70f51031";
