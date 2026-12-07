@@ -175,9 +175,9 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
             raise ListenValidationError("JSON document must contain the key track_metadata"
                                         " at the top level.", listen)
 
-        if len(listen) > 2:
-            raise ListenValidationError("JSON document may only contain listened_at and "
-                                        "track_metadata top level keys", listen)
+        if set(listen) - {"listened_at", "track_metadata", "recording_msid"}:
+            raise ListenValidationError("JSON document may only contain listened_at, "
+                                        "track_metadata and recording_msid top level keys", listen)
 
         # check that listened_at value is greater than last.fm founding year.
         if listen['listened_at'] < LISTEN_MINIMUM_TS:
