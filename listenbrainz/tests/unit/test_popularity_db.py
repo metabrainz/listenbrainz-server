@@ -1,6 +1,10 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
+from psycopg2.sql import Composed, Identifier
+
+from listenbrainz.db import popularity
+
 ARTIST_MBID = "b7ffd2af-418f-4be2-bdd1-22f8b48613da"
 RECORDINGS = [{"recording_mbid": "abc", "total_listen_count": 100}]
 RELEASE_GROUPS = [{"release_group_mbid": "def", "total_listen_count": 50}]
@@ -123,3 +127,36 @@ class TopReleaseGroupsCacheTest(unittest.TestCase):
             namespace="popularity",
             encode=True,
         )
+
+
+def _identifiers(node):
+    """ Yield the (schema, table) tuple of every Identifier in a composed query. """
+    if isinstance(node, Composed):
+        for part in node.seq:
+            yield from _identifiers(part)
+    elif isinstance(node, Identifier):
+        yield node.strings
+
+
+class GetCountsTestCase(unittest.TestCase):
+
+    def _run(self, **kwargs):
+        with patch("listenbrainz.db.popularity.execute_values", return_value=[]) as ev:
+            result = popularity.get_counts(MagicMock(), "recording", ["m1", "m2"], **kwargs)
+        return result, set(_identifiers(ev.call_args[0][1]))
+
+    def test_includes_mlhd_by_default(self):
+        _, tables = self._run()
+        self.assertIn(("popularity", "recording"), tables)
+        self.assertIn(("popularity", "mlhd_recording"), tables)
+
+    def test_excludes_mlhd_when_disabled(self):
+        _, tables = self._run(include_mlhd=False)
+        self.assertIn(("popularity", "recording"), tables)
+        self.assertNotIn(("popularity", "mlhd_recording"), tables)
+
+    def test_missing_mbids_return_none_in_input_order(self):
+        (data, index), _ = self._run(include_mlhd=False)
+        self.assertEqual(index, {})
+        self.assertEqual([d["recording_mbid"] for d in data], ["m1", "m2"])
+        self.assertTrue(all(d["total_listen_count"] is None for d in data))
