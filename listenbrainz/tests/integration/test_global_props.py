@@ -7,7 +7,7 @@ import orjson
 from brainzutils import cache
 from cryptography.fernet import Fernet
 from flask_login import login_user
-from sqlalchemy import event, text
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
 import listenbrainz.db.user as db_user
@@ -150,37 +150,20 @@ class GlobalPropsTestCase(IntegrationTestCase):
         self.assertNotIn("show_flair", props)
 
     def test_flair_display_preference_props(self):
-        self.db_conn.execute(text("""
-            INSERT INTO user_setting (user_id, flair)
-            VALUES (:user_id, :flair)
-        """), {"user_id": self.user["id"], "flair": orjson.dumps("wave").decode()})
-        self.db_conn.commit()
+        db_usersetting.update_flair(self.db_conn, self.user["id"], "wave")
 
         props, statements = self._global_props()
         self.assertEqual(len(statements), 1, statements)
         self.assertEqual(props["flair"], "wave")
         self.assertEqual(props["flair_display_preference"], "all")
 
-        db_usersetting.update_flair(
-            self.db_conn,
-            self.user["id"],
-            update_flair=False,
-            display_preference="no_animations",
-            update_display_preference=True,
-        )
+        db_usersetting.update_flair(self.db_conn, self.user["id"], None, "no_animations")
         props, statements = self._global_props()
         self.assertEqual(len(statements), 1, statements)
         self.assertEqual(props["flair"], "wave")
         self.assertEqual(props["flair_display_preference"], "no_animations")
 
-        db_usersetting.update_flair(
-            self.db_conn,
-            self.user["id"],
-            flair=None,
-            update_flair=True,
-            display_preference="disabled",
-            update_display_preference=True,
-        )
+        db_usersetting.update_flair(self.db_conn, self.user["id"], "", "disabled")
         props, _ = self._global_props()
         self.assertNotIn("flair", props)
         self.assertEqual(props["flair_display_preference"], "disabled")

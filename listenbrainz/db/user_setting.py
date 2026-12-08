@@ -140,41 +140,37 @@ def get_brainzplayer_prefs(db_conn, user_id: int):
     return dict(row) if row else None
 
 
-def update_flair(db_conn, user_id: int, flair=None, update_flair=True,
-                 display_preference=None, update_display_preference=False):
-    """ Update a user's flair and/or flair display preference """
-    current = get_flair(db_conn, user_id) or {}
-    flair_val = flair if update_flair else current.get("flair")
-    pref_val = display_preference if update_display_preference else current.get("display_preference", "all")
-    if pref_val is None:
-        pref_val = "all"
+def update_flair(db_conn, user_id: int, flair=None, display_preference=None):
+    """ Update a user's flair and/or flair display preference.
 
-    data = {
-        "flair": flair_val,
-        "display_preference": pref_val,
+    Pass flair="" to clear the user's flair, or flair=None to leave it unchanged.
+    """
+    updates = {}
+    if flair is not None:
+        updates["flair"] = None if flair == "" else flair
+    if display_preference:
+        updates["display_preference"] = display_preference
+
+    initial = {
+        "flair": updates.get("flair"),
+        "display_preference": updates.get("display_preference", "all"),
     }
     db_conn.execute(sqlalchemy.text("""
          INSERT INTO user_setting (user_id, flair)
-         VALUES (:user_id, :flair)
+         VALUES (:user_id, :initial)
     ON CONFLICT (user_id)
       DO UPDATE
-            SET flair = EXCLUDED.flair
-    """), {"flair": json.dumps(data), "user_id": user_id})
+            SET flair = (
+                    '{"flair": null, "display_preference": "all"}'::jsonb
+                    || COALESCE(user_setting.flair, '{}'::jsonb)
+                    || CAST(:updates AS jsonb)
+                )
+    """), {
+        "user_id": user_id,
+        "initial": json.dumps(initial),
+        "updates": json.dumps(updates),
+    })
     db_conn.commit()
-
-
-def parse_flair_setting(flair_data):
-    """ Normalize a stored user_setting.flair value into flair and display_preference keys. """
-    if flair_data is None:
-        return None
-    if isinstance(flair_data, str):
-        return {"flair": flair_data, "display_preference": "all"}
-    if isinstance(flair_data, dict):
-        return {
-            "flair": flair_data.get("flair"),
-            "display_preference": flair_data.get("display_preference") or "all",
-        }
-    return None
 
 
 def get_flair(db_conn, user_id: int):
@@ -185,9 +181,7 @@ def get_flair(db_conn, user_id: int):
          WHERE user_id = :user_id
     """), {"user_id": user_id})
     row = result.mappings().first()
-    if not row:
-        return None
-    return parse_flair_setting(row.flair)
+    return row.flair if row else None
 
 
 def get_all_flairs(db_conn):
@@ -195,18 +189,11 @@ def get_all_flairs(db_conn):
     query = """
         SELECT musicbrainz_id
              , musicbrainz_row_id
-             , CASE
-                 WHEN jsonb_typeof(flair) = 'object' THEN flair->>'flair'
-                 ELSE flair #>> '{}'
-               END AS flair
+             , flair->>'flair' AS flair
           FROM user_setting us
           JOIN "user" u
             ON u.id = us.user_id
-         WHERE flair IS NOT NULL
-           AND (
-             (jsonb_typeof(flair) = 'object' AND flair->>'flair' IS NOT NULL)
-             OR (jsonb_typeof(flair) = 'string')
-           )
+         WHERE flair->>'flair' IS NOT NULL
     """
     result = db_conn.execute(sqlalchemy.text(query))
     return result.all()

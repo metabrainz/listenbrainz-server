@@ -10,7 +10,6 @@ from listenbrainz.webserver.views.views_utils import get_current_spotify_user, g
     get_current_critiquebrainz_user, get_current_musicbrainz_user, get_current_soundcloud_user, get_current_apple_music_user, \
     get_current_funkwhale_user, get_current_navidrome_user
 import listenbrainz.db.donation as db_donation
-import listenbrainz.db.user_setting as db_usersetting
 from listenbrainz.db.global_props import get_global_props_data
 
 METABRAINZ_PROFILE_URL = "https://metabrainz.org/profile"
@@ -128,11 +127,11 @@ def get_global_props():
         user_setting = data["user_setting"]
         if user_setting is not None:
             props["user_preferences"] = {"brainzplayer": user_setting["brainzplayer"]}
-            flair_props = db_usersetting.parse_flair_setting(user_setting["flair"])
-            if flair_props is not None:
-                if flair_props["flair"] is not None:
-                    props["flair"] = flair_props["flair"]
-                props["flair_display_preference"] = flair_props["display_preference"]
+            flair_setting = user_setting["flair"]
+            if flair_setting is not None:
+                if flair_setting.get("flair") is not None:
+                    props["flair"] = flair_setting["flair"]
+                props["flair_display_preference"] = flair_setting.get("display_preference", "all")
 
         # the flair is cosmetic, the page must not fail because the MetaBrainz database is unavailable
         try:
