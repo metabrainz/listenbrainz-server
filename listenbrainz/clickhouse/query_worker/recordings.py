@@ -1,26 +1,27 @@
 """Per-user top recordings from signed daily counts and MusicBrainz metadata."""
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from itertools import groupby
 from operator import itemgetter
 
 from more_itertools import chunked
 
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RECORDING_COUNTS, RECORDING_METADATA
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RECORDING_COUNTS
 from listenbrainz.clickhouse.query_worker.metadata_tables import RECORDING_ARTIST_CACHE, RELEASE_METADATA_CACHE
-from listenbrainz.clickhouse.query_worker.top_entities import refresh_top_entities, temporary_table
+from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
+from listenbrainz.clickhouse.query_worker.top_entities import refresh_top_entities
+
+
+def _metadata_cache(client, table):
+    if client.command(f"EXISTS TABLE {table.name}"):
+        definition = f"CLONE AS {table.name} ENGINE = MergeTree ORDER BY {table.order_by}"
+    else:
+        definition = f"({table.columns}) ENGINE = Memory"
+    return temporary_table(client, f"stats_{table.name}", definition)
 
 
 @contextmanager
 def _recording_metadata(client):
-    with ExitStack() as stack:
-        stack.enter_context(temporary_table(client, "stats_recording_metadata",
-                                            f"CLONE AS {RECORDING_METADATA.name} ENGINE = {RECORDING_METADATA.engine}"))
-        for table in (RECORDING_ARTIST_CACHE, RELEASE_METADATA_CACHE):
-            if client.command(f"EXISTS TABLE {table.name}"):
-                definition = f"CLONE AS {table.name} ENGINE = MergeTree ORDER BY {table.order_by}"
-            else:
-                definition = f"({table.columns}) ENGINE = Memory"
-            stack.enter_context(temporary_table(client, f"stats_{table.name}", definition))
+    with _metadata_cache(client, RECORDING_ARTIST_CACHE), _metadata_cache(client, RELEASE_METADATA_CACHE):
         yield
 
 
@@ -28,14 +29,14 @@ TOP_RECORDINGS = """
     ENGINE = Memory AS
     WITH counts AS (
         SELECT user_id, recording_id, release_group_id, sum(listen_count) AS listens
-          FROM stats_snapshot
-         WHERE user_id BETWEEN {first:UInt32} AND {last:UInt32} AND day >= {start:Date} AND day < {end:Date}
+          FROM user_recording_stats_daily
+         WHERE user_id IN {users:Array(UInt32)} AND day >= {start:Date} AND day < {end:Date}
          GROUP BY user_id, recording_id, release_group_id
         HAVING listens > 0
     ), spellings AS (
         SELECT user_id, track_name, recording_mbid, artist_name, artist_mbids, release_name, release_mbid, listens
           FROM counts ANY LEFT JOIN (
-              SELECT *, true AS matched FROM stats_recording_metadata
+              SELECT *, true AS matched FROM recording_metadata
                WHERE recording_id IN (SELECT recording_id FROM counts)
           ) AS metadata USING (recording_id)
          WHERE NOT throwIf(matched = 0, 'Missing metadata for a counted recording')
@@ -74,7 +75,7 @@ RECORDING_ROWS = """
 
 def _recording_rows(client, users, start, end):
     for batch in chunked(users, 100):
-        params = {"first": batch[0][0], "last": batch[-1][0], "start": start.date(), "end": end.date()}
+        params = {"users": batch, "start": start.date(), "end": end.date()}
         with temporary_table(client, "top_recordings", TOP_RECORDINGS, params), \
                 client.query_rows_stream(RECORDING_ROWS, query_formats={"UUID": "string"}) as rows:
             for user_id, records in groupby(rows, itemgetter(0)):
@@ -92,6 +93,6 @@ def _recording_rows(client, users, start, end):
                 yield {"user_id": user_id, "count": total - invalid, "data": data}
 
 
-def recordings(stats_ranges=None):
+def recordings(stats_ranges=None, incremental=False):
     yield from refresh_top_entities("recordings", stats_ranges, DAILY_RECORDING_COUNTS, _recording_metadata,
-                                    _recording_rows)
+                                    _recording_rows, incremental)
