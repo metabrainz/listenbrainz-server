@@ -77,6 +77,77 @@ describe("Export date range", () => {
       expect(screen.getByText("Latest listen")).toBeVisible();
     }
   );
+  it("displays the formatted filesize for a completed export", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            export_id: 1,
+            type: "export_all_user_data",
+            status: "completed",
+            created: "2026-01-01T00:00:00Z",
+            start_time: null,
+            end_time: null,
+            filesize: 12 * 1024 * 1024,
+          },
+        ]),
+        { status: 200 }
+      )
+    );
+
+    render(<ExportButtons />);
+    await userEvent.click(await screen.findByText("Details"));
+
+    expect(screen.getByText("File size")).toBeVisible();
+    expect(screen.getByText("12.0 MB")).toBeVisible();
+  });
+  it("displays filesize in whole bytes when below 1024", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            export_id: 1,
+            type: "export_all_user_data",
+            status: "completed",
+            created: "2026-01-01T00:00:00Z",
+            start_time: null,
+            end_time: null,
+            filesize: 512,
+          },
+        ]),
+        { status: 200 }
+      )
+    );
+
+    render(<ExportButtons />);
+    await userEvent.click(await screen.findByText("Details"));
+
+    expect(screen.getByText("512 Bytes")).toBeVisible();
+  });
+
+  it("hides filesize when it is null", async () => {
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify([
+          {
+            export_id: 1,
+            type: "export_all_user_data",
+            status: "completed",
+            created: "2026-01-01T00:00:00Z",
+            start_time: null,
+            end_time: null,
+            filesize: null,
+          },
+        ]),
+        { status: 200 }
+      )
+    );
+
+    render(<ExportButtons />);
+    await userEvent.click(await screen.findByText("Details"));
+
+    expect(screen.queryByText("File size")).not.toBeInTheDocument();
+  });
 
   it.each([
     ["", "", {}],

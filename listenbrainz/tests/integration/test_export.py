@@ -344,6 +344,7 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
                         break
                     time.sleep(1)
                 self.assert200(response)
+                archive_size = len(response.data)
                 with zipfile.ZipFile(BytesIO(response.data)) as archive:
                     listens = [json.loads(line)['listened_at']
                                for name in archive.namelist() if name.startswith('listens/')
@@ -354,6 +355,8 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
                 response = self.client.get(f'/1/export/{export_id}', headers=headers)
                 self.assert200(response)
                 self.assertEqual(response.json['status'], 'completed')
+                self.assertGreater(response.json['filesize'], 0)
+                self.assertEqual(response.json['filesize'], archive_size)
                 self.assertEqual(response.json['start_time'], bounds.get('start_time'))
                 self.assertEqual(response.json['end_time'], bounds.get('end_time'))
                 response = self.client.get('/1/export/list', headers=headers)
@@ -361,6 +364,7 @@ class ExportTestCase(ListenAPIIntegrationTestCase):
                 completed = next(item for item in response.json if item['export_id'] == export_id)
                 self.assertEqual(completed['start_time'], bounds.get('start_time'))
                 self.assertEqual(completed['end_time'], bounds.get('end_time'))
+                self.assertEqual(completed['filesize'], archive_size)
                 self.assert200(self.client.post(f'/1/export/{export_id}/delete', headers=headers))
 
     def create_export_row(self, filename, status="completed", available_until=None, user=None):

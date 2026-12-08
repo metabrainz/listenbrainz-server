@@ -37,10 +37,29 @@ type Export = {
   created: string;
   progress: string;
   filename: string | null;
+  filesize?: number | null;
   status: ExportStatus;
   start_time: number | null;
   end_time: number | null;
 };
+
+function formatFileSize(bytes: number): string {
+  const units = ["Bytes", "KB", "MB", "GB", "TB"];
+
+  if (bytes < 1024) {
+    return `${bytes} Bytes`;
+  }
+
+  let size = bytes;
+  let unitIndex = 0;
+
+  while (size >= 1024 && unitIndex < units.length - 1) {
+    size /= 1024;
+    unitIndex += 1;
+  }
+
+  return `${size.toFixed(1)} ${units[unitIndex]}`;
+}
 
 function renderExport(
   ex: Export,
@@ -48,44 +67,48 @@ function renderExport(
   fetchExport: (exportId: number) => Promise<any>
 ) {
   const extraInfo = (
-    <p>
-      <details>
-        <summary>
-          <FontAwesomeIcon
-            icon={faChevronCircleRight}
-            size="sm"
-            className="summary-indicator"
-          />
-          Details
-        </summary>
-        <dl className="row">
-          <dt className="col-4">Progress</dt>
-          <dd className="col-8">{ex.progress}</dd>
-          <dt className="col-4">Type</dt>
-          <dd className="col-8">{startCase(ex.type)}</dd>
-          <dt className="col-4">Requested on</dt>
-          <dd className="col-8">{format(ex.created, "PPp")}</dd>
-          <dt className="col-4">Start date</dt>
-          <dd className="col-8">
-            {ex.start_time != null
-              ? format(fromUnixTime(ex.start_time), "PPp")
-              : "Earliest listen"}
-          </dd>
-          <dt className="col-4">End date</dt>
-          <dd className="col-8">
-            {ex.end_time != null
-              ? format(fromUnixTime(ex.end_time), "PPp")
-              : "Latest listen"}
-          </dd>
-          <dt className="col-4">Export #</dt>
-          <dd className="col-8">{ex.export_id}</dd>
-        </dl>
-      </details>
-    </p>
+    <details>
+      <summary>
+        <FontAwesomeIcon
+          icon={faChevronCircleRight}
+          size="sm"
+          className="summary-indicator"
+        />
+        Details
+      </summary>
+      <dl className="row">
+        <dt className="col-4">Progress</dt>
+        <dd className="col-8">{ex.progress}</dd>
+        <dt className="col-4">Type</dt>
+        <dd className="col-8">{startCase(ex.type)}</dd>
+        <dt className="col-4">Requested on</dt>
+        <dd className="col-8">{format(ex.created, "PPp")}</dd>
+        <dt className="col-4">Start date</dt>
+        <dd className="col-8">
+          {ex.start_time != null
+            ? format(fromUnixTime(ex.start_time), "PPp")
+            : "Earliest listen"}
+        </dd>
+        <dt className="col-4">End date</dt>
+        <dd className="col-8">
+          {ex.end_time != null
+            ? format(fromUnixTime(ex.end_time), "PPp")
+            : "Latest listen"}
+        </dd>
+        {ex.filesize != null && (
+          <>
+            <dt className="col-4">File size</dt>
+            <dd className="col-8">{formatFileSize(ex.filesize)}</dd>
+          </>
+        )}
+        <dt className="col-4">Export #</dt>
+        <dd className="col-8">{ex.export_id}</dd>
+      </dl>
+    </details>
   );
   if (ex.status === ExportStatus.complete) {
     return (
-      <div className="mt-4 alert alert-success" role="alert">
+      <div key={ex.export_id} className="mt-4 alert alert-success" role="alert">
         <h4 className="alert-heading">Export ready to download</h4>
         <form
           action={`/export/download/${ex.export_id}/`}
@@ -125,7 +148,7 @@ function renderExport(
   }
   if (ex.status === ExportStatus.failed) {
     return (
-      <div className="mt-4 alert alert-danger" role="alert">
+      <div key={ex.export_id} className="mt-4 alert alert-danger" role="alert">
         <h4 className="alert-heading">Export failed</h4>
         <p>
           There was an error creating an export of your data.
@@ -152,7 +175,7 @@ function renderExport(
     </div>
   ); */
   return (
-    <div className="mt-4 alert alert-info" role="alert">
+    <div key={ex.export_id} className="mt-4 alert alert-info" role="alert">
       <h4 className="alert-heading">
         Export in progress
         <br />

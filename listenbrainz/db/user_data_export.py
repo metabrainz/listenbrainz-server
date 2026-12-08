@@ -15,6 +15,7 @@ def _row_to_dict(row) -> Dict[str, Any]:
         "progress": row.progress,
         "status": row.status,
         "filename": row.filename,
+        "filesize": row.filesize,
         "start_time": row.start_time,
         "end_time": row.end_time,
     }
@@ -29,7 +30,7 @@ def request_user_data_export(db_conn, user_id: int, start_time: int | None = Non
         ON CONFLICT (user_id, type)
               WHERE status = 'waiting' OR status = 'in_progress'
          DO NOTHING
-          RETURNING id, type, available_until, created, progress, status, filename, start_time, end_time
+          RETURNING id, type, available_until, created, progress, status, filename, start_time, end_time, filesize
     """
     result = db_conn.execute(text(query), {
         "user_id": user_id,
