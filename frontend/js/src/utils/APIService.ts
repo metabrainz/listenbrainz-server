@@ -1936,23 +1936,16 @@ export default class APIService {
     displayPreference?: FlairDisplayPreference
   ): Promise<any> => {
     const url = `${this.APIBaseURI}/settings/flair`;
-    const payload: {
-      flair?: Flair;
-      display_preference?: FlairDisplayPreference;
-    } = {};
-    if (flair !== undefined) {
-      payload.flair = flair;
-    }
-    if (displayPreference !== undefined) {
-      payload.display_preference = displayPreference;
-    }
     const response = await this.fetchWithRetry(url, {
       method: "POST",
       headers: {
         Authorization: `Token ${userToken}`,
         "Content-Type": "application/json;charset=UTF-8",
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        flair,
+        display_preference: displayPreference,
+      }),
     });
     await this.checkStatus(response);
     return response.status;

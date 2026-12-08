@@ -91,6 +91,9 @@ export default function FlairsSettings() {
     fetchNagStatus();
   }, [name]);
 
+  const displayPreferenceRef = React.useRef(displayPreference);
+  displayPreferenceRef.current = displayPreference;
+
   const submitFlairPreferences = React.useCallback(
     async (newFlair: Flair) => {
       if (!currentUser?.auth_token) {
@@ -99,14 +102,15 @@ export default function FlairsSettings() {
       }
 
       await APIService.submitFlairPreferences(
-        currentUser?.auth_token,
-        newFlair
+        currentUser.auth_token,
+        newFlair,
+        displayPreferenceRef.current
       );
 
       globalContext.flair = newFlair;
       queryClient.invalidateQueries({ queryKey: ["flair"] });
     },
-    [APIService, currentUser?.auth_token, globalContext, queryClient]
+    [APIService, currentUser?.auth_token, globalContext]
   );
 
   const { triggerAutoSave } = useAutoSave({
@@ -123,7 +127,7 @@ export default function FlairsSettings() {
 
       await APIService.submitFlairPreferences(
         currentUser.auth_token,
-        undefined,
+        selectedFlair,
         newPreference
       );
 
@@ -131,7 +135,7 @@ export default function FlairsSettings() {
       setDisplayPreference(newPreference);
       queryClient.invalidateQueries({ queryKey: ["flair"] });
     },
-    [APIService, currentUser?.auth_token, globalContext]
+    [APIService, currentUser?.auth_token, globalContext, selectedFlair]
   );
   const flairTooltip = (
     <>
@@ -228,8 +232,8 @@ export default function FlairsSettings() {
       </div>
 
       <div className="mb-4">
-        <h4>Other users&apos; flair</h4>
-        <p>Control how flair is displayed for other users across the site.</p>
+        <h4>Flair display preferences</h4>
+        <p>Control how flairs are displayed across the site.</p>
         <div className="form-check mb-2">
           <input
             className="form-check-input"

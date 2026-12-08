@@ -42,17 +42,23 @@ function Username(props: WithLinkProps | WithElementProps) {
     hideFlair ||
     (!ignoreDisplayPreference &&
       flairDisplayPreference === FlairDisplayPreferenceEnum.Disabled);
-  const isNoAnimation =
-    !ignoreDisplayPreference &&
-    flairDisplayPreference === FlairDisplayPreferenceEnum.NoAnimations;
 
   const savedFlairType = useUserFlairs(username);
   const flairType = selectedFlair ?? savedFlairType;
-  const cssClasses = `${otherProps?.className || ""} ${
-    !shouldHideFlair
-      ? `flair ${flairType || ""} ${isNoAnimation ? "flair-no-animation" : ""}`
-      : ""
-  }`;
+
+  let cssClasses = otherProps?.className || "";
+  if (!shouldHideFlair) {
+    cssClasses += " flair";
+    if (flairType) {
+      cssClasses += ` ${flairType}`;
+    }
+    if (
+      !ignoreDisplayPreference &&
+      flairDisplayPreference === FlairDisplayPreferenceEnum.NoAnimations
+    ) {
+      cssClasses += " flair-no-animation";
+    }
+  }
 
   let htmlContent: string | JSX.Element[] = username;
   if (!shouldHideFlair) {
