@@ -157,6 +157,14 @@ class UserSettingsAPITestCase(ListenAPIIntegrationTestCase):
 
         response = self.client.post(
             self.custom_url_for("user_settings_api_v1.update_flair"),
+            json={"flair": 0},
+            headers={"Authorization": f"Token {self.user['auth_token']}"}
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Flair must be a string")
+
+        response = self.client.post(
+            self.custom_url_for("user_settings_api_v1.update_flair"),
             json={"flair": "invalid-flair"},
             headers={"Authorization": f"Token {self.user['auth_token']}"}
         )
@@ -170,6 +178,14 @@ class UserSettingsAPITestCase(ListenAPIIntegrationTestCase):
         )
         self.assert400(response)
         self.assertEqual(response.json["error"], "Display preference must be a string")
+
+        response = self.client.post(
+            self.custom_url_for("user_settings_api_v1.update_flair"),
+            json={"display_preference": ""},
+            headers={"Authorization": f"Token {self.user['auth_token']}"}
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Invalid display_preference: ")
 
         response = self.client.post(
             self.custom_url_for("user_settings_api_v1.update_flair"),
@@ -203,12 +219,31 @@ class UserSettingsAPITestCase(ListenAPIIntegrationTestCase):
 
         response = self.client.post(
             self.custom_url_for("user_settings_api_v1.update_flair"),
-            json={"display_preference": "disabled"},
+            json={"flair": "shake", "display_preference": "disabled"},
             headers={"Authorization": f"Token {self.user['auth_token']}"}
         )
         self.assert200(response)
         flair = db_user_setting.get_flair(self.db_conn, self.user["id"])
-        self.assertEqual(flair, {"flair": "wave", "display_preference": "disabled"})
+        self.assertEqual(flair, {"flair": "shake", "display_preference": "disabled"})
+
+        # UI None option sends an empty string for flair alongside display_preference
+        response = self.client.post(
+            self.custom_url_for("user_settings_api_v1.update_flair"),
+            json={"flair": "", "display_preference": "disabled"},
+            headers={"Authorization": f"Token {self.user['auth_token']}"}
+        )
+        self.assert200(response)
+        flair = db_user_setting.get_flair(self.db_conn, self.user["id"])
+        self.assertEqual(flair, {"flair": None, "display_preference": "disabled"})
+
+        response = self.client.post(
+            self.custom_url_for("user_settings_api_v1.update_flair"),
+            json={"flair": "wave", "display_preference": "all"},
+            headers={"Authorization": f"Token {self.user['auth_token']}"}
+        )
+        self.assert200(response)
+        flair = db_user_setting.get_flair(self.db_conn, self.user["id"])
+        self.assertEqual(flair, {"flair": "wave", "display_preference": "all"})
 
         response = self.client.post(
             self.custom_url_for("user_settings_api_v1.update_flair"),
@@ -217,4 +252,4 @@ class UserSettingsAPITestCase(ListenAPIIntegrationTestCase):
         )
         self.assert200(response)
         flair = db_user_setting.get_flair(self.db_conn, self.user["id"])
-        self.assertEqual(flair, {"flair": None, "display_preference": "disabled"})
+        self.assertEqual(flair, {"flair": None, "display_preference": "all"})

@@ -43,7 +43,7 @@ FLAIR_DISPLAY_PREFERENCES = [
 def update_flair():
     """ Update a given user's flair and flair display preferences
 
-    To remove a user's flair, pass {"flair": null}.
+    To remove a user's flair, pass {"flair": null} or {"flair": ""}.
     To update display preference, pass {"display_preference": "no_animations"}.
     """
     user = validate_auth_header()
@@ -52,27 +52,23 @@ def update_flair():
         raise APIBadRequest("Missing flair or display_preference field")
 
     flair = req_json.get("flair")
-    if "flair" in req_json and flair is not None:
+    if flair is not None and flair != "":
         if not isinstance(flair, str):
             raise APIBadRequest("Flair must be a string")
         if flair not in FLAIR_CHOICES:
             raise APIBadRequest(f"Invalid flair: {flair}")
+    elif "flair" in req_json:
+        # Both "" (from the UI's None option) and null clear the user's flair.
+        flair = ""
 
     display_preference = req_json.get("display_preference")
-    if "display_preference" in req_json and display_preference is not None:
+    if display_preference is not None:
         if not isinstance(display_preference, str):
             raise APIBadRequest("Display preference must be a string")
         if display_preference not in FLAIR_DISPLAY_PREFERENCES:
             raise APIBadRequest(f"Invalid display_preference: {display_preference}")
 
-    db_usersetting.update_flair(
-        db_conn,
-        user["id"],
-        flair=flair if "flair" in req_json else None,
-        update_flair="flair" in req_json,
-        display_preference=display_preference if "display_preference" in req_json else None,
-        update_display_preference="display_preference" in req_json,
-    )
+    db_usersetting.update_flair(db_conn, user["id"], flair, display_preference)
     return jsonify({"success": True})
 
 
