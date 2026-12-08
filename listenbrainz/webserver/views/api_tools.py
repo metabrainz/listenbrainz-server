@@ -44,6 +44,16 @@ MAX_LISTEN_PAYLOAD_SIZE = MAX_LISTEN_SIZE * MAX_LISTENS_PER_REQUEST
 #: The maximum length of a tag
 MAX_TAG_SIZE = 64
 
+#: The maximum allowed length, in UTF-8 bytes, of an individual free-text
+#: metadata field (track_name, artist_name, release_name). These values are
+#: stored in MessyBrainz columns that carry lower() B-tree indexes, and a
+#: PostgreSQL index tuple cannot exceed ~2704 bytes on the default 8 KB page
+#: size. 2000 bytes stays safely below that even for incompressible, non-ASCII
+#: input, while being far larger than any realistic track/artist/release name.
+#: This value is a conservative proposal; maintainers may tune it against the
+#: actual indexed expressions and DB configuration.
+MAX_STRING_SIZE = 2000
+
 #: The maximum number of listens returned in a single GET request.
 MAX_ITEMS_PER_GET = 1000
 
@@ -264,6 +274,9 @@ def validate_basic_metadata(listen, key, required=True):
             if required:
                 raise ListenValidationError(f"field track_metadata.{key} is empty.", listen)
             del listen['track_metadata'][key]
+        elif len(listen['track_metadata'][key].encode('utf-8')) > MAX_STRING_SIZE:
+            raise ListenValidationError(f"field track_metadata.{key} is too long, must be at most "
+                                        f"{MAX_STRING_SIZE} bytes.", listen)
     elif required:
         raise ListenValidationError(f"JSON document does not contain required field track_metadata.{key}.", listen)
 
