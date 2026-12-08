@@ -47,7 +47,6 @@ import {
   durationMsAtom,
   volumeAtom,
   progressMsAtom,
-  updateTimeAtom,
   queueRepeatModeAtom,
   listenSubmittedAtom,
   continuousPlaybackTimeAtom,
@@ -72,6 +71,9 @@ import {
 import useWindowTitle from "./hooks/useWindowTitle";
 import useCrossTabSync from "./hooks/useCrossTabSync";
 import useListenSubmission from "./hooks/useListenSubmission";
+
+const SUBMIT_LISTEN_AFTER_MS = 30000;
+const SUBMIT_LISTEN_UPDATE_INTERVAL = 5000;
 
 export type DataSourceType = {
   name: string;
@@ -200,8 +202,6 @@ export default function BrainzPlayer() {
   const queueRepeatMode = useAtomValue(queueRepeatModeAtom);
 
   // Context Atoms - Setters
-  const setUpdateTime = useSetAtom(updateTimeAtom);
-  const setProgressMs = useSetAtom(progressMsAtom);
   const resetListenSubmitted = useResetAtom(listenSubmittedAtom);
   const resetContinuousPlaybackTime = useResetAtom(continuousPlaybackTimeAtom);
   const setCurrentTrackCoverURL = useSetAtom(currentTrackCoverURLAtom);
@@ -222,7 +222,7 @@ export default function BrainzPlayer() {
   );
 
   // Action Atoms
-  const updatePlayerProgressBar = useSetAtom(setPlaybackTimerAtom);
+  const updatePlaybackTimer = useSetAtom(setPlaybackTimerAtom);
   const addListenToBottomOfQueue = useSetAtom(addListenToBottomOfQueueAtom);
   const replaceQueueAndReset = useSetAtom(replaceQueueAndResetAtom);
   const addOrSkipToListenInQueue = useSetAtom(
@@ -291,10 +291,6 @@ export default function BrainzPlayer() {
   // Constants
   // By how much should we seek in the track?
   const SEEK_TIME_MILLISECONDS = 10000;
-  // Wait X milliseconds between start of song and sending a full listen
-  const SUBMIT_LISTEN_AFTER_MS = 30000;
-  // Check if it's time to submit the listen every X milliseconds
-  const SUBMIT_LISTEN_UPDATE_INTERVAL = 5000;
 
   const {
     spotifyEnabled = true,
@@ -470,37 +466,40 @@ export default function BrainzPlayer() {
   };
   const { stopOtherBrainzPlayers } = useCrossTabSync(pauseCurrentPlayback);
 
-  // eslint-disable-next-line react/sort-comp
-  const debouncedCheckProgressAndSubmitListen = React.useMemo(() => {
-    const checkProgressAndSubmitListen = async () => {
-      const listenWasSubmitted = store.get(listenSubmittedAtom);
-      if (!currentUser?.auth_token || listenWasSubmitted) {
-        return;
-      }
-      const duration = store.get(durationMsAtom);
-      const continuousPlaybackTime = store.get(continuousPlaybackTimeAtom);
-      let playbackTimeRequired = SUBMIT_LISTEN_AFTER_MS;
-      if (duration > 0) {
-        playbackTimeRequired = Math.min(
-          SUBMIT_LISTEN_AFTER_MS,
-          duration - SUBMIT_LISTEN_UPDATE_INTERVAL
-        );
-      }
+  const checkProgressAndSubmitListen = React.useCallback(() => {
+    if (!currentUser?.auth_token || store.get(listenSubmittedAtom)) {
+      return;
+    }
+    const duration = store.get(durationMsAtom);
+    const continuousPlaybackTime = store.get(continuousPlaybackTimeAtom);
+    let playbackTimeRequired = SUBMIT_LISTEN_AFTER_MS;
+    if (duration > 0) {
+      // Keep the existing allowance for the check interval, with a floor for short tracks.
+      playbackTimeRequired = Math.min(
+        SUBMIT_LISTEN_AFTER_MS,
+        Math.max(duration / 2, duration - SUBMIT_LISTEN_UPDATE_INTERVAL)
+      );
+    }
 
-      if (continuousPlaybackTime >= playbackTimeRequired) {
-        submitCurrentListen();
-      }
-    };
-    return debounce(
-      checkProgressAndSubmitListen,
-      SUBMIT_LISTEN_UPDATE_INTERVAL,
-      {
-        leading: false,
-        trailing: true,
-        maxWait: SUBMIT_LISTEN_UPDATE_INTERVAL,
-      }
-    );
+    if (continuousPlaybackTime >= playbackTimeRequired) {
+      submitCurrentListen();
+    }
   }, [currentUser?.auth_token, store, submitCurrentListen]);
+
+  const checkProgressRef = React.useRef(checkProgressAndSubmitListen);
+  React.useLayoutEffect(() => {
+    checkProgressRef.current = checkProgressAndSubmitListen;
+  }, [checkProgressAndSubmitListen]);
+
+  const debouncedCheckProgressAndSubmitListen = React.useMemo(
+    () =>
+      debounce(
+        () => checkProgressRef.current(),
+        SUBMIT_LISTEN_UPDATE_INTERVAL,
+        { maxWait: SUBMIT_LISTEN_UPDATE_INTERVAL }
+      ),
+    []
+  );
 
   const playListen = async (
     listen: BrainzPlayerQueueItem,
@@ -682,16 +681,24 @@ export default function BrainzPlayer() {
     playNextTrack(true);
   };
 
+  const handleTrackEnd = (): void => {
+    if (!isActivatedRef.current) return;
+    updatePlaybackTimer();
+    checkProgressAndSubmitListen();
+    stopPlayerStateTimer();
+    playNextTrack();
+  };
+
   const startPlayerStateTimer = React.useCallback((): void => {
     stopPlayerStateTimer();
     playerStateTimerID.current = setInterval(() => {
-      updatePlayerProgressBar();
+      updatePlaybackTimer();
       debouncedCheckProgressAndSubmitListen();
     }, 400);
   }, [
     debouncedCheckProgressAndSubmitListen,
     stopPlayerStateTimer,
-    updatePlayerProgressBar,
+    updatePlaybackTimer,
   ]);
 
   const failedToPlayTrack = (): void => {
@@ -754,8 +761,7 @@ export default function BrainzPlayer() {
   };
 
   const progressChange = (newProgressMs: number): void => {
-    setProgressMs(newProgressMs);
-    setUpdateTime(performance.now());
+    updatePlaybackTimer(newProgressMs);
   };
 
   const seekToPositionMs = (msTimecode: number): void => {
@@ -905,6 +911,8 @@ export default function BrainzPlayer() {
   /* Listeners for datasource events */
 
   const playerPauseChange = (paused: boolean): void => {
+    // Account for elapsed time using the previous playback state.
+    updatePlaybackTimer();
     setPlayerPaused(paused);
     if (paused) {
       stopPlayerStateTimer();
@@ -1171,7 +1179,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1190,7 +1198,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1208,7 +1216,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1226,7 +1234,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1243,7 +1251,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1260,7 +1268,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}
@@ -1276,7 +1284,7 @@ export default function BrainzPlayer() {
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
-                onTrackEnd={playNextTrack}
+                onTrackEnd={handleTrackEnd}
                 onTrackNotFound={failedToPlayTrack}
                 handleError={handleError}
                 handleWarning={handleWarning}

@@ -1,7 +1,13 @@
 import * as React from "react";
 
 import fetchMock from "jest-fetch-mock";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider as JotaiProvider, createStore } from "jotai";
 import BrainzPlayer from "../../../src/common/brainzplayer/BrainzPlayer";
@@ -116,6 +122,9 @@ const mockPlayer: YT.Player = {
   }),
 };
 
+const testListenEndpoint =
+  "https://listenbrainz.example.invalid/1/submit-listens";
+
 const youtubeAPIPrefix =
   "https://youtube.googleapis.com/youtube/v3/search?part=snippet&q=";
 const youtubeAPIPostfix = "&videoEmbeddable=true&type=video&key=fake-api-key";
@@ -208,14 +217,18 @@ describe("BrainzPlayer", () => {
     fetchMock.enableMocks();
     fetchMock.mockIf(
       (input) =>
+        input.url === testListenEndpoint ||
         input.url.startsWith(
           "https://youtube.googleapis.com/youtube/v3/search"
         ),
-      () => {
-        return Promise.resolve(
-          JSON.stringify({ items: [{ id: { videoId: "123" } }] })
-        );
-      }
+      (input) =>
+        Promise.resolve(
+          JSON.stringify(
+            input.url === testListenEndpoint
+              ? { status: "ok" }
+              : { items: [{ id: { videoId: "123" } }] }
+          )
+        )
     );
   });
 
@@ -372,6 +385,171 @@ describe("BrainzPlayer", () => {
     });
     // Unlike force-play, toggle-play must not pause and then play again
     expect(mockPlayer.playVideo).not.toHaveBeenCalled();
+  });
+
+  describe("short track submission", () => {
+    let restoreOnline: () => void;
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      const online = jest
+        .spyOn(navigator, "onLine", "get")
+        .mockReturnValue(false);
+      restoreOnline = () => online.mockRestore();
+      store = createStore();
+      store.set(currentListenIndexAtom, 0);
+      store.set(currentDataSourceNameAtom, "navidrome");
+    });
+
+    afterEach(() => {
+      restoreOnline();
+      jest.useRealTimers();
+    });
+
+    function renderTrack(duration = 12) {
+      renderWithProviders(
+        <BrainzPlayerWithWrapper
+          additionalContextValues={{
+            currentListen: listen,
+            queue: [listen],
+            isActivated: true,
+          }}
+        />,
+        {
+          ...GlobalContextMock.context,
+          APIService: new APIService("https://listenbrainz.example.invalid"),
+          currentUser: { name: "test-user", auth_token: "test-token" },
+          navidromeAuth: {
+            instance_url: "https://navidrome.example.invalid",
+            md5_auth_token: "test-token",
+            username: "test-user",
+          },
+          userPreferences: {
+            brainzplayer: createBrainzPlayerSettings({
+              navidromeEnabled: true,
+            }),
+          },
+        },
+        { wrapper: ReactQueryWrapper }
+      );
+
+      const audio = screen
+        .getByTestId("navidrome-player")
+        .querySelector("audio")!;
+      Object.defineProperty(audio, "duration", { value: duration });
+      fireEvent.loadedMetadata(audio);
+      fireEvent.timeUpdate(audio);
+      return audio;
+    }
+
+    function submittedListens() {
+      return fetchMock.mock.calls
+        .filter(([url]) => String(url) === testListenEndpoint)
+        .map(([, options]) => JSON.parse(String(options?.body)))
+        .filter(({ listen_type }) => listen_type === "single");
+    }
+
+    test.each([
+      [4, 200],
+      [12, 100],
+      [12, 200],
+      [12, 800],
+      [40, 200],
+    ])(
+      "submits a completed %i-second track once with %i ms progress updates",
+      async (duration, interval) => {
+        const audio = renderTrack(duration);
+        fireEvent.play(audio);
+
+        await act(async () => {
+          for (
+            let elapsed = interval;
+            elapsed <= duration * 1000;
+            elapsed += interval
+          ) {
+            jest.advanceTimersByTime(interval);
+            audio.currentTime = elapsed / 1000;
+            fireEvent.timeUpdate(audio);
+          }
+          fireEvent.ended(audio);
+        });
+
+        expect(submittedListens()).toEqual([
+          {
+            listen_type: "single",
+            payload: [
+              expect.objectContaining({
+                track_metadata: expect.objectContaining({
+                  track_name: "Bird's Lament",
+                }),
+              }),
+            ],
+          },
+        ]);
+      }
+    );
+
+    test.each(["before playback", "during a pause"])(
+      "does not count time spent idle %s when seeking to the end",
+      async (when) => {
+        const audio = renderTrack();
+        if (when === "during a pause") {
+          fireEvent.play(audio);
+          act(() => jest.advanceTimersByTime(400));
+          fireEvent.pause(audio);
+        }
+
+        await act(async () => {
+          jest.advanceTimersByTime(8000);
+          fireEvent.play(audio);
+          audio.currentTime = 10;
+          fireEvent.timeUpdate(audio);
+          jest.advanceTimersByTime(2000);
+          fireEvent.ended(audio);
+        });
+
+        expect(submittedListens()).toEqual([]);
+      }
+    );
+
+    test("does not count a seek or paused time when skipping a short track", async () => {
+      const audio = renderTrack();
+      fireEvent.play(audio);
+
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+        fireEvent.pause(audio);
+        jest.advanceTimersByTime(10000);
+        audio.currentTime = 11;
+        fireEvent.timeUpdate(audio);
+        fireEvent.click(screen.getByTestId("bp-next-button"));
+      });
+
+      expect(submittedListens()).toEqual([]);
+    });
+
+    test("does not submit a listen when playback fails to start", async () => {
+      const audio = renderTrack();
+
+      await act(async () => {
+        fireEvent.error(audio);
+      });
+
+      expect(submittedListens()).toEqual([]);
+    });
+
+    test("does not submit a four-second track after less than a second of playback", async () => {
+      const audio = renderTrack(4);
+      fireEvent.play(audio);
+
+      await act(async () => {
+        jest.advanceTimersByTime(800);
+        fireEvent.pause(audio);
+        jest.advanceTimersByTime(5500);
+      });
+
+      expect(submittedListens()).toEqual([]);
+    });
   });
 
   describe("Queue", () => {
