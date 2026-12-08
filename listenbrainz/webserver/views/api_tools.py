@@ -206,6 +206,9 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
     validate_basic_metadata(listen, "release_name", required=False)
 
     if 'additional_info' in listen['track_metadata']:
+        if not isinstance(listen['track_metadata']['additional_info'], dict):
+            raise ListenValidationError("track_metadata.additional_info must be an object.", listen)
+
         # Tags
         if 'tags' in listen['track_metadata']['additional_info']:
             tags = listen['track_metadata']['additional_info']['tags']
@@ -437,6 +440,25 @@ def get_non_negative_param(param, default=None):
 
         if value < 0:
             raise APIBadRequest("'{}' should be a non-negative integer".format(param))
+    return value
+
+
+def get_positive_param(param, default=None):
+    """ Gets the value of a request parameter, validating that it is a positive integer (> 0).
+
+    Args:
+        param (str): the parameter to get
+        default: the value to return if the parameter doesn't exist in the request
+    """
+    value = request.args.get(param, default)
+    if value is not None:
+        try:
+            value = int(value)
+        except ValueError:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
+
+        if value <= 0:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
     return value
 
 

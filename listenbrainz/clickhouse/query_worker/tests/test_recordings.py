@@ -3,6 +3,7 @@ from unittest.mock import patch
 from uuid import UUID
 
 import pyarrow.parquet as pq
+from freezegun import freeze_time
 
 from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
 from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
@@ -60,13 +61,13 @@ class RecordingsTestCase(ActivityTestCase):
         groups = check_group_counts()
         self.assertEqual(groups[-1], ((True, UUID(group)), 2))
         self.assertEqual(len(groups), 2)
-        doc = couchdb.fetch_exact_data(self.refresh(["all_time"])[-1]["database"], "1")
+        doc = couchdb.fetch_exact_data(self.database_for(self.refresh(["all_time"])[-1]), "1")
         self.assertEqual(doc["count"], 3)
         self.assertEqual({row["release_mbid"] for row in doc["data"]}, {release, reissue, None})
         self.client.command("TRUNCATE TABLE release_metadata_cache")
         delete_matching_listens(self.client, "listens", f"release_mbid = '{release}'", LIVE_STREAM)
         self.assertEqual(check_group_counts()[-1], ((True, UUID(group)), 1))
-        doc = couchdb.fetch_exact_data(self.refresh(["all_time"])[-1]["database"], "1")
+        doc = couchdb.fetch_exact_data(self.database_for(self.refresh(["all_time"])[-1]), "1")
         self.assertEqual({row["release_mbid"] for row in doc["data"]}, {reissue, None})
 
     def test_refresh_pins_cover_art_and_distinguishes_missing_mbids(self):
@@ -80,7 +81,7 @@ class RecordingsTestCase(ActivityTestCase):
             (1, '2024-01-15', 'Song', 'Artist', '{release}'), (1, '2024-01-15', 'Song', 'Artist', NULL),
             (2, '2024-02-01', 'Newer', 'Artist', NULL)
         """)
-        with patch.object(type(self.connection), "from_config", return_value=self.connection):
+        with freeze_time("2024-02-10"), patch.object(type(self.connection), "from_config", return_value=self.connection):
             messages = recordings(["month", "all_time"])
             self.assertEqual(next(messages)["type"], "clk_recordings_start")
             self.client.command(f"TRUNCATE TABLE {table.name}")
@@ -89,7 +90,7 @@ class RecordingsTestCase(ActivityTestCase):
                 self.assertEqual(doc["count"], 2)
                 self.assertEqual([(r["release_mbid"], r["caa_id"], r["caa_release_mbid"]) for r in doc["data"]],
                                  [(release, 8201679314, release), (None, None, None)])
-        doc = couchdb.fetch_exact_data(self.refresh(["all_time"])[-1]["database"], "1")
+        doc = couchdb.fetch_exact_data(self.database_for(self.refresh(["all_time"])[-1]), "1")
         self.assertEqual([r["caa_id"] for r in doc["data"]], [None, None])
 
     def test_backfill_corrections_deletions_and_case_insensitive_identity(self):
@@ -114,8 +115,9 @@ class RecordingsTestCase(ActivityTestCase):
         columns = self.client.query("SELECT * FROM user_recording_stats_daily LIMIT 0").column_names
         self.assertEqual(tuple(columns), ("user_id", "day", "recording_id", "release_group_id", "listen_count"))
         self.assert_hourly_counts_match_listens()
-        january, all_time = (m for m in self.refresh(["month", "all_time"]) if m["type"] == "clk_recordings")
-        doc = couchdb.fetch_exact_data(january["database"], "1")
+        with freeze_time("2024-02-10"):
+            january, all_time = (m for m in self.refresh(["month", "all_time"]) if m["type"] == "clk_recordings")
+        doc = couchdb.fetch_exact_data(self.database_for(january), "1")
         self.assertEqual(doc["count"], 4)
         self.assertEqual([row["listen_count"] for row in doc["data"]], [2, 1, 1, 1])
         self.assertEqual(doc["data"][0], {
@@ -123,8 +125,8 @@ class RecordingsTestCase(ActivityTestCase):
             "release_name": "album", "release_mbid": release, "artists": None,
             "caa_id": None, "caa_release_mbid": None, "listen_count": 2,
         })
-        self.assertIsNone(couchdb.fetch_exact_data(january["database"], "2"))
-        self.assertIsNone(couchdb.fetch_exact_data(all_time["database"], "2")["data"][0]["release_name"])
+        self.assertIsNone(couchdb.fetch_exact_data(self.database_for(january), "2"))
+        self.assertIsNone(couchdb.fetch_exact_data(self.database_for(all_time), "2")["data"][0]["release_name"])
 
         self.client.command("CREATE TABLE correction AS listens")
         self.client.command("""
@@ -134,7 +136,7 @@ class RecordingsTestCase(ActivityTestCase):
         merge_staged_listens(self.client, "correction")
         merge_staged_listens(self.client, "correction")
         delete_matching_listens(self.client, "listens", "recording_name = 'Fixed'", LIVE_STREAM)
-        database = self.refresh(["all_time"])[-1]["database"]
+        database = self.database_for(self.refresh(["all_time"])[-1])
         doc = couchdb.fetch_exact_data(database, "1")
         self.assertEqual(doc["count"], 4)
         self.assertEqual([(row["track_name"], row["listen_count"]) for row in doc["data"]], [("Song", 1)] * 4)
@@ -147,7 +149,7 @@ class RecordingsTestCase(ActivityTestCase):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at, recording_name) VALUES (2, '2024-01-01', 'Unknown')
         """)
-        database = self.refresh(["all_time"])[-1]["database"]
+        database = self.database_for(self.refresh(["all_time"])[-1])
         doc = couchdb.fetch_exact_data(database, "1")
         self.assertEqual(doc["count"], 1003)
         self.assertEqual([row["track_name"] for row in doc["data"]], sorted(map(str, range(1003)), reverse=True)[:1000])

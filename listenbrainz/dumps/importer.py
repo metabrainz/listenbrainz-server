@@ -120,6 +120,9 @@ def _update_sequences():
     current_app.logger.info('Updating playlist.playlist_recording_id_seq...')
     _update_sequence(db.engine, 'playlist.playlist_recording_id_seq', 'playlist.playlist_recording')
 
+    current_app.logger.info('Updating playlist.playlist_tag_id_seq...')
+    _update_sequence(db.engine, 'playlist.playlist_tag_id_seq', 'playlist.playlist_tag')
+
 
 def import_postgres_dump(private_dump_archive_path=None,
                          public_dump_archive_path=None,

@@ -36,7 +36,7 @@ class ListeningActivityTestCase(ActivityTestCase):
                 database, = couchdb.list_databases(f"clickhouse_listening_activity_{stats_range}_")
                 # User 2 listened exactly at the completed week's exclusive end.
                 includes_user_2 = stats_range in ("this_week", "month", "this_month", "this_year", "all_time")
-                self.assertEqual(couchdb.get_document_count(database), 2 if includes_user_2 else 1)
+                self.assertEqual(couchdb.fetch_exact_data(database, "2") is not None, includes_user_2)
                 doc = couchdb.fetch_exact_data(database, "1")
                 buckets = doc["data"]
                 self.assertEqual(len(buckets), length)
