@@ -62,6 +62,21 @@ describe("Username component flair display preferences", () => {
     expect(userElement.className).toContain("flair wave");
     expect(userElement.className).not.toContain("flair-no-animation");
   });
+
+  it("preserves custom className across flair display preferences", () => {
+    renderWithProviders(
+      <ReactQueryWrapper>
+        <Username
+          username="testuser"
+          selectedFlair={FlairEnum.Wave}
+          className="custom-class"
+        />
+      </ReactQueryWrapper>,
+      { flairDisplayPreference: FlairDisplayPreferenceEnum.Disabled }
+    );
+    const userElement = screen.getByTitle("testuser");
+    expect(userElement.className).toBe("custom-class");
+  });
 });
 
 describe("FlairsExplanationButton component", () => {
