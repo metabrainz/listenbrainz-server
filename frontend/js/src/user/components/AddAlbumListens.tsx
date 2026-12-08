@@ -226,14 +226,19 @@ const AddAlbumListens = forwardRef(function AddAlbumListens(
             [...prevSelectedTracks, ...tracks],
             "id"
           );
-          newSelection = sortBy(dedupedSelection, "position");
+          // Keep the release order, track positions repeat on each medium
+          newSelection = sortByArray({
+            source: dedupedSelection,
+            by: allTracks.map((t) => t.id),
+            sourceTransformer: (t) => t.id,
+          });
         } else {
           newSelection = without(prevSelectedTracks, ...tracks);
         }
         return newSelection;
       });
     },
-    []
+    [allTracks]
   );
 
   const allDurations = selectedAlbum?.media.flatMap((medium) =>

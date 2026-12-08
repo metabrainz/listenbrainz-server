@@ -1,6 +1,6 @@
 /* eslint-disable jsx-a11y/anchor-is-valid,camelcase */
 
-import { findIndex } from "lodash";
+import { chunk, findIndex, uniqBy } from "lodash";
 import * as React from "react";
 
 import {
@@ -47,6 +47,7 @@ import {
   removeTrackFromAmbientQueueAtom,
   setAmbientQueueAtom,
 } from "../common/brainzplayer/BrainzPlayerAtoms";
+import AddAlbumModal, { AddAlbumModalResult } from "./components/AddAlbumModal";
 
 export type PlaylistPageProps = {
   playlist: JSPFObject & {
@@ -60,6 +61,10 @@ export interface PlaylistPageState {
   playlist: JSPFPlaylist;
   loading: boolean;
 }
+
+// The server rejects requests with more recordings than this
+// (MAX_RECORDINGS_PER_ADD in playlist_api.py)
+const MAX_TRACKS_PER_ADD = 100;
 
 const makeJSPFTrack = (trackMetadata: TrackMetadata): JSPFTrack => {
   return {
@@ -279,6 +284,91 @@ export default function PlaylistPage() {
       revalidator.revalidate();
     } catch (error) {
       handleError(error);
+    }
+  };
+
+  // Lets the user pick tracks from an album, then adds the ones not already there
+  const addAlbum = async (urlOrMBID: string): Promise<void> => {
+    searchInputRef.current?.reset();
+    if (!currentUser?.auth_token) {
+      alertMustBeLoggedIn();
+      return;
+    }
+    if (!hasRightToEdit()) {
+      alertNotAuthorized();
+      return;
+    }
+
+    const result = await NiceModal.show<AddAlbumModalResult | undefined, any>(
+      AddAlbumModal,
+      { initialText: urlOrMBID }
+    );
+    if (!result) {
+      return;
+    }
+    if ("recordingURL" in result) {
+      searchInputRef.current?.triggerSearch(result.recordingURL);
+      return;
+    }
+
+    const existingMBIDs = new Set(
+      playlist.track.map(getRecordingMBIDFromJSPFTrack)
+    );
+    const newTracks = uniqBy(
+      result.tracks.map((trackMetadata) => {
+        const jspfTrack = makeJSPFTrack(trackMetadata);
+        jspfTrack.id = getRecordingMBIDFromJSPFTrack(jspfTrack);
+        return jspfTrack;
+      }),
+      "id"
+    ).filter((track) => !existingMBIDs.has(track.id!));
+    const skippedCount = result.tracks.length - newTracks.length;
+    if (!newTracks.length) {
+      toast.info(
+        <ToastMsg
+          title="Nothing to add"
+          message="All the selected tracks are already in the playlist"
+        />,
+        { toastId: "added-album" }
+      );
+      return;
+    }
+
+    let addedCount = 0;
+    try {
+      // One batch after the other, to keep the track order
+      await chunk(newTracks, MAX_TRACKS_PER_ADD).reduce(
+        async (previousBatch, batch) => {
+          await previousBatch;
+          await APIService.addPlaylistItems(
+            currentUser.auth_token!,
+            getPlaylistId(playlist),
+            batch
+          );
+          addedCount += batch.length;
+        },
+        Promise.resolve()
+      );
+      toast.success(
+        <ToastMsg
+          title="Added tracks"
+          message={`Added ${addedCount}, skipped ${skippedCount} duplicates`}
+        />,
+        { toastId: "added-album" }
+      );
+    } catch (error) {
+      handleError(error);
+    }
+
+    // Even if a later batch failed, show the tracks that were saved
+    if (addedCount) {
+      const addedTracks = newTracks.slice(0, addedCount);
+      addedTracks.forEach((track) => addListenToBottomOfAmbientQueue(track));
+      emitPlaylistChanged({
+        ...playlist,
+        track: [...playlist.track, ...addedTracks],
+      });
+      revalidator.revalidate();
     }
   };
 
@@ -613,12 +703,15 @@ export default function PlaylistPage() {
             <Card className="listen-card row" id="add-track">
               <span>
                 <FontAwesomeIcon icon={faPlusCircle as IconProp} />
-                &nbsp;&nbsp;Add a track
+                &nbsp;&nbsp;Add tracks
               </span>
               <SearchTrackOrMBID
                 ref={searchInputRef}
                 autofocus={false}
                 onSelectRecording={addTrack}
+                switchMode={addAlbum}
+                onUnknownMBID={addAlbum}
+                placeholder="Track name, or track/release URL or MBID"
                 expectedPayload="trackmetadata"
               />
             </Card>
