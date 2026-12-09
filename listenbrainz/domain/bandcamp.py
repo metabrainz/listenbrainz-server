@@ -122,6 +122,51 @@ class BandcampService:
                     user_id, (time.monotonic() - started) * 1000)
         return auth
 
+    def search(self, user_id, query):
+        """Search only the current user's collection; never accept a client URL or credentials."""
+        auth = self.get_user(user_id)
+        if not auth:
+            raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
+        params = {
+            "u": auth["username"], "t": auth["md5_auth_token"], "s": auth["salt"],
+            "v": "1.16.1", "c": "listenbrainz", "f": "json", "query": query,
+            "artistCount": 0, "artistOffset": 0, "albumCount": 0, "albumOffset": 0,
+            "songCount": 50, "songOffset": 0,
+        }
+        try:
+            response = requests.get(f"{BANDCAMP_SUBSONIC_URL}/rest/search3.view", params=params, timeout=10)
+        except requests.RequestException as error:
+            logger.warning("Bandcamp search failed user_id=%s stage=request exception_type=%s",
+                           user_id, type(error).__name__)
+            raise ExternalServiceAPIError("Could not reach Bandcamp to search your collection.") from None
+        if not response.ok:
+            logger.warning("Bandcamp search failed user_id=%s stage=http http_status=%s response_bytes=%d",
+                           user_id, response.status_code, len(response.content))
+            if response.status_code in {401, 403}:
+                raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
+            raise ExternalServiceAPIError(f"Bandcamp search returned HTTP {response.status_code}. Please try again.")
+        try:
+            payload = response.json()
+        except ValueError:
+            logger.warning("Bandcamp search failed user_id=%s stage=invalid_json", user_id)
+            raise ExternalServiceAPIError("Bandcamp returned an invalid search response.") from None
+        result = payload.get("subsonic-response") if isinstance(payload, dict) else None
+        if not isinstance(result, dict) or result.get("status") != "ok":
+            error = result.get("error") if isinstance(result, dict) else None
+            code = error.get("code") if isinstance(error, dict) else None
+            code = code if type(code) is int else None
+            logger.warning("Bandcamp search failed user_id=%s stage=subsonic_error subsonic_error_code=%s", user_id, code)
+            if code in {40, 41, 42, 43, 44}:
+                raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
+            raise ExternalServiceAPIError("Bandcamp could not search your collection. Please try again.")
+        search_result = result.get("searchResult3")
+        songs = search_result.get("song", []) if isinstance(search_result, dict) else None
+        if not isinstance(songs, list) or any(not isinstance(song, dict) for song in songs):
+            logger.warning("Bandcamp search failed user_id=%s stage=invalid_songs", user_id)
+            raise ExternalServiceAPIError("Bandcamp returned an invalid search response.")
+        # Return only player metadata, not arbitrary fields or upstream error bodies.
+        fields = {"id", "title", "artist", "album", "albumId", "duration", "coverArt"}
+        return [{key: value for key, value in song.items() if key in fields} for song in songs[:50]]
 
     def remove_user(self, user_id):
         external_service_oauth.delete_token(db_conn, user_id, self.service, remove_import_log=True)
