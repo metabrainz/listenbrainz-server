@@ -645,6 +645,17 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
 
+    def test_invalid_tags_shape(self):
+        with open(self.path_to_data_file('valid_playing_now.json'), 'r') as f:
+            payload = json.load(f)
+
+        for tags in (None, 'rock', {'tag': 'rock'}, [1], [['rock']]):
+            with self.subTest(tags=tags):
+                payload['payload'][0]['track_metadata']['additional_info'] = {'tags': tags}
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertIn('track_metadata.additional_info.tags', response.json['error'])
+
     def test_missing_track_metadata(self):
         """ Test for invalid submission in which a listen does not contain track_metadata field """
         with open(self.path_to_data_file('invalid_listen_missing_track_metadata.json'), 'r') as f:
@@ -671,6 +682,25 @@ class APITestCase(ListenAPIIntegrationTestCase):
                 response = self.send_data(payload)
                 self.assert400(response)
                 self.assertEqual(response.json['error'], "track_metadata.additional_info must be an object.")
+
+    def test_non_object_listen(self):
+        for listen_type in ('single', 'import', 'playing_now'):
+            for listen in (1, 'track', ['track']):
+                with self.subTest(listen_type=listen_type, listen=listen):
+                    response = self.send_data({'listen_type': listen_type, 'payload': [listen]})
+                    self.assert400(response)
+                    self.assertEqual(response.json['error'], 'Listen must be an object.')
+
+    def test_non_object_track_metadata(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        for track_metadata in ([], 'track', 1):
+            with self.subTest(track_metadata=track_metadata):
+                payload['payload'][0]['track_metadata'] = track_metadata
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertEqual(response.json['error'], 'track_metadata must be an object.')
 
     def test_nan_in_json(self):
         """ Test for invalid submission in which a listen has null listened_at field """
@@ -900,6 +930,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
         """ Test mbid fields with [], "", null values are dropped without error """
         with open(self.path_to_data_file('invalid_mbid_listens.json'), 'r') as f:
             payload = json.load(f)
+        payload['payload'][1]['track_metadata']['additional_info']['artist_mbids'].extend([False, 0])
         response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
@@ -917,6 +948,19 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertNotIn("release_mbid", additional_info)
         self.assertNotIn("work_mbids", additional_info)
         self.assertEqual("2cfad207-3f55-4aec-8120-86cf66e34d59", additional_info["release_group_mbid"])
+
+    def test_invalid_mbid_array_shape(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        mbid = 'ac4f356f-23e5-40ab-990e-da7e34b65d6e'
+        for key in ('artist_mbids', 'work_mbids'):
+            for value in (mbid, {mbid: 'example'}, [1]):
+                with self.subTest(key=key, value=value):
+                    payload['payload'][0]['track_metadata']['additional_info'] = {key: value}
+                    response = self.send_data(payload)
+                    self.assert400(response)
+                    self.assertIn(key, response.json['error'])
 
     def test_similar_users(self):
 
