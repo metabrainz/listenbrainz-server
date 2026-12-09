@@ -12,6 +12,23 @@ incremental import to catch up with subsequent dumps.
 Run one import or schema initialization at a time. Import preparation removes
 leftover staging tables. See :doc:`../maintainers/dumps` for operational details.
 
+.. _analytics-listen-recording-selection:
+
+Recording selection for analytics
+---------------------------------
+
+ClickHouse uses the recording metadata in the full or incremental Parquet dump.
+For each listen, the exporter first selects the user's manual mapping, the
+automatic mapping, or a mapping from other users, in that order. If the selected
+mapping has a cached artist credit ID, the exporter uses its recording, artist,
+and release metadata together. Otherwise it falls back to the submitted metadata
+as a whole, including any submitted recording MBID.
+
+The listen history API and personal listen history exports give a submitted
+recording MBID first priority. A listen with a conflicting submitted MBID and
+mapping can therefore appear under different recordings in history and analytics,
+even after a full analytics import.
+
 Staging and publication
 -----------------------
 
