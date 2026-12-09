@@ -734,6 +734,24 @@ def music_services_connect(service_name: str):
     return jsonify({"totalLfmListens": total_listens})
 
 
+@settings_bp.post('/music-services/bandcamp/search/')
+@api_login_required
+def bandcamp_search():
+    data = request.get_json()
+    query = data.get("query") if isinstance(data, dict) else None
+    if not isinstance(query, str) or not query.strip() or len(query) > 512:
+        raise APIBadRequest("A Bandcamp search query of 1 to 512 characters is required.")
+    try:
+        songs = BandcampService().search(current_user.id, query.strip())
+    except ExternalServiceInvalidGrantError as error:
+        raise APIUnauthorized(str(error)) from None
+    except ExternalServiceAPIError as error:
+        raise APIServiceUnavailable(str(error)) from None
+    response = jsonify({"songs": songs})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @settings_bp.post('/music-services/<service_name>/disconnect/')
 @api_login_required
 def music_services_disconnect(service_name: str):
