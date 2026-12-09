@@ -26,6 +26,9 @@ import { dataSourcesInfo } from "../../brainzplayer/BrainzPlayerSettings";
 type MusicServicesLoaderData = {
   user_has_email: boolean;
   current_spotify_permissions: string;
+  current_spotify_settings?: {
+    external_user_id?: string;
+  };
   current_critiquebrainz_permissions: string;
   current_soundcloud_permissions: string;
   current_apple_permissions: string;
@@ -637,6 +640,23 @@ export default function MusicServices() {
               aria-label="Close"
             />
           </div>
+          {isConnected("spotify") &&
+            loaderData.current_spotify_settings?.external_user_id && (
+              <p>
+                Connected to the Spotify account{" "}
+                <a
+                  href={`https://open.spotify.com/user/${encodeURIComponent(
+                    loaderData.current_spotify_settings.external_user_id
+                  )}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  {loaderData.current_spotify_settings.external_user_id}
+                </a>
+                . To connect a different account, disable Spotify and connect
+                again: Spotify will ask which account to use.
+              </p>
+            )}
 
           <div className="music-service-selection">
             <form onSubmit={(e) => e.preventDefault}>

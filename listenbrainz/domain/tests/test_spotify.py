@@ -150,6 +150,12 @@ class SpotifyServiceTestCase(NonAPIIntegrationTestCase):
         self.assertEqual(user['refresh_token'], 'old-refresh-token')
         self.assertIsNotNone(user['last_updated'])
 
+    def test_get_authorize_url_asks_for_approval(self):
+        """ Spotify must show its approval page, so that users can pick another account. """
+        url = self.service.get_authorize_url(["user-read-recently-played"], state="some-state")
+        self.assertIn("show_dialog=True", url)
+        self.assertIn("state=some-state", url)
+
     @mock.patch.object(spotipy.Spotify, 'current_user')
     @mock.patch('time.time')
     def test_add_new_user(self, mock_time, mock_current_user):
