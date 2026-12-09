@@ -2,6 +2,7 @@ import * as React from "react";
 import { union } from "lodash";
 import {
   faSpotify,
+  faBandcamp,
   faApple,
   faSoundcloud,
   faYoutube,
@@ -12,6 +13,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { toast } from "react-toastify";
 import { ReactSortable } from "react-sortablejs";
 import { faGripLines } from "@fortawesome/free-solid-svg-icons";
+import { hasBandcampCredentials } from "../../utils/bandcamp";
 import Switch from "../../components/Switch";
 import Tooltip from "../../components/Tooltip";
 import GlobalAppContext from "../../utils/GlobalAppContext";
@@ -58,6 +60,11 @@ export const dataSourcesInfo = {
     icon: faFunkwhale,
     color: "#009FE3",
   },
+  bandcamp: {
+    name: "Bandcamp",
+    icon: faBandcamp,
+    color: "#1da0c3",
+  },
   navidrome: {
     name: "Navidrome",
     icon: faNavidrome,
@@ -74,6 +81,7 @@ export const defaultDataSourcesPriority = [
   "soundcloud",
   "funkwhale",
   "navidrome",
+  "bandcamp",
   "youtube",
   "internetArchive",
 ] as DataSourceKey[];
@@ -89,6 +97,7 @@ function BrainzPlayerSettings() {
     appleAuth,
     funkwhaleAuth,
     navidromeAuth,
+    bandcampAuth,
     APIService,
     currentUser,
     userPreferences,
@@ -110,6 +119,9 @@ function BrainzPlayerSettings() {
     funkwhaleEnabled:
       userPreferences?.brainzplayer?.funkwhaleEnabled ??
       FunkwhalePlayer.hasPermissions(funkwhaleAuth),
+    bandcampEnabled:
+      userPreferences?.brainzplayer?.bandcampEnabled ??
+      hasBandcampCredentials(bandcampAuth),
     navidromeEnabled:
       userPreferences?.brainzplayer?.navidromeEnabled ??
       Boolean(navidromeAuth?.instance_url),
@@ -130,6 +142,7 @@ function BrainzPlayerSettings() {
     internetArchiveEnabled,
     funkwhaleEnabled,
     navidromeEnabled,
+    bandcampEnabled = false,
     brainzplayerEnabled,
     notificationsEnabled,
     dataSourcesPriority,
@@ -518,6 +531,58 @@ function BrainzPlayerSettings() {
             <small>
               Navidrome is a self-hosted music streaming server. You will need
               to connect a Navidrome instance.
+              <br />
+              Sign in on the{" "}
+              <Link to="/settings/music-services/details/">
+                &quot;connect services&quot; page
+              </Link>
+            </small>
+          </div>
+        </Tooltip>
+        <Tooltip
+          id="login-first"
+          delay={{ show: 0, hide: 500 }}
+          trigger={getLoginFirstTooltipTrigger(
+            bandcampEnabled || hasBandcampCredentials(bandcampAuth)
+          )}
+          tooltip={loginFirstTooltip}
+        >
+          <div className="mb-4">
+            <Switch
+              id="enable-bandcamp"
+              value="bandcamp"
+              disabled={
+                !bandcampEnabled && !hasBandcampCredentials(bandcampAuth)
+              }
+              checked={bandcampEnabled}
+              onChange={() =>
+                updateSettings((prev) => ({
+                  ...prev,
+                  bandcampEnabled: !prev.bandcampEnabled,
+                }))
+              }
+              switchLabel={
+                <span
+                  className={`text-brand ${
+                    !bandcampEnabled ? "text-muted" : ""
+                  }`}
+                >
+                  <span>
+                    <FontAwesomeIcon
+                      icon={faBandcamp}
+                      color={
+                        bandcampEnabled ? dataSourcesInfo.bandcamp.color : ""
+                      }
+                    />
+                  </span>
+                  <span>&nbsp;Bandcamp</span>
+                </span>
+              }
+            />
+            <br />
+            <small>
+              Play music from your Bandcamp collection using Subsonic
+              credentials.
               <br />
               Sign in on the{" "}
               <Link to="/settings/music-services/details/">
