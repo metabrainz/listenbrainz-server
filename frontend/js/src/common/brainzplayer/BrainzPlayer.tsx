@@ -33,7 +33,9 @@ import YoutubePlayer from "./YoutubePlayer";
 import AppleMusicPlayer from "./AppleMusicPlayer";
 import InternetArchivePlayer from "./InternetArchivePlayer";
 import FunkwhalePlayer from "./FunkwhalePlayer";
+import type SubsonicPlayer from "./SubsonicPlayer";
 import NavidromePlayer from "./NavidromePlayer";
+import BandcampPlayer from "./BandcampPlayer";
 import {
   DataSourceKey,
   defaultDataSourcesPriority,
@@ -93,7 +95,7 @@ export type DataSourceTypes =
   | AppleMusicPlayer
   | InternetArchivePlayer
   | FunkwhalePlayer
-  | NavidromePlayer;
+  | SubsonicPlayer;
 
 export type DataSourceProps = {
   volume?: number;
@@ -147,6 +149,9 @@ function isListenFromDatasource(
   if (datasource instanceof FunkwhalePlayer) {
     return FunkwhalePlayer.isListenFromThisService(listen);
   }
+  if (datasource instanceof BandcampPlayer) {
+    return BandcampPlayer.isListenFromThisService(listen);
+  }
   if (datasource instanceof NavidromePlayer) {
     return NavidromePlayer.isListenFromThisService(listen);
   }
@@ -168,6 +173,7 @@ export default function BrainzPlayer() {
     appleAuth,
     funkwhaleAuth,
     navidromeAuth,
+    bandcampAuth,
     userPreferences,
   } = globalAppContext;
 
@@ -301,6 +307,7 @@ export default function BrainzPlayer() {
     appleMusicEnabled = true,
     funkwhaleEnabled = true,
     navidromeEnabled = true,
+    bandcampEnabled = true,
     soundcloudEnabled = true,
     youtubeEnabled = true,
     internetArchiveEnabled = true,
@@ -317,6 +324,8 @@ export default function BrainzPlayer() {
       internetArchiveEnabled === false &&
       funkwhaleEnabled === false &&
       navidromeEnabled === false &&
+      (bandcampEnabled === false ||
+        !BandcampPlayer.hasPermissions(bandcampAuth)) &&
       appleMusicEnabled === false);
 
   const enabledDataSources = [
@@ -330,6 +339,9 @@ export default function BrainzPlayer() {
     navidromeEnabled &&
       NavidromePlayer.hasPermissions(navidromeAuth) &&
       "navidrome",
+    bandcampEnabled &&
+      BandcampPlayer.hasPermissions(bandcampAuth) &&
+      "bandcamp",
     soundcloudEnabled &&
       SoundcloudPlayer.hasPermissions(soundcloudAuth) &&
       "soundcloud",
@@ -353,6 +365,7 @@ export default function BrainzPlayer() {
   const internetArchivePlayerRef = React.useRef<InternetArchivePlayer>(null);
   const funkwhalePlayerRef = React.useRef<FunkwhalePlayer>(null);
   const navidromePlayerRef = React.useRef<NavidromePlayer>(null);
+  const bandcampPlayerRef = React.useRef<BandcampPlayer>(null);
   const dataSourceRefs: Array<React.RefObject<
     DataSourceTypes
   >> = React.useMemo(() => {
@@ -376,6 +389,9 @@ export default function BrainzPlayer() {
           break;
         case "funkwhale":
           dataSources.push(funkwhalePlayerRef);
+          break;
+        case "bandcamp":
+          dataSources.push(bandcampPlayerRef);
           break;
         case "navidrome":
           dataSources.push(navidromePlayerRef);
@@ -1099,6 +1115,12 @@ export default function BrainzPlayer() {
       invalidateDataSource(navidromePlayerRef.current);
     }
     if (
+      !BandcampPlayer.hasPermissions(bandcampAuth) &&
+      bandcampPlayerRef?.current
+    ) {
+      invalidateDataSource(bandcampPlayerRef.current);
+    }
+    if (
       !AppleMusicPlayer.hasPermissions(appleAuth) &&
       appleMusicPlayerRef?.current
     ) {
@@ -1116,7 +1138,14 @@ export default function BrainzPlayer() {
       stopPlayerStateTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spotifyAuth, soundcloudAuth, navidromeAuth, appleAuth, funkwhaleAuth]);
+  }, [
+    spotifyAuth,
+    soundcloudAuth,
+    navidromeAuth,
+    bandcampAuth,
+    appleAuth,
+    funkwhaleAuth,
+  ]);
 
   const { pathname } = useLocation();
 
@@ -1267,6 +1296,24 @@ export default function BrainzPlayer() {
                 handleSuccess={handleSuccess}
               />
             )}
+            {bandcampEnabled !== false &&
+              BandcampPlayer.hasPermissions(bandcampAuth) && (
+                <BandcampPlayer
+                  volume={volume}
+                  onInvalidateDataSource={invalidateDataSource}
+                  ref={bandcampPlayerRef}
+                  playerPaused={playerPaused}
+                  onPlayerPausedChange={playerPauseChange}
+                  onProgressChange={progressChange}
+                  onDurationChange={durationChange}
+                  onTrackInfoChange={throttledTrackInfoChange}
+                  onTrackEnd={playNextTrack}
+                  onTrackNotFound={failedToPlayTrack}
+                  handleError={handleError}
+                  handleWarning={handleWarning}
+                  handleSuccess={handleSuccess}
+                />
+              )}
             {internetArchiveEnabled !== false && (
               <InternetArchivePlayer
                 volume={volume}
