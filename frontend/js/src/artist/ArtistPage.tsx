@@ -326,8 +326,11 @@ export default function ArtistPage(): JSX.Element {
           <EntityCoverArtPlaceholder alt={`Album art for ${artist?.name}`} />
         )}
         <div className="artist-info">
-          <h1>{artist?.name}</h1>
+          <h1 title={artist?.sort_name}>{artist?.name}</h1>
           <div className="details">
+            {artist?.sort_name && artist.sort_name !== artist.name && (
+              <small className="form-text sort-name">{artist.sort_name}</small>
+            )}
             <small className="form-text">
               {artist?.begin_year}
               {Boolean(artist?.end_year) && ` — ${artist?.end_year}`}

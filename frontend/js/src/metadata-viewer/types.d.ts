@@ -1,6 +1,7 @@
 /** Main entities */
 declare type MusicBrainzArtist = {
   name: string;
+  sort_name?: string;
   artist_mbid: string;
   join_phrase?: string;
   area: string;
