@@ -1,4 +1,5 @@
 import { createContext } from "react";
+import { BandcampUser } from "./bandcamp";
 import APIService from "./APIService";
 import RecordingFeedbackManager from "./RecordingFeedbackManager";
 import { FlairEnum, FlairName, Flair } from "./constants";
@@ -12,6 +13,7 @@ export type GlobalAppContextT = {
   soundcloudAuth?: SoundCloudUser;
   funkwhaleAuth?: FunkwhaleUser;
   navidromeAuth?: NavidromeUser;
+  bandcampAuth?: BandcampUser;
   critiquebrainzAuth?: MetaBrainzProjectUser;
   appleAuth?: AppleMusicUser;
   musicbrainzAuth?: MetaBrainzProjectUser & {
@@ -33,6 +35,7 @@ export const defaultGlobalContext: GlobalAppContextT = {
   soundcloudAuth: {},
   funkwhaleAuth: undefined,
   navidromeAuth: undefined,
+  bandcampAuth: {},
   appleAuth: {},
   critiquebrainzAuth: {},
   musicbrainzAuth: {
