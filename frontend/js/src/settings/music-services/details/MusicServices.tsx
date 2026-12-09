@@ -6,7 +6,10 @@ import { toast } from "react-toastify";
 import { Helmet } from "react-helmet";
 import { Accordion } from "react-bootstrap";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faQuestionCircle } from "@fortawesome/free-solid-svg-icons";
 import { ToastMsg } from "../../../notifications/Notifications";
+import Pill from "../../../components/Pill";
+import Tooltip from "../../../components/Tooltip";
 import ServicePermissionButton from "./components/ExternalServiceButton";
 import LFMMusicServicePermissions from "./components/LFMMusicServicePermissions";
 import MusicServiceCard from "./components/MusicServiceCard";
@@ -984,43 +987,25 @@ export default function MusicServices() {
           <form id="navidrome-form" onSubmit={handleNavidromeConnect}>
             {showNavidromeCredentialInputs && (
               <div className="mb-3">
-                <span className="form-label me-3">Log in with:</span>
-                <div className="form-check form-check-inline">
-                  <input
-                    className="form-check-input"
-                    type="radio"
-                    name="navidromeAuthMethod"
-                    id="navidromeAuthMethodPassword"
-                    value="password"
-                    checked={navidromeAuthMethod === "password"}
-                    onChange={() => setNavidromeAuthMethod("password")}
-                    disabled={!userHasEmail}
-                  />
-                  <label
-                    className="form-check-label"
-                    htmlFor="navidromeAuthMethodPassword"
-                  >
-                    Username and password
-                  </label>
-                </div>
-                <div className="form-check form-check-inline">
-                  <input
-                    className="form-check-input"
-                    type="radio"
-                    name="navidromeAuthMethod"
-                    id="navidromeAuthMethodApiKey"
-                    value="api_key"
-                    checked={navidromeAuthMethod === "api_key"}
-                    onChange={() => setNavidromeAuthMethod("api_key")}
-                    disabled={!userHasEmail}
-                  />
-                  <label
-                    className="form-check-label"
-                    htmlFor="navidromeAuthMethodApiKey"
-                  >
-                    API key (Navidrome 0.65.0+)
-                  </label>
-                </div>
+                <span className="form-label me-2">Log in with:</span>
+                <Pill
+                  id="navidromeAuthMethodPassword"
+                  type="secondary"
+                  active={navidromeAuthMethod === "password"}
+                  onClick={() => setNavidromeAuthMethod("password")}
+                  disabled={!userHasEmail}
+                >
+                  Username and password
+                </Pill>
+                <Pill
+                  id="navidromeAuthMethodApiKey"
+                  type="secondary"
+                  active={navidromeAuthMethod === "api_key"}
+                  onClick={() => setNavidromeAuthMethod("api_key")}
+                  disabled={!userHasEmail}
+                >
+                  API key
+                </Pill>
               </div>
             )}
             <div className="flex flex-wrap" style={{ gap: "1em" }}>
@@ -1094,7 +1079,16 @@ export default function MusicServices() {
                 navidromeAuthMethod === "api_key" && (
                   <div>
                     <label className="form-label" htmlFor="navidromeApiKey">
-                      API key:
+                      API key:{" "}
+                      <Tooltip
+                        id="navidrome-api-key-tooltip"
+                        placement="top"
+                        tooltip="Create an API key in your Navidrome user settings. API keys need Navidrome 0.65.0 or newer."
+                      >
+                        <span>
+                          <FontAwesomeIcon icon={faQuestionCircle} size="sm" />
+                        </span>
+                      </Tooltip>
                     </label>
                     <input
                       type="password"
@@ -1105,9 +1099,6 @@ export default function MusicServices() {
                       autoComplete="off"
                       required
                     />
-                    <small className="form-text text-muted">
-                      Create an API key in your Navidrome user settings.
-                    </small>
                   </div>
                 )}
               {showNavidromeCredentialInputs &&
