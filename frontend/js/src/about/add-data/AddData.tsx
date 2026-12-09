@@ -266,6 +266,13 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/snw-mint/fluent-scrobbler">Fluent Scrobbler</a>
+          </em>
+          , a native Windows scrobbler that submits system media playback to
+          ListenBrainz
+        </li>
+        <li>
+          <em>
             <a href="https://docs.funkwhale.audio/users/builtinplugins.html#listenbrainz-plugin">
               Funkwhale
             </a>
