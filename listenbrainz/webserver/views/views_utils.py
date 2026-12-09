@@ -2,6 +2,7 @@ from flask import current_app
 
 from data.model.external_service import ExternalServiceType
 from listenbrainz.domain.apple import AppleService
+from listenbrainz.domain.bandcamp import BandcampService
 from listenbrainz.domain.funkwhale import FunkwhaleService
 from listenbrainz.domain.musicbrainz import get_musicbrainz_service_type
 from listenbrainz.domain.navidrome import NavidromeService
@@ -110,3 +111,8 @@ def get_current_navidrome_user(data):
     if not connection:
         return {}
     return NavidromeService().get_auth_params(data["user_id"], connection) or {}
+
+
+def get_current_bandcamp_user(data):
+    token = data and data["oauth_tokens"].get(ExternalServiceType.BANDCAMP.value)
+    return BandcampService.auth_from_token(token)
