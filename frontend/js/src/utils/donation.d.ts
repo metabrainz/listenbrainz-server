@@ -5,10 +5,10 @@ type DonationInfo = {
 	currency: "usd" | "eur";
 	musicbrainz_id: string;
 	is_listenbrainz_user: boolean;
-	listenCount: number;
-	playlistCount: number;
+	listenCount: number | null;
+	playlistCount: number | null;
 };
 
 type DonationInfoWithPinnedRecording = DonationInfo & {
-	pinnedRecording: PinnedRecording;
+	pinnedRecording: PinnedRecording | null;
 };
