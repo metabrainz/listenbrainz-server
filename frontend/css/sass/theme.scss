@@ -38,9 +38,7 @@
     }
 
     .listen-card.card {
-      transition:
-        background-color 160ms ease,
-        border-color 160ms ease,
+      transition: background-color 160ms ease, border-color 160ms ease,
         box-shadow 160ms ease;
     }
 
@@ -48,8 +46,7 @@
     .listen-card.card:focus-within {
       background-color: var(--lb-card-hover) !important;
       border-color: #aaa49c !important;
-      box-shadow:
-        0 0 0 1px rgb(38 38 38 / 12%),
+      box-shadow: 0 0 0 1px rgb(38 38 38 / 12%),
         0 0 6px rgb(38 38 38 / 14%) !important;
     }
 
