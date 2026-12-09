@@ -295,8 +295,10 @@ CREATE TABLE navidrome_tokens (
     user_id             INTEGER NOT NULL,
     navidrome_server_id INTEGER NOT NULL,
     username            TEXT NOT NULL,
-    encrypted_password  TEXT NOT NULL,   
-    created             TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    encrypted_password  TEXT,
+    encrypted_api_key   TEXT,
+    created             TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    CONSTRAINT navidrome_tokens_has_credential CHECK (encrypted_password IS NOT NULL OR encrypted_api_key IS NOT NULL)
 );
 
 -- The following line is now executed by the init-db action from manage.py. If you create a DB without the init-db function

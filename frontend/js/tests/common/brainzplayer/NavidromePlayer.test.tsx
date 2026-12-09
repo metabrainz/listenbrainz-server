@@ -45,6 +45,16 @@ const defaultProps = {
   onInvalidateDataSource: jest.fn(),
 };
 
+const contextWithApiKey: GlobalAppContextT = {
+  ...defaultContext,
+  navidromeAuth: {
+    api_key: "test-api-key",
+    auth_method: "api_key",
+    instance_url: "https://test.navidrome.com",
+    username: "test-user",
+  },
+};
+
 const contextWithoutAuth = {
   ...defaultContext,
   navidromeAuth: undefined,
@@ -92,6 +102,15 @@ describe("NavidromePlayer", () => {
       it("should return true when user has no salt", () => {
         const navidromeUser: NavidromeUser = {
           md5_auth_token: "test-token",
+          instance_url: "https://test.navidrome.com",
+          username: "test-user",
+        };
+        expect(NavidromePlayer.hasPermissions(navidromeUser)).toBe(true);
+      });
+
+      it("should return true when user has an API key", () => {
+        const navidromeUser: NavidromeUser = {
+          api_key: "test-api-key",
           instance_url: "https://test.navidrome.com",
           username: "test-user",
         };
@@ -260,13 +279,30 @@ describe("NavidromePlayer", () => {
       );
 
       const authParams = playerRef.current?.getAuthParams();
-      expect(authParams).not.toBeNull();
-      expect(authParams?.u).toBe("test-user");
-      expect(authParams?.t).toBe("test-md5-token");
-      expect(authParams?.s).toBe("test-salt");
-      expect(authParams?.v).toBe("1.16.1");
-      expect(authParams?.c).toBe("listenbrainz");
-      expect(authParams?.f).toBe("json");
+      expect(authParams).toEqual({
+        u: "test-user",
+        t: "test-md5-token",
+        s: "test-salt",
+        v: "1.16.1",
+        c: "listenbrainz",
+        f: "json",
+      });
+    });
+
+    it("should only send apiKey when the user connected with an API key", () => {
+      const playerRef = React.createRef<NavidromePlayer>();
+      render(
+        <GlobalAppContext.Provider value={contextWithApiKey}>
+          <NavidromePlayer {...defaultProps} ref={playerRef} />
+        </GlobalAppContext.Provider>
+      );
+
+      expect(playerRef.current?.getAuthParams()).toEqual({
+        apiKey: "test-api-key",
+        v: "1.16.1",
+        c: "listenbrainz",
+        f: "json",
+      });
     });
 
     it("should return empty string when auth params are not available", () => {
@@ -282,6 +318,25 @@ describe("NavidromePlayer", () => {
   });
 
   describe("Stream URL generation", () => {
+    it("should generate stream URL with only the API key for API key users", () => {
+      const playerRef = React.createRef<NavidromePlayer>();
+      render(
+        <GlobalAppContext.Provider value={contextWithApiKey}>
+          <NavidromePlayer {...defaultProps} ref={playerRef} />
+        </GlobalAppContext.Provider>
+      );
+
+      const streamUrl = playerRef.current?.getNavidromeStreamUrl(mockTrack.id);
+      expect(streamUrl).toContain("https://test.navidrome.com/rest/stream");
+      const params = new URL(streamUrl!).searchParams;
+      expect(params.get("id")).toBe(mockTrack.id);
+      expect(params.get("apiKey")).toBe("test-api-key");
+      // OpenSubsonic rejects requests that mix apiKey with u/t/s
+      expect(params.has("u")).toBe(false);
+      expect(params.has("t")).toBe(false);
+      expect(params.has("s")).toBe(false);
+    });
+
     it("should generate correct stream URL with auth params", () => {
       const playerRef = React.createRef<NavidromePlayer>();
       render(
@@ -325,7 +380,9 @@ describe("NavidromePlayer", () => {
       );
 
       const webUrl = playerRef.current?.getTrackWebUrl(mockTrack);
-      expect(webUrl).toBe(`https://test.navidrome.com/#/album/${mockTrack.albumId}/show`);
+      expect(webUrl).toBe(
+        `https://test.navidrome.com/#/album/${mockTrack.albumId}/show`
+      );
     });
   });
 
@@ -464,7 +521,9 @@ describe("NavidromePlayer", () => {
       );
 
       const artworkUrl = playerRef.current?.getTrackArtworkUrl(mockTrack);
-      expect(artworkUrl).toContain("https://test.navidrome.com/rest/getCoverArt");
+      expect(artworkUrl).toContain(
+        "https://test.navidrome.com/rest/getCoverArt"
+      );
       expect(artworkUrl).toContain(`id=${mockTrack.albumId}`);
       expect(artworkUrl).toContain("u=test-user");
       expect(artworkUrl).toContain("t=test-md5-token");
