@@ -212,7 +212,13 @@ const SearchTrackOrMBID = forwardRef<
               onSelectRecording(newMetadata);
             }
           } catch (error) {
-            if (onUnknownMBID && UUID_REGEXP.test(input)) {
+            // Only a 404 means this MBID is not a recording (maybe a release);
+            // other failures (timeouts, 429, 503...) are reported as errors
+            if (
+              onUnknownMBID &&
+              UUID_REGEXP.test(input) &&
+              error?.response?.status === 404
+            ) {
               onUnknownMBID(newRecordingMBID);
               return;
             }

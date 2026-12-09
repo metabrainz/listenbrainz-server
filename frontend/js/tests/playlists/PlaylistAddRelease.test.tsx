@@ -1,8 +1,9 @@
 import * as React from "react";
 import { RouterProvider, createMemoryRouter } from "react-router";
-import { screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import NiceModal from "@ebay/nice-modal-react";
+import { toast } from "react-toastify";
 import PlaylistPage from "../../src/playlists/Playlist";
 import APIService from "../../src/utils/APIService";
 import * as playlistPageProps from "../__mocks__/playlistPageProps.json";
@@ -42,6 +43,12 @@ const release = {
 };
 
 const apiService = new APIService("api.example.org");
+
+// Like the errors thrown by APIService.checkStatus
+const lookupError = (status: number) =>
+  Object.assign(new Error(`HTTP Error ${status}`), {
+    response: { status },
+  });
 
 // The album search waits 1.5s before looking anything up
 jest.setTimeout(30000);
@@ -106,7 +113,7 @@ describe("PlaylistPage: adding an album", () => {
       .mockResolvedValue(200);
     lookupRecording = jest
       .spyOn(apiService, "lookupMBRecording")
-      .mockRejectedValue(new Error("Not found"));
+      .mockRejectedValue(lookupError(404));
   });
 
   const sentTitles = () =>
@@ -152,9 +159,8 @@ describe("PlaylistPage: adding an album", () => {
     renderPlaylist();
     await paste(`https://musicbrainz.org/release/${RELEASE_MBID}`);
     await screen.findByText("Song 4", {}, WAIT);
-    // Untick "Song 3": its row's checkbox
-    const row = screen.getByText("Song 3").parentElement!;
-    await userEvent.click(within(row).getByRole("checkbox"));
+    // Checkboxes: the whole disc, then Song 1 to Song 4. Untick "Song 3"
+    await userEvent.click(screen.getAllByRole("checkbox")[3]);
     await clickAdd(3);
 
     await waitFor(() => expect(addItems).toHaveBeenCalledTimes(1));
@@ -168,6 +174,21 @@ describe("PlaylistPage: adding an album", () => {
     await screen.findByRole("button", { name: "Add 120 tracks" }, WAIT);
     expect(lookupRecording).toHaveBeenCalled();
     await clickClose();
+  });
+
+  it.each([
+    ["429", lookupError(429)],
+    ["503", lookupError(503)],
+    ["a timeout", new TypeError("Failed to fetch")],
+  ])("shows an error instead of the track list on %s", async (_, error) => {
+    const toastError = jest.spyOn(toast, "error");
+    lookupRecording.mockRejectedValue(error);
+    renderPlaylist();
+    await paste(RELEASE_MBID);
+
+    await waitFor(() => expect(toastError).toHaveBeenCalled(), WAIT);
+    expect(lookupRelease).not.toHaveBeenCalled();
+    expect(screen.queryByText("Add album")).not.toBeInTheDocument();
   });
 
   it("lists the editions for an album link", async () => {
