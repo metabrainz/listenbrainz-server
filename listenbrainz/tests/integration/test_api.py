@@ -661,6 +661,17 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
 
+    def test_invalid_additional_info(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        for additional_info in (None, [], "invalid", 1):
+            with self.subTest(additional_info=additional_info):
+                payload['payload'][0]['track_metadata']['additional_info'] = additional_info
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertEqual(response.json['error'], "track_metadata.additional_info must be an object.")
+
     def test_nan_in_json(self):
         """ Test for invalid submission in which a listen has null listened_at field """
         with open(self.path_to_data_file('invalid_listen_nan_in_json.json'), 'r') as f:
