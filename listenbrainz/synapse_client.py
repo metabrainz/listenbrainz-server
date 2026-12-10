@@ -16,9 +16,11 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, CritiqueBrainzReviewEvent, FollowEvent, NotificationEvent, Recording,
+    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, NotificationEvent, Recording,
+    ReleaseGroup, Review,
 )
-from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
+from listenbrainz.db.model.review import CBReviewMetadata
+from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.webserver import db_conn, listens_conn
 
@@ -80,17 +82,56 @@ def publish_notification(creator: dict, recipient: dict, message: str, event_id:
 
 
 @_best_effort
-def publish_cb_review(user: dict, review_id: str, entity_name: str) -> None:
+def publish_cb_review(user: dict, review_id: str, review: CBReviewMetadata) -> None:
+    reviewed = _REVIEWED_ENTITIES.get(review.entity_type)
+    if reviewed is None:
+        # CritiqueBrainz accepts more types than ListenBrainz shows; Synapse has no shape for those.
+        return
+    entity = reviewed(review.entity_id, review.name)
+    if entity is None:
+        logger.info("Not publishing cb_review:%s to Synapse: no artist name for recording %s", review_id, review.entity_id)
+        return
+    review_payload: Review = {"id": review_id}
+    if review.rating:
+        review_payload["rating"] = review.rating
     payload: CritiqueBrainzReviewEvent = {
         "actor": _actor(user["musicbrainz_id"]),
-        "entity": {
-            "id": review_id,
-            "name": entity_name,
-            "type": "review",
-            "url": f"https://critiquebrainz.org/review/{review_id}",
-        },
+        "entity": entity,
+        "review": review_payload,
     }
     _publish("cb_review", _followers(user), payload, f"cb_review:{review_id}")
+
+
+def _reviewed_recording(mbid: str, name: str) -> Recording | None:
+    """Synapse requires a recording's artist name, which only LB's metadata has; None without it."""
+    item = fetch_track_metadata_for_items(listens_conn, [MsidMbidModel(recording_mbid=mbid)])[0]
+    recording = _recording(item.track_metadata)
+    if recording is None:
+        return None
+    return {**recording, "mbid": mbid, "url": f"{_root_url()}/track/{mbid}/"}
+
+
+def _reviewed_release_group(mbid: str, name: str) -> ReleaseGroup:
+    return {
+        "type": "release_group",
+        "mbid": mbid,
+        "name": name,
+        "url": f"{_root_url()}/album/{mbid}/",
+        # Not every release group has a cover; the bell shows its icon when this doesn't load.
+        "album_art_url": f"https://coverartarchive.org/release-group/{mbid}/front-250",
+    }
+
+
+def _reviewed_artist(mbid: str, name: str) -> Artist:
+    return {"type": "artist", "mbid": mbid, "name": name, "url": f"{_root_url()}/artist/{mbid}/"}
+
+
+# The entity types ListenBrainz lets users review, and how each is sent.
+_REVIEWED_ENTITIES = {
+    "recording": _reviewed_recording,
+    "release_group": _reviewed_release_group,
+    "artist": _reviewed_artist,
+}
 
 
 @_best_effort
@@ -148,24 +189,36 @@ def _actor(username: str) -> Actor:
     return {"username": username, "url": f"{_root_url()}/user/{username}"}
 
 
-def _recording(track_metadata: dict | None) -> Recording | None:
+def _recording(track_metadata: dict | None) -> ListenedRecording | None:
     """Synapse requires a track and an artist name; None when either is missing."""
     track_metadata = track_metadata or {}
     if not track_metadata.get("track_name") or not track_metadata.get("artist_name"):
         return None
 
-    recording: Recording = {"track_name": track_metadata["track_name"], "artist_name": track_metadata["artist_name"]}
+    recording: ListenedRecording = {
+        "type": "recording",
+        "name": track_metadata["track_name"],
+        "artist_name": track_metadata["artist_name"],
+    }
     if track_metadata.get("release_name"):
         recording["release_name"] = track_metadata["release_name"]
 
     mapping = track_metadata.get("mbid_mapping") or {}
     if mapping.get("recording_mbid"):
         recording["mbid"] = mapping["recording_mbid"]
-        recording["url"] = f"{_root_url()}/music/recording/{mapping['recording_mbid']}"
-    if mapping.get("caa_id") and mapping.get("caa_release_mbid"):
-        mbid = mapping["caa_release_mbid"]
-        recording["album_art_url"] = f"https://archive.org/download/mbid-{mbid}/mbid-{mbid}-{mapping['caa_id']}_thumb250.jpg"
+        recording["url"] = f"{_root_url()}/track/{mapping['recording_mbid']}/"
+    album_art_url = _album_art_url(track_metadata)
+    if album_art_url:
+        recording["album_art_url"] = album_art_url
     return recording
+
+
+def _album_art_url(track_metadata: dict | None) -> str | None:
+    mapping = (track_metadata or {}).get("mbid_mapping") or {}
+    if not mapping.get("caa_id") or not mapping.get("caa_release_mbid"):
+        return None
+    mbid = mapping["caa_release_mbid"]
+    return f"https://archive.org/download/mbid-{mbid}/mbid-{mbid}-{mapping['caa_id']}_thumb250.jpg"
 
 
 def _publish(event_type: str, recipients: list, payload: dict, key: str) -> None:

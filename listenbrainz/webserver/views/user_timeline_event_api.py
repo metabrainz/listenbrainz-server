@@ -239,7 +239,7 @@ def create_user_cb_review_event(user_name):
     )
     event = db_user_timeline_event.create_user_cb_review_event(
         db_conn, user["id"], metadata)
-    synapse_client.publish_cb_review(user, review_id, review.name)
+    synapse_client.publish_cb_review(user, review_id, review)
 
     event_data = event.dict()
     event_data["created"] = int(event_data["created"].timestamp())
