@@ -181,7 +181,10 @@ def insert(rows: Sequence[tuple], user_names: dict[int, str] | None = None) -> l
                 inserted.extend(execute_values(
                     cursor,
                     INSERT_LISTENS_QUERY,
-                    [(*row, user_names.get(row[2])) for row in chunk],
+                    [
+                        (listened_at, created, user_id, recording_msid, data, user_names.get(user_id))
+                        for listened_at, created, user_id, recording_msid, data in chunk
+                    ],
                     template=INSERT_LISTEN_TEMPLATE,
                     page_size=len(chunk),
                     fetch=True,
