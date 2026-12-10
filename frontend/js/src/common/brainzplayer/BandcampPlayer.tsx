@@ -23,6 +23,8 @@ export default class BandcampPlayer extends SubsonicPlayer {
   public serviceLabel = "Bandcamp";
   public icon = faBandcamp;
   public iconColor = "#1da0c3";
+  // Play cross-origin media without requiring Bandcamp to provide CORS headers.
+  protected audioCrossOrigin: "anonymous" | undefined = undefined;
 
   getUser = (): SubsonicUser | undefined => {
     const user = this.context.bandcampAuth;
@@ -64,11 +66,4 @@ export default class BandcampPlayer extends SubsonicPlayer {
 
   // Subsonic song IDs aren't public Bandcamp track URLs.
   getTrackWebUrl = (): string => "https://bandcamp.com/";
-
-  // Browser media playback does not need JavaScript access to the audio bytes.
-  setAudioSrc = (audio: HTMLAudioElement, src: string): void => {
-    audio.removeAttribute("crossorigin");
-    // eslint-disable-next-line no-param-reassign
-    audio.src = src;
-  };
 }

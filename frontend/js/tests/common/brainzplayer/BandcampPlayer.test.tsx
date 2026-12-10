@@ -86,6 +86,7 @@ test("plays directly without a CORS audio requirement and reports playback event
   (fetch as jest.Mock).mockResolvedValue(result([track]));
   const { player } = mount();
   const audio = player.audioRef.current!;
+  expect(audio.hasAttribute("crossorigin")).toBe(false);
   audio.play = jest.fn().mockResolvedValue(undefined);
   await act(async () => {
     await player.playListen({ title: "Song", creator: "Artist" } as JSPFTrack);
