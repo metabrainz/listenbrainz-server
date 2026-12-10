@@ -1,13 +1,7 @@
-"""High-water marks for dump imports and listen ingestion epochs in ClickHouse.
-
-Dump imports keep the id of the last incremental dump in listens: a full dump import
-restarts it at the full dump, and the catch-up loads incremental dumps oldest first and
-stops at the first failure, so every dump up to the mark is loaded.
-"""
+"""Named counters of the live stats in ClickHouse: schema versions, run times and ingestion epochs."""
 
 from clickhouse_connect.driver import Client
 
-INCREMENTAL_DUMP_STATE = "incremental_dump"
 STATS_EPOCH = "stats_epoch"
 
 CREATE_IMPORT_STATE = """
@@ -21,7 +15,7 @@ CREATE_IMPORT_STATE = """
 
 
 def get_import_state(ch_client: Client, name: str) -> int:
-    """The last id imported for ``name``, 0 if there is none."""
+    """The value stored for ``name``, 0 if there is none."""
     result = ch_client.query(
         "SELECT last_id FROM import_state FINAL WHERE name = {name:String}",
         parameters={"name": name},

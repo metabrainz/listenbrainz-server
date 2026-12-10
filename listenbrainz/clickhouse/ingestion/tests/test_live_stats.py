@@ -11,7 +11,6 @@ from listenbrainz.clickhouse.ingestion.tests.test_listens import backfilled, liv
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
     CREATE_IMPORT_STATE, STATS_EPOCH, get_import_state, set_import_state,
 )
-from listenbrainz.clickhouse.query_worker.listens.schema import ensure_schema
 from listenbrainz.clickhouse.query_worker.query_map import functions
 from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
 
@@ -69,6 +68,8 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions_live"), notified)
 
     def test_stats_count_the_surviving_listen_once(self):
+        self.assertNotIn("clickhouse.import_full_dump", functions)
+        self.assertNotIn("clickhouse.import_incremental_dump", functions)
         self.insert_listens([self.row])
         self.insert_listens([self.row, self.row])
         changes.store_listens(self.client, [backfilled(dict(self.row, artist_name="Backfill"))], backfilled=True)
@@ -99,23 +100,6 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.client.command("SELECT toUnixTimestamp64Micro(created) FROM effective_listens"),
                          newer["created_us"])
         self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
-
-    def test_stats_republish_when_switching_between_live_and_dump_sources(self):
-        self.insert_listens([self.row])
-        activity = functions["clickhouse.daily_activity"]
-
-        def published_user():
-            _, batch, _ = activity(["all_time"], incremental=True)
-            report, = batch["data"]
-            return report["user_id"]
-
-        self.assertEqual(published_user(), self.row["user_id"])
-        ensure_schema(self.client)
-        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (19, '2024-01-01')")
-        self.assertEqual(published_user(), 19)
-        self.client.command("DROP VIEW listens_to_changes")
-        self.client.command("DROP TABLE listens")
-        self.assertEqual(published_user(), self.row["user_id"])
 
     def test_history_cutoff_hides_counts_until_it_is_applied(self):
         self.insert_listens([self.row, dict(self.row, event_id=74, user_id=19)])

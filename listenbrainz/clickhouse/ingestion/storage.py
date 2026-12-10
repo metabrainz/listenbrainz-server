@@ -1,4 +1,4 @@
-"""Store live listens and deletions independently of the ClickHouse dump tables."""
+"""Validate live listen and deletion deliveries and store them in the event store."""
 from contextlib import contextmanager
 from uuid import UUID
 

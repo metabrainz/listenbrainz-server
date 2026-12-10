@@ -19,6 +19,4 @@ functions = {
     'clickhouse.update_metadata_cache': update_metadata_cache,
     'clickhouse.maintain_live_stats': maintain_live_stats,
     'clickhouse.trim_live_stats': trim_live_stats,
-    'clickhouse.import_full_dump': handlers.import_full_dump,
-    'clickhouse.import_incremental_dump': handlers.import_incremental_dump,
 }

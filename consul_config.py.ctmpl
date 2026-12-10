@@ -341,9 +341,3 @@ CLICKHOUSE_MAPPED_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/c
 CLICKHOUSE_DELETE_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_delete_queue" (env "DEPLOY_ENV")) "clickhouse_deletes" }}'''
 CLICKHOUSE_BACKFILL_DATABASE_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_backfill_database_uri" (env "DEPLOY_ENV")) "" }}'''
 CLICKHOUSE_MAPPER_FUZZY = {{template "KEY_JSON" "prefer_clickhouse_stats"}}
-
-# FTP settings for dump download
-FTP_SERVER_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/ftp_server_uri" (env "DEPLOY_ENV")) "ftp.eu.metabrainz.org" }}'''
-FTP_LISTENS_DIR = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/ftp_listens_dir" (env "DEPLOY_ENV")) "/pub/musicbrainz/listenbrainz/" }}'''
-# A full listen dump is hundreds of GB: a volume with room for it, not the container's /tmp
-CLICKHOUSE_DUMP_DOWNLOAD_DIR = '''{{template "KEY" "clickhouse_dump_download_dir"}}'''
