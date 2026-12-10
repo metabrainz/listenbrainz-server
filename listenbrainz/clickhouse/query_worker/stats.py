@@ -12,7 +12,8 @@ from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_cl
 from listenbrainz.clickhouse.query_worker.listens.import_state import start_stats_epoch
 
 
-BATCH_SIZE = 25
+QUERY_USER_BATCH_SIZE = 1000
+RESULT_USER_BATCH_SIZE = 25
 
 
 @dataclass
@@ -20,7 +21,16 @@ class StatsRange:
     start: datetime
     end: datetime
     end_day: date  # Exclusive upper bound on the counts query.
-    rows: Callable[[list[int] | None], Iterable[dict]]
+    rows: Callable[[list[int]], Iterable[dict]]
+
+
+def _users_in_range(client, counts, window):
+    users = client.query(f"""
+        SELECT DISTINCT user_id FROM {counts.name}
+         WHERE day >= {{start:Date}} AND day < {{end:Date}}
+         ORDER BY user_id
+    """, parameters={"start": window.start.date(), "end": window.end_day})
+    return [user_id for (user_id,) in users.result_rows]
 
 
 def _changed_users(client, previous_epoch, epoch, window):
@@ -33,8 +43,11 @@ def _changed_users(client, previous_epoch, epoch, window):
     return [user_id for (user_id,) in users.result_rows]
 
 
-def _incremental_rows(window, users):
-    for batch in chunked(users, 1000):
+def _range_rows(window, users, incremental):
+    for batch in chunked(users, QUERY_USER_BATCH_SIZE):
+        if not incremental:
+            yield from window.rows(batch)
+            continue
         missing = set(batch)
         for row in window.rows(batch):
             missing.remove(row["user_id"])
@@ -76,21 +89,19 @@ def _pending_ranges(client, stat, ranges, plan, source, epoch, generation, incre
         yield window, users, progress
 
 
-def _range_messages(window, users, progress):
+def _range_messages(rows, progress, incremental):
     stat = progress["stat"]
     message = {"stats_range": progress["range"], "run_id": progress["run_id"]}
     batch_message = {**message, "type": f"clk_{stat}", "epoch": progress["epoch"],
                      "from_ts": progress["from_ts"], "to_ts": progress["to_ts"]}
-    if users is not None:
-        for batch in chunked(_incremental_rows(window, users), BATCH_SIZE):
-            yield {**batch_message, "incremental": True, "data": batch}
-        return
-
-    rows = window.rows(None)
-    yield {**message, "type": f"clk_{stat}_start"}
-    for batch in chunked(rows, BATCH_SIZE):
+    if incremental:
+        batch_message["incremental"] = True
+    else:
+        yield {**message, "type": f"clk_{stat}_start"}
+    for batch in chunked(rows, RESULT_USER_BATCH_SIZE):
         yield {**batch_message, "data": batch}
-    yield {**message, "type": f"clk_{stat}_end"}
+    if not incremental:
+        yield {**message, "type": f"clk_{stat}_end"}
 
 
 def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=nullcontext):
@@ -120,10 +131,13 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metad
             return
         with metadata(client):
             for window, users, progress in pending:
-                if users is None:
+                incremental_range = users is not None
+                if not incremental_range:
                     # An interrupted bulk publication must be rebuilt before applying more deltas.
                     _save_progress(client, progress, published=False)
-                yield from _range_messages(window, users, progress)
+                    users = _users_in_range(client, counts, window)
+                rows = _range_rows(window, users, incremental_range)
+                yield from _range_messages(rows, progress, incremental_range)
                 # The publisher resumes this generator only after RabbitMQ accepts each message.
                 _save_progress(client, progress, published=True)
 

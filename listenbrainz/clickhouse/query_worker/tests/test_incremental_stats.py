@@ -19,6 +19,7 @@ from listenbrainz.db import couchdb
 class IncrementalStatsTestCase(ActivityTestCase):
     query_name = "clickhouse.daily_activity"
 
+    @patch("listenbrainz.clickhouse.query_worker.stats.QUERY_USER_BATCH_SIZE", 2)
     def test_only_affected_users_for_each_stat(self):
         def insert(users, listened_at):
             self.client.command("""

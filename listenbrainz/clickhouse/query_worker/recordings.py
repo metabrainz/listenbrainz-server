@@ -3,8 +3,6 @@ from contextlib import contextmanager
 from itertools import groupby
 from operator import itemgetter
 
-from more_itertools import chunked
-
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RECORDING_COUNTS
 from listenbrainz.clickhouse.query_worker.metadata_tables import RECORDING_ARTIST_CACHE, RELEASE_METADATA_CACHE
 from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
@@ -74,23 +72,22 @@ RECORDING_ROWS = """
 
 
 def _recording_rows(client, users, start, end):
-    for batch in chunked(users, 100):
-        params = {"users": batch, "start": start.date(), "end": end.date()}
-        with temporary_table(client, "top_recordings", TOP_RECORDINGS, params), \
-                client.query_rows_stream(RECORDING_ROWS, query_formats={"UUID": "string"}) as rows:
-            for user_id, records in groupby(rows, itemgetter(0)):
-                data = []
-                invalid = 0
-                for (_, total, plays, title, mbid, credit, mbids, album, release,
-                     matched, artists, caa, cover) in records:
-                    if not credit:  # Spark drops ranked entries that fail RecordingRecord's artist name check.
-                        invalid += 1
-                        continue
-                    data.append({"listen_count": plays, "track_name": title, "recording_mbid": mbid,
-                                 "artist_name": credit, "artist_mbids": mbids, "release_name": album,
-                                 "release_mbid": release, "artists": artists if matched else None,
-                                 "caa_id": caa, "caa_release_mbid": cover})
-                yield {"user_id": user_id, "count": total - invalid, "data": data}
+    params = {"users": users, "start": start.date(), "end": end.date()}
+    with temporary_table(client, "top_recordings", TOP_RECORDINGS, params), \
+            client.query_rows_stream(RECORDING_ROWS, query_formats={"UUID": "string"}) as rows:
+        for user_id, records in groupby(rows, itemgetter(0)):
+            data = []
+            invalid = 0
+            for (_, total, plays, title, mbid, credit, mbids, album, release,
+                 matched, artists, caa, cover) in records:
+                if not credit:  # Spark drops ranked entries that fail RecordingRecord's artist name check.
+                    invalid += 1
+                    continue
+                data.append({"listen_count": plays, "track_name": title, "recording_mbid": mbid,
+                             "artist_name": credit, "artist_mbids": mbids, "release_name": album,
+                             "release_mbid": release, "artists": artists if matched else None,
+                             "caa_id": caa, "caa_release_mbid": cover})
+            yield {"user_id": user_id, "count": total - invalid, "data": data}
 
 
 def recordings(stats_ranges=None, incremental=False):

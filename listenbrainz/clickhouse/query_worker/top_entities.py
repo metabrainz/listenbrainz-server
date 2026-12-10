@@ -1,10 +1,7 @@
 """Rank per-user entities across calendar ranges using daily signed counts."""
 from datetime import datetime, time, timedelta
-from functools import cache
 from itertools import groupby
 from operator import itemgetter
-
-from more_itertools import chunked
 
 from data.stats_range import dates_for_stats_range
 from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_stats
@@ -14,21 +11,13 @@ def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
-        @cache
-        def all_users():
-            users = client.query(f"SELECT DISTINCT user_id FROM {counts.name} ORDER BY user_id").result_rows
-            return [user_id for (user_id,) in users]
-
         def plan(stats_range):
             start, end = dates_for_stats_range(stats_range, as_of)
             if stats_range == "all_time":
                 end = tomorrow
             query_end = min(end, tomorrow)
 
-            def range_rows(users):
-                return rows(client, all_users() if users is None else users, start, query_end)
-
-            return StatsRange(start, end, query_end.date(), range_rows)
+            return StatsRange(start, end, query_end.date(), lambda users: rows(client, users, start, query_end))
 
         return plan
 
@@ -55,7 +44,6 @@ def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_br
          ORDER BY user_id, listens DESC, {tie_breakers}
          LIMIT 1000 BY user_id
     """
-    for batch in chunked(users, 1000):
-        params = {"start": start.date(), "end": end.date(), "users": batch}
-        with client.query_rows_stream(query, parameters=params, query_formats={"UUID": "string"}) as rows:
-            yield from groupby(rows, itemgetter(0))
+    params = {"start": start.date(), "end": end.date(), "users": users}
+    with client.query_rows_stream(query, parameters=params, query_formats={"UUID": "string"}) as rows:
+        yield from groupby(rows, itemgetter(0))

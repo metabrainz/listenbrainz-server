@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from freezegun import freeze_time
 
+from listenbrainz.clickhouse.query_worker.daily_activity import daily_activity_rows
 from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
 from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
 from listenbrainz.clickhouse.query_worker.query_map import functions
@@ -16,18 +17,22 @@ class DailyActivityTestCase(ActivityTestCase):
     def test_rollup_batches_and_replacement(self):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at)
-            SELECT number + 1, toDateTime('2024-01-01 09:00:00', 'UTC') FROM numbers(26)
+            SELECT number + 1, toDateTime('2024-01-01 09:00:00', 'UTC') FROM numbers(1001)
         """)
         self.client.command("""
             INSERT INTO listens (user_id, listened_at) VALUES
               (1, '2024-01-01 09:30:00'), (1, '2024-01-08 09:45:00'), (2, '2024-02-01 00:00:00'),
               (2, '2024-02-01 00:00:00.001'), (3, '2024-02-01 04:00:00')
         """)
-        with freeze_time("2024-02-12 10:00:00"):
+        with freeze_time("2024-02-12 10:00:00"), \
+                patch("listenbrainz.clickhouse.query_worker.daily_activity.daily_activity_rows",
+                      wraps=daily_activity_rows) as query:
             messages = self.refresh(["all_time", "month"])
+        self.assertEqual([len(call.args[3]) for call in query.call_args_list], [1000, 1, 1000, 1])
         for stats_range in ("all_time", "month"):
             batches = [m for m in messages if "data" in m and m["stats_range"] == stats_range]
-            self.assertEqual([len(m["data"]) for m in batches], [25, 1])
+            self.assertEqual([len(m["data"]) for m in batches], [25] * 40 + [1])
+            self.assertCountEqual([row["user_id"] for m in batches for row in m["data"]], range(1, 1002))
             database = self.database_for(batches[0])
             doc = couchdb.fetch_exact_data(database, "1")
             self.assertEqual(doc["data"], [{"day": "Monday", "hour": 9, "listen_count": 3}])

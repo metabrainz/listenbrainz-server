@@ -6,15 +6,14 @@ from data.stats_range import dates_for_stats_range
 from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_activity
 
 
-def daily_activity_rows(client, start_day, end_day, users=None):
-    user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
-    query = f"""
+def daily_activity_rows(client, start_day, end_day, users):
+    query = """
         SELECT user_id, groupArray((weekday, hour, total))
           FROM (
                 SELECT user_id, toDayOfWeek(day) AS weekday, hour,
                        sum(listen_count) AS total
                   FROM hourly_listen_counts
-                 WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
+                 WHERE day >= {start:Date} AND day < {end:Date} AND user_id IN {users:Array(UInt32)}
                  GROUP BY user_id, weekday, hour
                 HAVING total > 0
           )

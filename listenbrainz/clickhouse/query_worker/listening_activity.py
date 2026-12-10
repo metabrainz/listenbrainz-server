@@ -23,13 +23,12 @@ def _calendar(start, end_day, step, label):
 
 
 def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
-    user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
     query = f"""
         SELECT user_id, groupArray((period, total))
           FROM (
                 SELECT user_id, {bucket} AS period, sum(listen_count) AS total
                   FROM hourly_listen_counts
-                 WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
+                 WHERE day >= {{start:Date}} AND day < {{end:Date}} AND user_id IN {{users:Array(UInt32)}}
                  GROUP BY user_id, period
                 HAVING total > 0
           )
