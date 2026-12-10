@@ -12,26 +12,6 @@ export function hasBandcampCredentials(user?: BandcampUser): boolean {
   return Boolean(user?.username && user.md5_auth_token && user.salt);
 }
 
-export function bandcampURL(
-  method: string,
-  user: BandcampUser,
-  params: Record<string, string> = {}
-): string {
-  if (!hasBandcampCredentials(user)) {
-    throw new Error("Bandcamp is not connected.");
-  }
-  const query = new URLSearchParams({
-    ...params,
-    u: user.username!,
-    t: user.md5_auth_token!,
-    s: user.salt!,
-    v: "1.16.1",
-    c: "listenbrainz",
-    f: "json",
-  });
-  return `${BANDCAMP_SUBSONIC_URL}/rest/${method}.view?${query}`;
-}
-
 // Bandcamp does not allow browser JavaScript to read its API responses.
 // Search uses the signed-in user's stored connection through ListenBrainz;
 // audio and artwork continue to load directly from Bandcamp.

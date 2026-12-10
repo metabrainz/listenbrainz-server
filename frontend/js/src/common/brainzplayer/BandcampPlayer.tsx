@@ -3,7 +3,6 @@ import { faBandcamp } from "@fortawesome/free-brands-svg-icons";
 import {
   BANDCAMP_SUBSONIC_URL,
   BandcampTrack,
-  bandcampURL,
   hasBandcampCredentials,
   searchBandcampTrack,
 } from "../../utils/bandcamp";
@@ -38,15 +37,29 @@ export default class BandcampPlayer extends SubsonicPlayer {
   searchTrack = (title: string, artist: string, signal: AbortSignal) =>
     searchBandcampTrack(title, artist, signal);
 
-  getStreamURL = (id: string) =>
-    bandcampURL("stream", this.context.bandcampAuth!, { id });
+  getStreamURL = (id: string): string => {
+    const auth = this.getAuthParams();
+    if (!auth) throw new Error("Bandcamp is not connected.");
+    return this.subsonicURL(
+      BANDCAMP_SUBSONIC_URL,
+      "stream",
+      auth,
+      { id },
+      ".view"
+    );
+  };
 
   getTrackArtworkUrl = (track?: BandcampTrack): string | null => {
-    if (!track?.coverArt || !hasBandcampCredentials(this.context.bandcampAuth))
-      return null;
-    return bandcampURL("getCoverArt", this.context.bandcampAuth!, {
-      id: track.coverArt,
-    });
+    if (!track?.coverArt) return null;
+    const auth = this.getAuthParams();
+    if (!auth) return null;
+    return this.subsonicURL(
+      BANDCAMP_SUBSONIC_URL,
+      "getCoverArt",
+      auth,
+      { id: track.coverArt },
+      ".view"
+    );
   };
 
   // Subsonic song IDs aren't public Bandcamp track URLs.

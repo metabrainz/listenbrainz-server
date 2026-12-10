@@ -4,7 +4,7 @@ import BandcampPlayer from "../../../src/common/brainzplayer/BandcampPlayer";
 import GlobalAppContext, {
   defaultGlobalContext,
 } from "../../../src/utils/GlobalAppContext";
-import { bandcampURL, searchBandcampTrack } from "../../../src/utils/bandcamp";
+import { searchBandcampTrack } from "../../../src/utils/bandcamp";
 
 const auth = { username: "fan", md5_auth_token: "token", salt: "salt" };
 const track = {
@@ -137,7 +137,8 @@ test("network errors fall back to another source", async () => {
 
 test("requires all credentials and safely encodes media IDs", () => {
   expect(BandcampPlayer.hasPermissions({ ...auth, salt: "" })).toBe(false);
-  const url = new URL(bandcampURL("stream", auth, { id: "id&u=other" }));
+  const { player } = mount();
+  const url = new URL(player.getStreamURL("id&u=other"));
   expect(url.searchParams.get("id")).toBe("id&u=other");
   expect(url.searchParams.get("u")).toBe("fan");
 });

@@ -169,13 +169,13 @@ export default abstract class SubsonicPlayer
     if (!track?.albumId) return null;
 
     const instanceURL = this.getInstanceURL();
-    const authParams = this.getAuthParamsString();
+    const authParams = this.getAuthParams();
 
     if (!authParams) return null;
 
-    return `${instanceURL}/rest/getCoverArt?id=${encodeURIComponent(
-      track.albumId
-    )}&${authParams}`;
+    return this.subsonicURL(instanceURL, "getCoverArt", authParams, {
+      id: track.albumId,
+    });
   };
 
   updateTrackInfo = (): void => {
@@ -241,11 +241,9 @@ export default abstract class SubsonicPlayer
 
   getAuthParams = (): SubsonicAuthParams | null => {
     const user = this.getUser();
-    if (!user?.username || !user?.md5_auth_token || !user?.salt) {
+    if (!user?.username || !user.md5_auth_token || !user.salt) {
       return null;
     }
-
-    // https://www.subsonic.org/pages/api.jsp
     return {
       u: user.username,
       t: user.md5_auth_token,
@@ -264,15 +262,24 @@ export default abstract class SubsonicPlayer
     return new URLSearchParams(params).toString();
   };
 
+  protected subsonicURL = (
+    baseURL: string,
+    method: string,
+    auth: SubsonicAuthParams,
+    params: Record<string, string> = {},
+    suffix = ""
+  ): string => {
+    const query = new URLSearchParams({ ...params, ...auth });
+    return `${baseURL}/rest/${method}${suffix}?${query}`;
+  };
+
   getStreamURL = (trackId: string): string => {
     const instanceURL = this.getInstanceURL();
-    const authParams = this.getAuthParamsString();
+    const authParams = this.getAuthParams();
 
     if (!authParams) return "";
 
-    return `${instanceURL}/rest/stream?id=${encodeURIComponent(
-      trackId
-    )}&${authParams}`;
+    return this.subsonicURL(instanceURL, "stream", authParams, { id: trackId });
   };
 
   searchAndPlayTrack = async (
