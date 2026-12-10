@@ -1,5 +1,12 @@
 BEGIN;
 
+CREATE INDEX listen_outbox_pending_insert_idx ON listen_event_outbox (id)
+    WHERE published_at IS NULL AND kind = 'insert';
+CREATE INDEX listen_outbox_pending_delete_idx ON listen_event_outbox (id)
+    WHERE published_at IS NULL AND kind <> 'insert';
+CREATE INDEX listen_outbox_published_idx ON listen_event_outbox (published_at)
+    WHERE published_at IS NOT NULL;
+
 CREATE UNIQUE INDEX user_id_listened_at_recording_msid_ndx_listen ON listen (user_id, listened_at DESC, recording_msid);
 CREATE INDEX created_ndx_listen ON listen (created);
 
