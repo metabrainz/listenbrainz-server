@@ -49,6 +49,7 @@ type SearchTrackOrMBIDProps = {
   switchMode?: (text: string) => void;
   requiredInput?: boolean;
   onSearchTextChange?: (text: string) => void;
+  onManualEntry?: () => void;
   // Called for a bare MBID that is not a recording, e.g. a release MBID
   onUnknownMBID?: (mbid: string) => void;
   placeholder?: string;
@@ -66,6 +67,7 @@ const SearchTrackOrMBID = forwardRef<
     switchMode,
     requiredInput = true,
     onSearchTextChange,
+    onManualEntry,
     onUnknownMBID,
     placeholder = "Track name or MusicBrainz URL/MBID",
   }: SearchTrackOrMBIDProps,
@@ -78,6 +80,7 @@ const SearchTrackOrMBID = forwardRef<
   const [searchResults, setSearchResults] = useState<Array<ACRMSearchResult>>(
     []
   );
+  const [noResultsQuery, setNoResultsQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(-1);
   const inputRefLocal = useRef<HTMLInputElement>(null);
   const [loading, setLoading] = useState(false);
@@ -85,6 +88,7 @@ const SearchTrackOrMBID = forwardRef<
   const reset = useCallback(() => {
     setInputValue("");
     setSearchResults([]);
+    setNoResultsQuery("");
     setSelectedIndex(-1);
     setLoading(false);
     inputRefLocal?.current?.focus();
@@ -133,25 +137,38 @@ const SearchTrackOrMBID = forwardRef<
   const throttledSearchTrack = useMemo(
     () =>
       throttle(
-        async (searchString: string) => {
+        async (searchString: string, signal: AbortSignal) => {
+          if (signal.aborted) return;
           try {
             const response = await fetch(
               "https://labs.api.listenbrainz.org/recording-search/json",
               {
                 method: "POST",
                 body: JSON.stringify([{ query: searchString }]),
+                signal,
                 headers: {
                   "Content-type": "application/json; charset=UTF-8",
                 },
               }
             );
 
-            const parsedResponse = await response.json();
-            setSearchResults(parsedResponse);
+            if (!response.ok) {
+              throw new Error(
+                "Could not search for recordings. Please try again."
+              );
+            }
+            const results = await response.json();
+            if (!Array.isArray(results)) {
+              throw new Error("Unexpected recording search response.");
+            }
+            if (!signal.aborted) {
+              setSearchResults(results);
+              setNoResultsQuery(results.length === 0 ? searchString : "");
+            }
           } catch (error) {
-            handleError(error);
+            if (!signal.aborted) handleError(error);
           } finally {
-            setLoading(false);
+            if (!signal.aborted) setLoading(false);
           }
         },
         THROTTLE_MILLISECONDS,
@@ -266,8 +283,11 @@ const SearchTrackOrMBID = forwardRef<
   const trimmedInputValue = inputValue.trim();
 
   useEffect(() => {
+    setSearchResults([]);
+    setNoResultsQuery("");
     if (!trimmedInputValue) {
-      return;
+      setLoading(false);
+      return undefined;
     }
     setLoading(true);
     const isValidUUID = UUID_REGEXP.test(trimmedInputValue);
@@ -281,13 +301,15 @@ const SearchTrackOrMBID = forwardRef<
       LB_ALBUM_MBID_REGEXP.test(trimmedInputValue);
     if (isValidAlbumUUID && isFunction(switchMode)) {
       switchMode(trimmedInputValue);
-      return;
+      return undefined;
     }
     if (isValidUUID || isValidRecordingUUID) {
       throttledHandleValidMBID(trimmedInputValue);
-    } else {
-      throttledSearchTrack(trimmedInputValue);
+      return undefined;
     }
+    const controller = new AbortController();
+    throttledSearchTrack(trimmedInputValue, controller.signal);
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trimmedInputValue]);
 
@@ -359,6 +381,22 @@ const SearchTrackOrMBID = forwardRef<
           </select>
         )}
       </div>
+      {onManualEntry && (
+        <div className="mt-2">
+          <div role="status">
+            {noResultsQuery && noResultsQuery === trimmedInputValue
+              ? "No matching recordings found."
+              : null}
+          </div>
+          <button
+            className="btn btn-link p-0"
+            type="button"
+            onClick={onManualEntry}
+          >
+            Enter track details manually
+          </button>
+        </div>
+      )}
     </div>
   );
 });

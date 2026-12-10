@@ -295,6 +295,7 @@ export default NiceModal.create(() => {
           </div>
           {listenOption === SubmitListenType.track && (
             <AddSingleListen
+              ref={addSingleListenRef}
               onPayloadChange={setSelectedListens}
               switchMode={switchMode}
               initialText={textToSearch}
