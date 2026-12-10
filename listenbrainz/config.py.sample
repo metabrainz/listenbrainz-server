@@ -270,6 +270,7 @@ CLICKHOUSE_PASSWORD = "listenbrainz"
 CLICKHOUSE_MAPPER_QUEUE = "clickhouse_mapper"
 CLICKHOUSE_MAPPED_QUEUE = "clickhouse_mapped"
 CLICKHOUSE_DELETE_QUEUE = "clickhouse_deletes"
+CLICKHOUSE_BACKFILL_DATABASE_URI = ""
 CLICKHOUSE_MAPPER_FUZZY = False
 
 # FTP settings for dump download

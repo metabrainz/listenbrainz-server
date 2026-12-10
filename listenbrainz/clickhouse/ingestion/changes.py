@@ -31,12 +31,14 @@ METADATA_COLUMNS = ("artist_name", "artist_credit_id", "release_name", "release_
                     "recording_name", "recording_mbid", "artist_credit_mbids")
 PAYLOAD_COLUMNS = INSTANCE_COLUMNS + METADATA_COLUMNS
 
-# A delete row has the higher version, so merges keep it even if the listen arrives later.
+# A delete row has the highest version, so merges keep it even if the listen arrives later.
+# A backfilled listen has the lowest version, so the live copy of the same instance keeps
+# its mapping whichever is stored first.
 CREATE_EVENTS = f"""
     CREATE TABLE IF NOT EXISTS {EVENTS} (
         user_id UInt32, listened_at DateTime64(6, 'UTC'), day Date MATERIALIZED toDate(listened_at),
         recording_msid UUID, created DateTime64(6, 'UTC'),
-        deleted UInt8, version UInt8 MATERIALIZED deleted,
+        deleted UInt8, backfilled UInt8 DEFAULT 0, version UInt8 MATERIALIZED if(deleted, 2, if(backfilled, 0, 1)),
         artist_name String, artist_credit_id Nullable(Int64), artist_credit_mbids Array(UUID),
         release_name Nullable(String), release_mbid Nullable(UUID), recording_name String,
         recording_mbid Nullable(UUID), inserted_at DateTime DEFAULT now(),
@@ -50,7 +52,7 @@ def create_change_tables(client):
     client.command(CREATE_EVENTS)
 
 
-def _insert(client, rows, columns, deleted):
+def _insert(client, rows, columns, **flags):
     # One block per partition: ClickHouse rejects a block spanning more than 100 partitions by default.
     user_id_index = columns.index("user_id")
 
@@ -59,13 +61,16 @@ def _insert(client, rows, columns, deleted):
         return user_id // USERS_PER_PARTITION
 
     for _, block in groupby(sorted(rows, key=partition), key=partition):
-        client.insert(EVENTS, [(deleted, *row) for row in block], column_names=["deleted", *columns],
+        client.insert(EVENTS, [(*flags.values(), *row) for row in block], column_names=[*flags, *columns],
                       settings={"async_insert": 0})
 
 
-def store_listens(client, listens):
-    """Store listens, each a payload in PAYLOAD_COLUMNS order."""
-    _insert(client, listens, PAYLOAD_COLUMNS, deleted=0)
+def store_listens(client, listens, *, backfilled=False):
+    """Store listens, each a payload in PAYLOAD_COLUMNS order.
+
+    A backfilled listen never replaces a live listen of the same instance.
+    """
+    _insert(client, listens, PAYLOAD_COLUMNS, deleted=0, backfilled=int(backfilled))
 
 
 def store_deletions(client, instances):

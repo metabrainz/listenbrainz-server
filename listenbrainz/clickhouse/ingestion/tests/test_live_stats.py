@@ -7,7 +7,7 @@ from clickhouse_connect.driver.exceptions import DatabaseError
 from listenbrainz.clickhouse.ingestion import changes, stats, storage
 from listenbrainz.clickhouse.ingestion.stats import CURRENT_VERSION, SCHEMA_VERSION
 from listenbrainz.clickhouse.ingestion.tests import IngestionTestCase
-from listenbrainz.clickhouse.ingestion.tests.test_listens import live_listen
+from listenbrainz.clickhouse.ingestion.tests.test_listens import backfilled, live_listen
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
     CREATE_IMPORT_STATE, STATS_EPOCH, get_import_state, set_import_state,
 )
@@ -71,6 +71,8 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
     def test_stats_count_the_surviving_listen_once(self):
         self.insert_listens([self.row])
         self.insert_listens([self.row, self.row])
+        changes.store_listens(self.client, [backfilled(dict(self.row, artist_name="Backfill"))], backfilled=True)
+        stats.maintain(self.client)
         self.assertEqual(self.client.query("SELECT artist_name, toUnixTimestamp64Micro(listened_at) "
                                            "FROM effective_listens").result_rows, [("Artist", self.row["listened_at_us"])])
 
