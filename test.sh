@@ -91,13 +91,14 @@ function build_unit_containers {
 }
 
 function bring_up_unit_db {
-    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse listen_writer listen_outbox websockets
+    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse websockets
 }
 
-function bring_up_background_tasks {
+function bring_up_workers {
     # The background tasks processor exits when the tables it polls do not exist, so it can only be
     # started once unit_setup has created the schema.
-    invoke_docker_compose up -d background_tasks
+    invoke_docker_compose up -d background_tasks listen_writer listen_outbox \
+        clickhouse_mapper clickhouse_listen_writer clickhouse_delete_writer
 }
 
 function unit_setup {
@@ -249,16 +250,16 @@ if [ "$1" == "-u" ]; then
     is_unit_db_running
     DB_RUNNING=$?
     if [ $DB_RUNNING -eq 0 ]; then
-        echo "Database is already up, doing nothing"
+        echo "Database is already up"
     else
         echo "Building containers"
         build_unit_containers
         echo "Bringing up DB"
         bring_up_unit_db
         unit_setup || exit $?
-        bring_up_background_tasks
     fi
-    exit 0
+    bring_up_workers
+    exit $?
 fi
 
 is_unit_db_running
@@ -268,14 +269,7 @@ if [ $DB_RUNNING -eq 1 ] ; then
     build_unit_containers
     bring_up_unit_db
     unit_setup || exit $?
-    bring_up_background_tasks
-    echo "Running tests"
-    docker_compose_run listenbrainz pytest "$@"
-    RET=$?
-    exit $RET
-else
-    # Else, we have containers, just run tests
-    echo "Running tests"
-    docker_compose_run listenbrainz pytest "$@"
-    exit $?
 fi
+bring_up_workers || exit $?
+echo "Running tests"
+docker_compose_run listenbrainz pytest "$@"

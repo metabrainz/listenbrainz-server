@@ -94,7 +94,7 @@ services:
       typesense:
         condition: service_healthy
 
-  listen_writer:
+  listen_writer: &listen-worker
     image: listenbrainz
     command: python3 -m "listenbrainz.listen_writer.listen_writer"
     volumes:
@@ -108,18 +108,26 @@ services:
       PYTHON_TESTS_RUNNING: 1
 
   listen_outbox:
+    <<: *listen-worker
     restart: on-failure
-    image: listenbrainz
     command: python3 -m "listenbrainz.listen_writer.outbox"
-    volumes:
-      - ..:/code/listenbrainz:z
+
+  clickhouse_mapper:
+    <<: *listen-worker
+    command: python3 -m listenbrainz.clickhouse.ingestion.mapper
+
+  clickhouse_listen_writer: &clickhouse-writer
+    <<: *listen-worker
+    command: python3 -m listenbrainz.clickhouse.ingestion.writer --queue listens
     depends_on:
-      - redis
-      - lb_db
+      - clickhouse
       - rabbitmq
-    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
-    environment:
-      PYTHON_TESTS_RUNNING: 1
+      - lb_db
+      - redis
+
+  clickhouse_delete_writer:
+    <<: *clickhouse-writer
+    command: python3 -m listenbrainz.clickhouse.ingestion.writer --queue deletes
 
   background_tasks:
     image: listenbrainz
