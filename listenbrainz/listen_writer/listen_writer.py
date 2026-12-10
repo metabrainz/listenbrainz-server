@@ -31,8 +31,6 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
 
         self.incoming_exchange = get_incoming_exchange(current_app.config)
         self.incoming_queue = get_incoming_queue(current_app.config)
-        self.unique_exchange = Exchange(current_app.config["UNIQUE_EXCHANGE"], "fanout", durable=True)
-        self.unique_queue = Queue(current_app.config["UNIQUE_QUEUE"], exchange=self.unique_exchange, durable=True)
         self.rejection_exchange = Exchange(current_app.config["REJECTION_EXCHANGE"], "fanout", durable=True)
         self.rejection_queue = Queue(current_app.config["REJECTION_QUEUE"], exchange=self.rejection_exchange, durable=True)
 
@@ -56,7 +54,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
     def callback(self, message: Message):
         """ Process a message from the incoming queue.
 
-            1. If a listen inserts successfully, send it to the unique queue. Ack the incoming message.
+            1. Commit each new listen with its outbox event, then ack the incoming message.
             2. If a listen fails to insert, send it to the rejection queue. Ack the incoming message. If
                adding the message to the rejection queue fails, bubble up the error to cause a service
                restart.
@@ -127,18 +125,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
         return augmented_listens
 
     def insert_to_listenstore(self, data):
-        """
-        Inserts a batch of listens to the ListenStore. The listens DB will report back as
-        to which rows were actually inserted into the DB, allowing us to send those
-        down the unique queue.
-
-        Args:
-            data: the data to be inserted into the ListenStore
-
-        Returns: number of listens successfully sent
-
-        Raises: psycopg2.OperationalError if there was an error in inserting listens
-        """
+        """Persist listens and their events, then update best-effort Redis state."""
         if not data:
             return 0
 
@@ -155,37 +142,24 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
             current_app.logger.error("Could not update listen count per day in redis", exc_info=True)
 
         unique = []
-        inserted_index = {}
-        user_ids_to_invalidate = set()
-        for inserted in rows_inserted:
-            inserted_index['%d-%s-%s' % (int(inserted[0].timestamp()), inserted[1], inserted[2])] = 1
-            user_ids_to_invalidate.add(inserted[1])
-
+        inserted_keys = set(rows_inserted)
         for listen in data:
-            k = '%d-%s-%s' % (listen.ts_since_epoch, listen.user_id, listen.recording_msid)
-            if k in inserted_index:
+            key = (listen.timestamp, listen.user_id, str(listen.recording_msid))
+            if key in inserted_keys:
                 unique.append(listen)
+                inserted_keys.remove(key)
 
-        if not unique:
-            return len(data)
+        try:
+            for user_id in {row[1] for row in rows_inserted}:
+                invalidate_user_listen_caches(user_id)
+        except Exception:
+            current_app.logger.error("Unable to invalidate listen cache", exc_info=True)
 
-        if user_ids_to_invalidate:
-            try:
-                for user_id in user_ids_to_invalidate:
-                    invalidate_user_listen_caches(user_id)
-            except Exception:
-                current_app.logger.error("Unable to invalidate listen cache:", exc_info=True)
-
-        redis_connection._redis.update_recent_listens(unique)
-        self.unique_listens += len(unique)
-
-        self.producer.publish(
-            exchange=self.unique_exchange,
-            routing_key="",
-            body=orjson.dumps([listen.to_json() for listen in unique]).decode("utf-8"),
-            delivery_mode=PERSISTENT_DELIVERY_MODE,
-            declare=[self.unique_exchange, self.unique_queue]
-        )
+        try:
+            redis_connection._redis.update_recent_listens(unique)
+        except Exception:
+            current_app.logger.error("Unable to update recent listens", exc_info=True)
+        self.unique_listens += len(rows_inserted)
 
         if monotonic() > self.metric_submission_time:
             self.metric_submission_time += METRIC_UPDATE_INTERVAL
