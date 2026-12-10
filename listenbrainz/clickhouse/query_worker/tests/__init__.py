@@ -61,6 +61,7 @@ def archive_parquet_files(directory: Path, destination: Path) -> Path:
 
 
 class ClickHouseTestCase(unittest.TestCase):
+    initialize_schema = staticmethod(ensure_schema)
     mb_artists = ()
 
     def setUp(self):
@@ -80,7 +81,7 @@ class ClickHouseTestCase(unittest.TestCase):
         self.addCleanup(self.client.close)
         if self.mb_artists:
             self.set_artist_cache(self.mb_artists)
-        ensure_schema(self.client)
+        self.initialize_schema(self.client)
 
     def set_artist_cache(self, artists):
         table = ARTIST_METADATA_CACHE

@@ -18,6 +18,21 @@ command accepts repeated ``--range`` options. Omitting ``--range`` refreshes
 all nine ranges. Each range reads the live aggregate tables. A listen written
 between two range queries can appear in the later result.
 
+Live ingestion
+--------------
+
+A listen is identified by its user, listen time, MessyBrainz ID and creation
+time. ``listen_stat_events`` is the live listen store. It holds a listen row for
+each listen and a delete row with the same identity when it is deleted. A
+redelivered listen replaces the stored row. A delete row hides its listen
+whether it arrives before or after it. A history deletion stores a cutoff in
+``deleted_user_history_live``, which hides the user's listens created at or
+before it from ``effective_listens``.
+
+The mapper publishes mapped listens to ``clickhouse_mapped`` and the outbox
+relay publishes deletions to ``clickhouse_deletes``. The writer consumes both.
+Stop the writer to pause ingestion.
+
 Incremental refreshes
 ---------------------
 
