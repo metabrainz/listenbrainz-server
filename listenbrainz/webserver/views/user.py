@@ -2,6 +2,7 @@ from datetime import datetime
 import timeago
 from math import ceil
 from collections import defaultdict
+from uuid import UUID
 
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
@@ -67,13 +68,20 @@ def profile(user_name):
 
     # Getting data for current page
     args = {"limit": LISTENS_PER_PAGE}
-    if max_ts := _parse_datetime_arg("max_ts"):
+    max_ts = _parse_datetime_arg("max_ts")
+    min_ts = None if max_ts else _parse_datetime_arg("min_ts")
+    if max_ts:
         args["to_ts"] = max_ts
-    elif min_ts := _parse_datetime_arg("min_ts"):
+    elif min_ts:
         args["from_ts"] = min_ts
-    data = store.fetch_listens_with_cache(
-        user.to_dict(), **args
-    )
+    if (cursor_msid := request.args.get("page_msid")) is not None:
+        if not (max_ts or min_ts) or (max_ts and "min_ts" in request.args):
+            raise APIBadRequest("page_msid requires exactly one of max_ts or min_ts.")
+        try:
+            args["cursor_msid"] = str(UUID(cursor_msid))
+        except ValueError:
+            raise APIBadRequest("Invalid page_msid argument.")
+    data = store.fetch_dashboard_listens(user.to_dict(), **args)
 
     playing_now = playing_now_conn.get_playing_now(user.id)
     if playing_now:
@@ -96,6 +104,7 @@ def profile(user_name):
         "listens": data["listens"],
         "latestListenTs": data["latest_listen_ts"],
         "oldestListenTs": data["oldest_listen_ts"],
+        "pageCursors": data["page_cursors"],
         "profile_url": url_for("user.index", path="", user_name=user_name),
         "userPinnedRecording": pin,
         "playingNow": playing_now,

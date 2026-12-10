@@ -169,28 +169,31 @@ class UserViewsTestCase(IntegrationTestCase):
         # Check username is equal to unencoded name
         self.assertEqual(parsed_response['user']['name'], self.weirduser.musicbrainz_id)
 
-    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_listens')
+    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_dashboard_listens')
     def test_timestamp_filters(self, fetch_listens):
         """Check that max_ts and min_ts are passed to the listenstore """
         user = self.user.to_dict()
-        fetch_listens.return_value = []
+        fetch_listens.return_value = {
+            'listens': [], 'latest_listen_ts': 0, 'oldest_listen_ts': 0,
+            'page_cursors': {'older': None, 'newer': None},
+        }
 
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'))
-        req_call = mock.call(user, None, None, 25)
+        req_call = mock.call(user, limit=25)
         fetch_listens.assert_has_calls([req_call])
         fetch_listens.reset_mock()
 
         # max_ts query param -> to_ts fetch_listens param
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'max_ts': 1520946000})
-        req_call = mock.call(user, None, datetime.fromtimestamp(1520946000, timezone.utc), 25)
+        req_call = mock.call(user, limit=25, to_ts=datetime.fromtimestamp(1520946000, timezone.utc))
         fetch_listens.assert_has_calls([req_call])
         fetch_listens.reset_mock()
 
         # min_ts query param -> from_ts fetch_listens param
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'min_ts': 1520941000})
-        req_call = mock.call(user, datetime.fromtimestamp(1520941000, timezone.utc), None, 25)
+        req_call = mock.call(user, limit=25, from_ts=datetime.fromtimestamp(1520941000, timezone.utc))
         fetch_listens.assert_has_calls([req_call])
         fetch_listens.reset_mock()
 
@@ -199,10 +202,10 @@ class UserViewsTestCase(IntegrationTestCase):
         # If max_ts and min_ts set, only max_ts is used
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'min_ts': 1520941000, 'max_ts': 1520946000})
-        req_call = mock.call(user, None, datetime.fromtimestamp(1520946000, timezone.utc), 25)
+        req_call = mock.call(user, limit=25, to_ts=datetime.fromtimestamp(1520946000, timezone.utc))
         fetch_listens.assert_has_calls([req_call])
 
-    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_listens')
+    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_dashboard_listens')
     def test_timestamp_filters_errors(self, fetch_listens):
         """If max_ts and min_ts are not integers, show an error page"""
         (min_ts, max_ts) = self._create_test_data('iliekcomputers')
