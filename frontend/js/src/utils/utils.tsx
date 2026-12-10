@@ -423,6 +423,9 @@ const searchForNavidromeTrack = async (
     // Fall back to cleaned artist name (without featuring artists)
     const cleanedArtistName = removeFeaturingArtists(artistName);
     const cleanedQuery = `${trackName} ${cleanedArtistName}`.trim();
+    if (cleanedQuery === fullQuery) {
+      return null;
+    }
     const fallbackResult = await performNavidromeSearch(
       instanceURL,
       authParams,
