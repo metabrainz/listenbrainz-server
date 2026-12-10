@@ -13,7 +13,7 @@
     --lb-border: #d4d0cb;
     --lb-border-strong: #aaa49c;
     --lb-map-border: #9ca5af;
-    --lb-accent: $listenbrainz-blue;
+    --lb-accent: #{$listenbrainz-blue};
     --lb-accent-hover: #27235a;
     --lb-link-visited: #963873;
     --lb-link-visited-hover: #ba478f;
@@ -298,6 +298,10 @@
     // TIDAL's black mark disappears against the dark page surface.
     .btn-link.brand-tidal {
       color: #fff !important;
+    }
+
+    .btn-link.notification-action.danger {
+      color: #e57373 !important;
     }
 
     // Tables declare their own light-theme custom properties, so setting
