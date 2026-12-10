@@ -329,7 +329,7 @@ class MBIDMapper:
             it to the mapper.
         """
 
-        return re.sub("\s+-\s+\d\d\d\d.*master", "", recording_name)
+        return re.sub(r"\s+-\s+\d\d\d\d.*master", "", recording_name)
 
     def search(self, artist_credit_name, recording_name, release_name=None):
         """
