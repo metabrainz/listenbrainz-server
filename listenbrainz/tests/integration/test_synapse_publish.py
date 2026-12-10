@@ -1,6 +1,7 @@
 import json
+import types
 import uuid
-from typing import Literal, get_args, get_origin, get_type_hints, is_typeddict
+from typing import Literal, Union, get_args, get_origin, get_type_hints, is_typeddict
 from unittest import mock
 
 import orjson
@@ -89,6 +90,11 @@ class SynapsePublishTestCase(ListenAPIIntegrationTestCase):
             self.assertLessEqual(expected_type.__required_keys__, set(value), expected_type.__name__)
             for key, item in value.items():
                 self.assert_matches(item, hints[key])
+        elif get_origin(expected_type) in (Union, types.UnionType):
+            # A tagged union: the value must match the arm its "type" names.
+            arms = [arm for arm in get_args(expected_type) if value.get("type") in get_args(get_type_hints(arm)["type"])]
+            self.assertEqual(len(arms), 1, f"no single {expected_type} arm for {value}")
+            self.assert_matches(value, arms[0])
         elif get_origin(expected_type) is Literal:
             self.assertIn(value, get_args(expected_type))
         else:
@@ -99,11 +105,12 @@ class SynapsePublishTestCase(ListenAPIIntegrationTestCase):
 
     def recording(self):
         return {
-            "track_name": "Song",
+            "type": "recording",
+            "name": "Song",
             "artist_name": "Band",
             "release_name": "Album",
             "mbid": "6a0ce8f4-2c3f-4a43-9c4e-0f0b4f1d2a10",
-            "url": f"{self.root}/music/recording/6a0ce8f4-2c3f-4a43-9c4e-0f0b4f1d2a10",
+            "url": f"{self.root}/track/6a0ce8f4-2c3f-4a43-9c4e-0f0b4f1d2a10/",
             "album_art_url": "https://archive.org/download/mbid-1b2c3d4e-0000-4000-8000-000000000000/"
                              "mbid-1b2c3d4e-0000-4000-8000-000000000000-42_thumb250.jpg",
         }
@@ -196,22 +203,62 @@ class SynapsePublishTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(message["payload"], {"actor": self.actor(bot), "message": "<b>hello</b>"})
         self.assertEqual(message["idempotency_key"], f"notification:{r.json['id']}")
 
-    @requests_mock.Mocker()
-    def test_cb_review(self, mock_requests):
+    def review(self, mock_requests, entity_type, entity_id, rating=4):
+        """Posts a review of the given entity and returns the published payload, or None if nothing was published."""
         with self.app.app_context():
             CritiqueBrainzService().add_new_user(self.author["id"], {
                 "access_token": "token", "refresh_token": "refresh", "expires_in": 3600})
-        review_id = str(uuid.uuid4())
-        mock_requests.post(CRITIQUEBRAINZ_REVIEW_SUBMIT_URL, json={"id": review_id})
+        self.review_id = str(uuid.uuid4())
+        mock_requests.post(CRITIQUEBRAINZ_REVIEW_SUBMIT_URL, json={"id": self.review_id})
 
         self.post("user_timeline_event_api_bp.create_user_cb_review_event", self.author,
-                  {"metadata": {"entity_name": "Album", "entity_id": str(uuid.uuid4()),
-                                "entity_type": "release_group", "rating": 4, "language": "en",
-                                "text": "Good album, would listen again."}},
+                  {"metadata": {"entity_name": "Name", "entity_id": entity_id,
+                                "entity_type": entity_type, "rating": rating, "language": "en",
+                                "text": "Good one, would listen again."}},
                   user_name="pin_author")
+        if not self.producer.publish.called:
+            return None
         message = self.published()
-        self.assertEqual(message["payload"]["entity"], {
-            "id": review_id, "name": "Album", "type": "review", "url": f"https://critiquebrainz.org/review/{review_id}"})
+        self.assertEqual(message["idempotency_key"], f"cb_review:{self.review_id}")
+        return message["payload"]
+
+    @requests_mock.Mocker()
+    def test_cb_review_of_release_group(self, mock_requests):
+        mbid = str(uuid.uuid4())
+        payload = self.review(mock_requests, "release_group", mbid)
+        self.assertEqual(payload, {
+            "actor": self.actor(self.author),
+            "entity": {
+                "type": "release_group", "mbid": mbid, "name": "Name",
+                "url": f"{self.root}/album/{mbid}/",
+                "album_art_url": f"https://coverartarchive.org/release-group/{mbid}/front-250",
+            },
+            "review": {"id": self.review_id, "rating": 4},
+        })
+
+    @requests_mock.Mocker()
+    def test_cb_review_of_recording(self, mock_requests):
+        """The recording's names come from LB's metadata; the MBID and page are the reviewed one's."""
+        mbid = str(uuid.uuid4())
+        payload = self.review(mock_requests, "recording", mbid)
+        self.assertEqual(payload["entity"], {**self.recording(), "mbid": mbid, "url": f"{self.root}/track/{mbid}/"})
+
+    @requests_mock.Mocker()
+    def test_cb_review_of_recording_lb_has_no_metadata_for(self, mock_requests):
+        """Synapse requires a recording's artist name, so without metadata nothing is published."""
+        self.patch("listenbrainz.synapse_client.fetch_track_metadata_for_items", side_effect=lambda _conn, items: items)
+        self.assertIsNone(self.review(mock_requests, "recording", str(uuid.uuid4())))
+
+    @requests_mock.Mocker()
+    def test_cb_review_of_artist_without_rating(self, mock_requests):
+        mbid = str(uuid.uuid4())
+        payload = self.review(mock_requests, "artist", mbid, rating=None)
+        self.assertEqual(payload["review"], {"id": self.review_id})
+        self.assertEqual(payload["entity"], {"type": "artist", "mbid": mbid, "name": "Name", "url": f"{self.root}/artist/{mbid}/"})
+
+    @requests_mock.Mocker()
+    def test_cb_review_of_type_lb_does_not_show(self, mock_requests):
+        self.assertIsNone(self.review(mock_requests, "label", str(uuid.uuid4())))
 
     def test_chunks_large_audiences(self):
         with self.app.app_context():
