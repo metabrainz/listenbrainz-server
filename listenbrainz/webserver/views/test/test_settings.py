@@ -472,5 +472,20 @@ class SettingsViewsTestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(
             response.json["error"],
-            "Invalid host_url 'demo.navidrome.org' for Navidrome connect."
+            "Server URL must include http:// or https:// and a hostname."
         )
+
+    @patch("listenbrainz.webserver.views.settings.NavidromeService")
+    @patch("listenbrainz.webserver.views.settings.FunkwhaleService")
+    def test_service_connect_rejects_invalid_url_before_service_call(self, funkwhale, navidrome):
+        self.temporary_login(self.user["login_id"])
+        for service in ("navidrome", "funkwhale"):
+            for url in ("https://music.example?", "https://music.example#", "https://u:p@music.example", 42):
+                with self.subTest(service=service, url=url):
+                    response = self.client.post(
+                        self.custom_url_for("settings.music_services_connect", service_name=service),
+                        json={"host_url": url, "username": "test-user", "password": "test-password"},
+                    )
+                    self.assert400(response)
+        funkwhale.assert_not_called()
+        navidrome.assert_not_called()

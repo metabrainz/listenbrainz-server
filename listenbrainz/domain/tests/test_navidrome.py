@@ -14,6 +14,20 @@ from listenbrainz.webserver import create_app
 
 class NavidromeServiceTestCase(IntegrationTestCase):
 
+    @patch("listenbrainz.domain.subsonic.requests.get")
+    @patch("listenbrainz.domain.navidrome.MBIDMapper")
+    def test_invalid_urls_rejected_for_authentication_and_import(self, mapper, get):
+        with self.app.app_context():
+            service = NavidromeService()
+            for url in ("https://music.example?", "https://music.example#", "https://u:p@music.example"):
+                with self.subTest(url=url):
+                    with self.assertRaises(ExternalServiceError):
+                        service.authenticate(url, "test-user", "test-password")
+                    with self.assertRaises(ExternalServiceError):
+                        import_starred_tracks(self.user["id"], url, "token", "salt", "test-user")
+        get.assert_not_called()
+        mapper.assert_not_called()
+
     def setUp(self):
         super().setUp()
         self.app = create_app()

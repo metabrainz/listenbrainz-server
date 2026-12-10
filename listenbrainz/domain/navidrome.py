@@ -8,6 +8,7 @@ from listenbrainz.webserver import db_conn
 import listenbrainz.db.feedback as db_feedback
 from listenbrainz.domain.external_service import ExternalServiceError, ExternalServiceAPIError
 from listenbrainz.domain.subsonic import SubsonicClient, SubsonicError
+from listenbrainz.domain.service_urls import normalize_service_url
 from listenbrainz.mbid_mapping_writer.mbid_mapper import MBIDMapper, MATCH_TYPE_MED_QUALITY, MATCH_TYPE_HIGH_QUALITY, MATCH_TYPE_EXACT_MATCH
 from listenbrainz.mbid_mapping_writer.typesense_utils import TypesenseUnavailable
 
@@ -56,7 +57,7 @@ class NavidromeService:
     def connect_user(self, user_id: int, host_url: str, username: str, password: str) -> int:
         """Connect a user to Navidrome (one connection per user)"""
         try:
-            normalized_host_url = host_url.rstrip('/')
+            normalized_host_url = normalize_service_url(host_url)
             encrypted_password = self.authenticate(normalized_host_url, username, password)
             token_id = db_navidrome.save_user_token(
                 db_conn,
@@ -131,9 +132,8 @@ def import_starred_tracks(user_id, navidrome_url, auth_token, salt, username):
     Returns:
         dict: A dictionary containing 'total_found', 'total_mapped', and 'total_imported'.
     """
-    mapper = MBIDMapper()
-    
     client = SubsonicClient(navidrome_url, "Navidrome", client_name="ListenBrainz")
+    mapper = MBIDMapper()
     subsonic_response = client.request(
         "getStarred", {"username": username, "md5_auth_token": auth_token, "salt": salt},
         timeout=30, user_id=user_id,

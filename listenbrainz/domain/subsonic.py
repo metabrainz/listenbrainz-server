@@ -1,12 +1,14 @@
 """Subsonic protocol handling, independent of provider storage and verification."""
 import hashlib
 import logging
+import re
 import secrets
 import time
 
 import requests
 
 from listenbrainz.domain.external_service import ExternalServiceAPIError
+from listenbrainz.domain.service_urls import normalize_service_url, service_api_url
 
 
 class SubsonicError(ExternalServiceAPIError):
@@ -27,7 +29,12 @@ class SubsonicError(ExternalServiceAPIError):
 class SubsonicClient:
     def __init__(self, base_url, service_name, *, suffix="", version="1.16.1",
                  client_name="listenbrainz", logger=None):
-        self.base_url = base_url.rstrip("/")
+        try:
+            self.base_url = normalize_service_url(base_url)
+        except ValueError as error:
+            raise SubsonicError(str(error), "invalid_url") from None
+        if suffix not in {"", ".view"}:
+            raise SubsonicError("Invalid Subsonic API suffix.", "invalid_url")
         self.service_name = service_name
         self.suffix = suffix
         self.version = version
@@ -49,7 +56,12 @@ class SubsonicClient:
     def request(self, method, auth, params=None, *, timeout=10, user_id=None):
         """Return a successful Subsonic envelope; never expose upstream bodies or URLs in errors."""
         started = time.monotonic()
-        endpoint = f"{self.base_url}/rest/{method}{self.suffix}"
+        if not isinstance(method, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]*", method):
+            raise SubsonicError("Invalid Subsonic API method.", "invalid_url")
+        try:
+            endpoint = service_api_url(self.base_url, f"/rest/{method}{self.suffix}")
+        except ValueError as error:
+            raise SubsonicError(str(error), "invalid_url") from None
         try:
             response = requests.get(endpoint, params={**(params or {}), **self.auth_params(auth)}, timeout=timeout)
         except requests.RequestException as error:
