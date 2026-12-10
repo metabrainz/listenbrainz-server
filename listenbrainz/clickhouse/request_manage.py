@@ -1,4 +1,5 @@
 import click
+import orjson
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
 from listenbrainz.clickhouse.jobs import add_job
@@ -59,6 +60,48 @@ def import_incremental_dump(workers: int, max_dumps: int | None, dump_id: int | 
     if dump_id is not None and max_dumps is not None:
         raise click.UsageError("--dump-id and --max-dumps cannot be used together")
     send_request_to_clickhouse("clickhouse.import_incremental_dump", workers=workers, max_dumps=max_dumps, dump_id=dump_id)
+
+
+@cli.command(name="backfill")
+@click.option("--capture-lsn", required=True, help="Primary WAL position recorded after enabling live capture.")
+@click.option("--partition", "partitions", multiple=True, help="Read only these listen partition(s).")
+@click.option("--page-size", type=click.IntRange(1, 50_000), default=20_000, show_default=True)
+@click.option("--max-pages-per-partition", type=click.IntRange(min=1), help="Stop after this many pages per partition.")
+@click.option("--rows-per-second", type=click.IntRange(min=1), help="Most listens to read per second.")
+@click.option("--status", is_flag=True, help="Show durable progress without scanning listens.")
+def backfill(capture_lsn, partitions, page_size, max_pages_per_partition, rows_per_second, status):
+    """Backfill ClickHouse directly from PostgreSQL or resume a previous run.
+
+    Partitions are scanned one at a time. To scan several at once, run one command per --partition.
+    """
+    from listenbrainz.clickhouse.ingestion.backfill import run_backfill
+
+    app = create_app()
+    with app.app_context():
+        try:
+            results = run_backfill(app.config, capture_lsn, partitions, page_size=page_size,
+                                   max_pages=max_pages_per_partition, rows_per_second=rows_per_second, status=status)
+        except ValueError as exc:
+            raise click.ClickException(str(exc)) from exc
+    for name, rows, complete in results:
+        click.echo(f"{name} {rows} rows {'complete' if complete else 'in progress'}")
+
+
+@cli.command(name="verify_backfill")
+@click.option("--first-user", type=click.IntRange(0, 2**31 - 1), required=True)
+@click.option("--last-user", type=click.IntRange(0, 2**31 - 1), required=True)
+def verify_backfill(first_user, last_user):
+    """Compare effective ClickHouse listen keys and versions with the source."""
+    from listenbrainz.clickhouse.ingestion.verify import verify_range
+
+    if first_user > last_user:
+        raise click.UsageError("--first-user must be at or below --last-user")
+    app = create_app()
+    with app.app_context():
+        result = verify_range(app.config, first_user, last_user)
+    click.echo(orjson.dumps(result).decode())
+    if not result["matches"]:
+        raise click.ClickException("Source and effective ClickHouse listens differ")
 
 
 def stats_options(command):
