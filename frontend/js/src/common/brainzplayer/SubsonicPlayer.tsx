@@ -16,6 +16,7 @@ export default abstract class SubsonicPlayer
   implements DataSourceType {
   static contextType = GlobalAppContext;
   public domainName = false;
+  protected audioCrossOrigin: "anonymous" | undefined = "anonymous";
 
   audioRef: React.RefObject<HTMLAudioElement>;
   declare context: React.ContextType<typeof GlobalAppContext>;
@@ -450,7 +451,11 @@ export default abstract class SubsonicPlayer
         }`}
         data-testid={`${this.name}-player`}
       >
-        <audio ref={this.audioRef} crossOrigin="anonymous" preload="metadata">
+        <audio
+          ref={this.audioRef}
+          crossOrigin={this.audioCrossOrigin}
+          preload="metadata"
+        >
           <track kind="captions" />
         </audio>
         {artworkUrl && (
