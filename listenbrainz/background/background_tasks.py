@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from listenbrainz.background import delete, export, listens_importer
 from listenbrainz.background.listens_importer.storage import delete_import_file
 from listenbrainz.background.registry import TASKS
+from listenbrainz.db.listens_importer import lock_user_imports
 from listenbrainz.webserver import create_app, db_conn, listens_conn
 
 FAILED_TASK_RETRY_MINUTES = 10
@@ -41,9 +42,13 @@ def cancel_imports(user_id):
     their export. A running import notices that its row is gone at its next batch and stops. Its
     task row stays until then, so the delete cannot start while the import is still submitting listens.
 
+    Queued Last.fm backfill chunks are removed too. A running chunk stops before its next submit, and
+    the lock makes sure it either queues its next chunk before this removes it, or sees the delete.
+
     Args:
         user_id: the ListenBrainz row ID of the user
     """
+    lock_user_imports(db_conn, user_id)
     imports = db_conn.execute(text("""
         DELETE FROM user_data_import
               WHERE user_id = :user_id
@@ -53,7 +58,7 @@ def cancel_imports(user_id):
     db_conn.execute(text("""
         DELETE FROM background_tasks
               WHERE user_id = :user_id
-                AND task = 'import_listens'
+                AND task IN ('import_listens', 'lastfm_backfill')
                 AND claimed_at IS NULL
     """), {"user_id": user_id})
     db_conn.commit()
