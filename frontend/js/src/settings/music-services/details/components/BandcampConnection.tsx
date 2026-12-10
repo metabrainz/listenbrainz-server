@@ -165,7 +165,10 @@ export default function BandcampConnection({
                 type="button"
                 className="btn btn-link"
                 disabled={busy}
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  formRef.current?.reset();
+                  setEditing(false);
+                }}
               >
                 Cancel
               </button>

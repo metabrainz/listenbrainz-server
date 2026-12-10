@@ -59,7 +59,7 @@ test("connects with Subsonic credentials and clears the password on failure", as
   ).toBeEnabled();
 });
 
-test("lets connected users replace their credentials", async () => {
+test("lets connected users edit credentials and discard changes", async () => {
   mount(true);
   expect(screen.getByLabelText("Subsonic username")).toHaveValue("fan");
   expect(screen.getByLabelText("Subsonic username")).toHaveAttribute(
@@ -69,6 +69,20 @@ test("lets connected users replace their credentials", async () => {
   expect(screen.getByLabelText("Subsonic username")).toHaveValue("fan");
   expect(screen.getByLabelText("Subsonic password")).toHaveValue("");
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
+  await userEvent.clear(screen.getByLabelText("Subsonic username"));
+  await userEvent.type(screen.getByLabelText("Subsonic username"), "other-fan");
+  await userEvent.type(
+    screen.getByLabelText("Subsonic password"),
+    "new-password"
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByLabelText("Subsonic username")).toHaveValue("fan");
+  expect(screen.getByLabelText("Subsonic username")).toHaveAttribute(
+    "readonly"
+  );
+  expect(fetch).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+  expect(screen.getByLabelText("Subsonic password")).toHaveValue("");
 });
 
 test("allows disconnecting even without a verified email", async () => {
