@@ -1,6 +1,5 @@
 """Publish full per-user stats or changes since the last publication for a range."""
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
@@ -96,7 +95,7 @@ def _range_messages(window, users, progress):
     yield {**message, "type": f"clk_{stat}_end"}
 
 
-def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=nullcontext):
+def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental):
     ranges = ALLOWED_STATISTICS_RANGE if stats_ranges is None else stats_ranges
     if not ranges or any(r not in ALLOWED_STATISTICS_RANGE for r in ranges):
         raise ValueError(f"Invalid {stat} ranges: {ranges}")
@@ -121,14 +120,13 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metad
         pending = peekable(_pending_ranges(client, stat, ranges, plan, source, epoch, generation, incremental))
         if not pending:
             return
-        with metadata(client):
-            for window, users, progress in pending:
-                if users is None:
-                    # An interrupted bulk publication must be rebuilt before applying more deltas.
-                    _save_progress(client, progress, published=False)
-                yield from _range_messages(window, users, progress)
-                # The publisher resumes this generator only after RabbitMQ accepts each message.
-                _save_progress(client, progress, published=True)
+        for window, users, progress in pending:
+            if users is None:
+                # An interrupted bulk publication must be rebuilt before applying more deltas.
+                _save_progress(client, progress, published=False)
+            yield from _range_messages(window, users, progress)
+            # The publisher resumes this generator only after RabbitMQ accepts each message.
+            _save_progress(client, progress, published=True)
 
 
 def refresh_activity(stat, stats_ranges, query_range, incremental):

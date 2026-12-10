@@ -8,12 +8,11 @@ from sqlalchemy.exc import DataError
 
 from listenbrainz import db
 from listenbrainz.clickhouse.query_worker import metadata_cache
-from listenbrainz.clickhouse.query_worker.listens.schema import ensure_schema
 from listenbrainz.clickhouse.query_worker.query_map import functions
-from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
+from listenbrainz.clickhouse.query_worker.tests import ListensTestCase
 
 
-class MetadataCacheTestCase(ClickHouseTestCase):
+class MetadataCacheTestCase(ListensTestCase):
     def setUp(self):
         super().setUp()
         urls = db.create_test_database_connect_strings()
@@ -93,11 +92,10 @@ class MetadataCacheTestCase(ClickHouseTestCase):
                                             '00000000-0000-0000-0000-000000000003'])
         """)
         self.refresh(self.musicbrainz_fixture())
-        self.client.command("DROP VIEW user_artist_stats_daily_mv")
-        ensure_schema(self.client)
+        self.store_listens()
         self.assertEqual(self.rows("""
-            SELECT artist_id, display_name, sum(listen_count) FROM user_artist_stats_daily
-              JOIN artist_metadata USING (artist_id)
+            SELECT artist_id, display_name, sum(listen_count) FROM user_artist_stats_daily_live
+              JOIN artist_metadata_live USING (artist_id)
              GROUP BY artist_id, display_name ORDER BY artist_id
         """), [(1, "First", 1), (3, "", 1)])
 

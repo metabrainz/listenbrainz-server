@@ -261,7 +261,7 @@ NAVIDROME_ENCRYPTION_KEY = ""
 
 BACKGROUND_TASKS_SLEEP_TIME = 1
 
-# ClickHouse connection settings ("clickhouse" when using the docker compose clickhouse profile)
+# ClickHouse connection settings for the ingestion and stats workers
 CLICKHOUSE_HOST = "clickhouse"
 CLICKHOUSE_PORT = 8123
 CLICKHOUSE_DATABASE = "default"
@@ -272,10 +272,3 @@ CLICKHOUSE_MAPPED_QUEUE = "clickhouse_mapped"
 CLICKHOUSE_DELETE_QUEUE = "clickhouse_deletes"
 CLICKHOUSE_BACKFILL_DATABASE_URI = ""
 CLICKHOUSE_MAPPER_FUZZY = False
-
-# FTP settings for dump download
-FTP_SERVER_URI = "ftp.eu.metabrainz.org"
-FTP_LISTENS_DIR = "/pub/musicbrainz/listenbrainz/"
-# Where the ClickHouse query worker downloads listen dumps, None for the system temp dir.
-# A full dump is hundreds of GB: point this at a volume with room for it.
-CLICKHOUSE_DUMP_DOWNLOAD_DIR = None

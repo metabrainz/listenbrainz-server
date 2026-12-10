@@ -1,5 +1,4 @@
-"""Rank per-user entities across calendar ranges using daily signed counts."""
-from contextlib import nullcontext
+"""Rank per-user entities across calendar ranges using the live daily counts."""
 from datetime import datetime, time, timedelta
 from functools import cache
 from itertools import groupby
@@ -11,7 +10,7 @@ from data.stats_range import dates_for_stats_range
 from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRange, refresh_stats
 
 
-def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, metadata=nullcontext):
+def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
@@ -33,7 +32,7 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, metadata
 
         return plan
 
-    yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=metadata)
+    yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental)
 
 
 def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers, labels):

@@ -5,13 +5,9 @@ from uuid import UUID
 import pyarrow.parquet as pq
 from freezegun import freeze_time
 
-from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
-from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
-from listenbrainz.clickhouse.query_worker.listens.load_dump import merge_staged_listens
-from listenbrainz.clickhouse.query_worker.listens.schema import ensure_schema
 from listenbrainz.clickhouse.query_worker.metadata_tables import MUSICBRAINZ_TABLES
 from listenbrainz.clickhouse.query_worker.release_groups import release_groups
-from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase, DumpImportTestCase, TEST_DATA_PATH
+from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase, ListensTestCase, TEST_DATA_PATH
 from listenbrainz.db import couchdb
 
 
@@ -25,16 +21,18 @@ CREDITS = [
 def create_release_caches(client):
     for table in MUSICBRAINZ_TABLES:
         if table.name in ("release_metadata_cache", "release_group_metadata_cache"):
-            client.command(f"CREATE TABLE {table.name} ({table.columns}) ENGINE = MergeTree ORDER BY {table.order_by}")
+            client.command(f"CREATE TABLE IF NOT EXISTS {table.name} ({table.columns}) "
+                           f"ENGINE = MergeTree ORDER BY {table.order_by}")
 
 
-class ReleaseGroupDumpTestCase(DumpImportTestCase):
-    def test_full_and_incremental_imports_match_spark_results(self):
+class ReleaseGroupSparkTestCase(ListensTestCase):
+    def test_spark_fixture_listens_match_spark_results(self):
         create_release_caches(self.client)
         for name in ("release_metadata_cache", "release_group_metadata_cache"):
             rows = pq.read_table(TEST_DATA_PATH / f"{name}.parquet")
             self.client.insert_arrow(name, rows)
         self.load_spark_listens()
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             batch, = (m for m in release_groups(["all_time"]) if m["type"] == "clk_release_groups")
         expected = json.loads((TEST_DATA_PATH / "user_top_release_groups_output.json").read_text())
@@ -44,11 +42,11 @@ class ReleaseGroupDumpTestCase(DumpImportTestCase):
 class ReleaseGroupsTestCase(ActivityTestCase):
     query_name = "clickhouse.release_groups"
 
-    def test_backfill_groups_editions_and_pins_metadata_for_changes(self):
-        # An existing installation already has listens before its first group backfill.
+    def test_groups_editions_with_the_labels_stored_when_counted(self):
         self.client.command(f"""
             INSERT INTO listens (user_id, listened_at, release_mbid, release_name, artist_name) VALUES
             (1, '2024-01-01', '{EDITION}', 'Submitted', 'Artist'),
+            (1, '2024-01-03', '{EDITION}', NULL, ''),
             (1, '2024-01-02', '{REISSUE}', NULL, ''),
             (1, '2024-01-04', '{UNTITLED}', 'Ignored submitted title', 'Artist'),
             (2, '2024-02-01', NULL, NULL, 'No release')
@@ -63,16 +61,10 @@ class ReleaseGroupsTestCase(ActivityTestCase):
                                          "artists", "caa_id", "caa_release_mbid"])
         self.client.insert("release_group_metadata_cache", [(UNTITLED, "")],
                            column_names=["release_group_mbid", "title"])
-        self.client.command("DROP VIEW user_release_group_stats_daily_mv")
-        ensure_schema(self.client)
-        ensure_schema(self.client)
-        self.assert_hourly_counts_match_listens()
-
+        self.store_listens()
+        # The stats read the labels stored when the days were counted, not the caches.
         self.client.command("TRUNCATE TABLE release_metadata_cache")
         self.client.command("TRUNCATE TABLE release_group_metadata_cache")
-        self.client.command(f"""
-            INSERT INTO listens (user_id, listened_at, release_mbid) VALUES (1, '2024-01-03', '{EDITION}')
-        """)
         mapped = {"release_group_name": "Title", "release_group_mbid": GROUP, "artist_name": "First & Second",
                   "artist_mbids": [FIRST, SECOND], "artists": CREDITS, "caa_id": 8201679314,
                   "caa_release_mbid": REISSUE, "listen_count": 3}
@@ -85,15 +77,14 @@ class ReleaseGroupsTestCase(ActivityTestCase):
             self.assertEqual(batch["to_ts"], 1706745600 if batch["stats_range"] == "month" else 1706832000)
             self.assertIsNone(couchdb.fetch_exact_data(self.database_for(batch), "2"))
 
-        self.client.command("CREATE TABLE replacement AS listens")
+        # The user resubmits a listen with another release, and the recount finds no cached group for it.
         self.client.command(f"""
-            INSERT INTO replacement SELECT * REPLACE (created + INTERVAL 1 DAY AS created,
-                toUUID('{UNKNOWN}') AS release_mbid, 'Fallback' AS release_name)
+            INSERT INTO listens SELECT * REPLACE (created + INTERVAL 1 DAY AS created,
+                toUUID('{UNKNOWN}') AS release_mbid, 'Fallback' AS release_name, 0 AS stored)
             FROM listens WHERE release_mbid = '{REISSUE}'
         """)
-        merge_staged_listens(self.client, "replacement")
-        merge_staged_listens(self.client, "replacement")
-        delete_matching_listens(self.client, "listens", f"release_mbid = '{EDITION}'", LIVE_STREAM)
+        self.delete_listens(f"release_mbid = '{REISSUE}'")
+        self.delete_listens(f"release_mbid = '{EDITION}'")
         database = self.database_for(self.refresh(["all_time"])[-1])
         doc = couchdb.fetch_exact_data(database, "1")
         self.assertEqual(doc["count"], 1)
@@ -113,7 +104,7 @@ class ReleaseGroupsTestCase(ActivityTestCase):
             (1, '2024-02-01', NULL, 'Band', []), (1, '2024-02-02', '', 'Band', []),
             (2, '2024-03-01', NULL, 'Missing', [])
         """)
-        delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
+        self.delete_listens("user_id = 2")
         january, february = [m for m in self.refresh(["month", "this_month"]) if m["type"] == "clk_release_groups"]
         self.assertEqual(january["to_ts"], february["from_ts"])
         doc = couchdb.fetch_exact_data(self.database_for(january), "1")

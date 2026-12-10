@@ -48,7 +48,6 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:25.3
-    profiles: [clickhouse]
     environment:
       CLICKHOUSE_USER: listenbrainz
       CLICKHOUSE_PASSWORD: listenbrainz
@@ -201,7 +200,6 @@ services:
 
   clickhouse_query_worker: &clickhouse-worker
     image: web
-    profiles: [clickhouse]
     command: python3 -m "listenbrainz.clickhouse.query_worker"
     volumes:
       - ..:/code/listenbrainz:z

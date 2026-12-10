@@ -1,4 +1,4 @@
-"""Per-user top release groups from daily materialized listen counts."""
+"""Per-user top release groups from the live daily counts and their labels."""
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RELEASE_GROUP_COUNTS
 from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities
 

@@ -2,7 +2,6 @@ from uuid import uuid4
 
 from listenbrainz.clickhouse.ingestion import storage
 from listenbrainz.clickhouse.ingestion.tests import IngestionTestCase
-from listenbrainz.clickhouse.query_worker.tests import DumpImportTestCase, fixture_listens
 
 
 def live_listen():
@@ -68,28 +67,3 @@ class LiveListenStorageTest(IngestionTestCase):
                 with self.subTest(kind=kind, field=field), self.assertRaises(storage.InvalidEvent):
                     insert(self.client, [row, incomplete])
         self.assertEqual(self.client.command("SELECT count() FROM listen_stat_events"), 0)
-
-
-class LiveAndDumpStorageTest(DumpImportTestCase):
-    def test_importing_and_dropping_dump_tables_preserves_live_listens(self):
-        storage.ensure_ingestion_schema(self.client)
-        live = live_listen()
-        other = dict(live, user_id=19, event_id=72)
-        storage.insert_listens(self.client, [live, other])
-        storage.insert_deletions(self.client, [dict(other, kind="delete_history", event_id=73)])
-        self.assertEqual(self.client.command("SELECT count() FROM deleted_user_history"), 0)
-
-        self.load_fixture("full-dump-1")
-        self.load_fixture("incremental-dump-2")
-        self.assertEqual(set(self.listens()), fixture_listens("full-dump-1", "incremental-dump-2"))
-
-        self.client.command("INSERT INTO deleted_user_history VALUES (18, '2026-01-01')")
-        visible = "SELECT user_id FROM effective_listens"
-        self.assertEqual(self.client.query(visible).result_rows, [(18,)])
-
-        self.client.command("DROP VIEW listens_to_changes")
-        self.client.command("DROP TABLE listens")
-        self.client.command("DROP TABLE deleted_user_history")
-        self.assertEqual(self.client.query(visible).result_rows, [(18,)])
-        storage.insert_listens(self.client, [dict(other, event_id=74, created_us=other["created_us"] + 1)])
-        self.assertCountEqual(self.client.query(visible).result_rows, [(18,), (19,)])

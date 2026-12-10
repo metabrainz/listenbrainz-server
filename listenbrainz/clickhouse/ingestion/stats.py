@@ -56,27 +56,26 @@ EMPTY_RECOMPUTED = f"TRUNCATE TABLE {RECOMPUTED} SETTINGS max_table_size_to_drop
 
 
 def _select(table):
-    """The table's dump aggregate query over the listens being recomputed, with the current caches."""
+    """The table's query over the listens being recomputed, with the current caches."""
     return table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
                                release_group_lookup="release_group_lookup_live")
 
 
-# Each count table: the dump aggregate it matches and the key under which a recomputation replaces a count.
+# Each count table: the table it serves as and the key under which a recomputation replaces a count.
 COUNTS = {
     "listen_stat_hours": (HOURLY_COUNTS, ("hour",)),
     "listen_stat_artists": (DAILY_ARTIST_COUNTS, ("artist_id",)),
     "listen_stat_release_groups": (DAILY_RELEASE_GROUP_COUNTS, ("release_group_id",)),
     "listen_stat_recordings": (DAILY_RECORDING_COUNTS, ("recording_id", "release_group_id")),
 }
-# Labels of the counted IDs, written before their counts. Labels of IDs no longer counted remain, as in
-# the dump tables.
+# Labels of the counted IDs, written before their counts. Labels of IDs no longer counted remain.
 LABELS = {
     ARTIST_METADATA: f"{ARTIST_METADATA.name}_live",
     RECORDING_METADATA: f"{RECORDING_METADATA.name}_live",
     RELEASE_GROUP_METADATA: f"{RELEASE_GROUP_METADATA.name}_live",
 }
-# Live recording labels also store the cache fields the recordings stat shows, looked up when a day with
-# the recording is recomputed. The dump stats look them up when they run instead.
+# Recording labels also store the cache fields the recordings stat shows, looked up when a day with
+# the recording is recomputed.
 RECORDING_CACHE_COLUMNS = (f"matched_credit Bool, artists {ARTISTS}, caa_id Nullable(Int64), "
                            "caa_release_mbid Nullable(UUID)")
 RECORDING_LABELS = f"""
@@ -92,8 +91,8 @@ RECORDING_LABELS = f"""
            WHERE release_mbid IN (SELECT release_mbid FROM {RECOMPUTED})
       ) AS releases USING (release_mbid)
 """
-# The dump aggregate stores only unmatched release groups' labels. Matched groups take theirs from the cache,
-# here for the groups of the recomputed releases, as the dump does when a full dump loads.
+# The release group query stores only unmatched groups' labels. Matched groups take theirs from the cache,
+# here for the groups of the recomputed releases.
 MATCHED_RELEASE_GROUP_LABELS = f"""
     SELECT (true, release_group_mbid), title, artist_credit_name, artist_credit_mbids, artists, caa_id,
            caa_release_mbid
@@ -126,7 +125,7 @@ def _create_tables(client):
         client.command(f"CREATE TABLE {name} ({columns}) ENGINE = {table.engine}")
     client.command(f"CREATE TABLE {RECOMPUTED} ENGINE = MergeTree ORDER BY (user_id, day) "
                    f"AS {LISTENS.format(where='false')}")
-    # The dump queries derive day from listened_at and count each surviving listen as one insertion.
+    # The aggregate queries derive day from listened_at and count each surviving listen as one insertion.
     client.command("CREATE OR REPLACE VIEW live_listens AS "
                    f"SELECT * EXCEPT (day), toInt8(1) AS delta FROM {RECOMPUTED}")
 
