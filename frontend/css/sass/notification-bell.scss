@@ -1,0 +1,180 @@
+@use "sass:color";
+
+.notification-bell {
+  position: fixed;
+  top: 0.5rem;
+  right: 1rem;
+  z-index: 113; // under the open mobile drawer and its overlay
+  > .dropdown-toggle {
+    position: relative;
+    color: $white;
+    background-color: $listenbrainz-blue;
+    border-radius: 50%;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 25%);
+    font-size: 1.25rem;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
+    &::after {
+      display: none;
+    }
+    &:hover,
+    &:focus-visible {
+      color: $white;
+      background-color: color.adjust($listenbrainz-blue, $lightness: 8%);
+    }
+    .badge {
+      position: absolute;
+      top: -0.25rem;
+      right: -0.25rem;
+      font-size: 0.65rem;
+      background-color: $orange;
+    }
+  }
+  .notification-menu {
+    width: min(35rem, calc(100vw - 2rem));
+    overflow: hidden;
+    // The site theme whitens hovered dropdown items over a dark background, which rows don't have.
+    --bs-dropdown-link-hover-color: var(--bs-dropdown-link-color);
+    --bs-dropdown-link-active-color: var(--bs-dropdown-link-color);
+    border: 0;
+    border-radius: 8px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 18%);
+    &::before {
+      content: "";
+      display: block;
+      height: 4px;
+      background: linear-gradient(to right, $listenbrainz-blue, $orange);
+    }
+  }
+  .notification-head,
+  .notification-filters {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem 0.5rem;
+    background-color: var(--lb-surface-muted);
+  }
+  .notification-head {
+    flex-wrap: wrap;
+  }
+  .notification-confirm {
+    display: flex;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+  }
+  .notification-head h2 {
+    margin: 0;
+    font-family: "Roboto", sans-serif;
+    font-size: 1.3rem;
+    font-weight: 700;
+    color: var(--lb-accent);
+  }
+  .notification-action {
+    color: var(--lb-accent);
+    &.danger {
+      color: $red;
+      text-decoration: underline;
+    }
+  }
+  .notification-filters {
+    padding: 0 1rem;
+    border-bottom: 1px solid var(--lb-border);
+    select {
+      border-radius: 0;
+    }
+  }
+  .notification-chip {
+    padding: 0.45rem 0.9rem;
+    font-size: 1.25rem;
+    font-weight: 600;
+    color: var(--lb-text);
+    background: none;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    &.active {
+      color: var(--lb-accent);
+      border-bottom-color: $orange;
+    }
+  }
+  .notification-list {
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .notification-row {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    border-bottom: 1px solid var(--lb-border);
+    &.unread {
+      background-color: color-mix(in srgb, var(--lb-accent) 8%, transparent);
+      &::before {
+        content: "";
+        position: absolute;
+        left: 0.45rem;
+        top: 1.55rem;
+        width: 0.45rem;
+        height: 0.45rem;
+        border-radius: 50%;
+        background-color: $orange;
+      }
+    }
+  }
+  .notification-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    flex: 1;
+    padding: 0.6rem 0.5rem 0.6rem 1.25rem;
+    white-space: normal;
+    background: none;
+  }
+  .notification-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
+    padding: 0.6rem 0.9rem 0 0;
+  }
+  .notification-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    color: $white;
+    background-color: $blue;
+    @each $type, $color in $event-type-colors {
+      &.#{$type} {
+        background-color: $color;
+      }
+    }
+    &.cover {
+      border-radius: 4px;
+      overflow: hidden;
+      background-color: var(--lb-surface-muted);
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+    }
+  }
+  .notification-foot {
+    text-align: center;
+    padding: 0.6rem;
+    font-weight: 600;
+    color: var(--lb-accent);
+    background-color: var(--lb-surface-muted);
+  }
+  @media (max-width: $offscreen-sidenav-breakpoint) {
+    top: calc(($navbar-height - 2.75rem) / 2);
+  }
+}

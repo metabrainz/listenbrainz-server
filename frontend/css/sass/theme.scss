@@ -300,6 +300,10 @@
       color: #fff !important;
     }
 
+    .btn-link.notification-action.danger {
+      color: #e57373 !important;
+    }
+
     // Tables declare their own light-theme custom properties, so setting
     // those values only on html is not enough. This covers empty states as
     // well as populated striped tables.
