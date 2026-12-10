@@ -1,5 +1,6 @@
 import createClient from "openapi-fetch";
 import type { listenbrainz, paths } from "@metabrainz/synapse-types";
+import subscribeToInbox from "./inboxStream";
 import { SynapseAuth, setAuthorization } from "./synapseAuth";
 
 const tenant_id = "listenbrainz";
@@ -126,5 +127,13 @@ export default function createSynapseApi(
       check(response);
     },
 
+    // The stream route isn't in Synapse's OpenAPI spec, so it's called directly.
+    subscribe(onChange: () => void): () => void {
+      return subscribeToInbox(
+        `${synapseUrl}/v1/stream/tenants/${tenant_id}/notifications`,
+        auth,
+        onChange
+      );
+    },
   };
 }

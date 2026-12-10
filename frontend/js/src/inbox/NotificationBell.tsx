@@ -5,6 +5,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faBell, faChevronRight } from "@fortawesome/free-solid-svg-icons";
 import type { EventType } from "./synapseApi";
 import useInbox from "./useInbox";
+import useInboxLiveUpdates from "./useInboxLiveUpdates";
 import useRecordingCovers from "./useRecordingCovers";
 import viewNotification, { filterOptions } from "./notificationViews";
 import { byDay } from "./time";
@@ -30,6 +31,7 @@ export default function NotificationBell() {
   const inbox = useInbox(open, { unreadOnly, eventType });
   const { list, markRead, markAllRead, dismiss, dismissAll } = inbox;
   const count = inbox.unreadCount.data;
+  useInboxLiveUpdates(inbox.api, count !== undefined);
 
   const rows = (list.data ?? []).flatMap((notification) => {
     const view = viewNotification(notification);

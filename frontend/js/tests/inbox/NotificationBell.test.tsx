@@ -23,7 +23,9 @@ const notification = (id: number, event_type: string, payload: object) => ({
   expires_at: new Date().toISOString(),
 });
 
+const STREAM = `${SYNAPSE}/v1/stream/tenants/listenbrainz/notifications`;
 
+// Tests that don't need live updates get a stream that closes for good.
 // A fresh cache per render, so tests don't share inbox data.
 const withQueryClient = (ui: React.ReactElement) => (
   <QueryClientProvider
@@ -33,7 +35,9 @@ const withQueryClient = (ui: React.ReactElement) => (
   </QueryClientProvider>
 );
 
-const server = setupServer();
+const server = setupServer(
+  http.get(STREAM, () => new HttpResponse(null, { status: 404 }))
+);
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
@@ -226,7 +230,61 @@ describe("NotificationBell", () => {
     expect(screen.queryByRole("button", { name: /a_friend/ })).toBeNull();
   });
 
+  it("updates the badge when the stream says the inbox changed", async () => {
+    jest.spyOn(Math, "random").mockReturnValue(0);
+    let count = 1;
+    let push: (chunk: string) => void = () => {};
+    server.use(
+      http.get(`${ROOT}/unread-count`, () => HttpResponse.json({ count })),
+      http.get(
+        STREAM,
+        () =>
+          new HttpResponse(
+            new ReadableStream({
+              start(controller) {
+                push = (chunk) =>
+                  controller.enqueue(new TextEncoder().encode(chunk));
+              },
+            })
+          )
+      )
+    );
+    renderBell();
+    await screen.findByRole("button", { name: "Notifications, 1 unread" });
 
+    count = 2;
+    push("event: inbox\ndata: {}\n\n");
+
+    expect(
+      await screen.findByRole("button", { name: "Notifications, 2 unread" })
+    ).toBeInTheDocument();
+    jest.restoreAllMocks();
+  });
+
+  it("closes the stream while the tab is hidden", async () => {
+    const aborted = jest.fn();
+    const opened = jest.fn();
+    server.use(
+      http.get(`${ROOT}/unread-count`, () => HttpResponse.json({ count: 1 })),
+      http.get(STREAM, ({ request }) => {
+        opened();
+        request.signal.addEventListener("abort", aborted);
+        return new HttpResponse(new ReadableStream());
+      })
+    );
+    renderBell();
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(1));
+
+    const visibility = jest.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(aborted).toHaveBeenCalled());
+
+    visibility.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await waitFor(() => expect(opened).toHaveBeenCalledTimes(2));
+    visibility.mockRestore();
+  });
 
   it("sends the unread and type filters to Synapse", async () => {
     const queries: string[] = [];
