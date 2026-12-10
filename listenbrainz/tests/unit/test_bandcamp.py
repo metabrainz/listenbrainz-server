@@ -21,7 +21,7 @@ class BandcampServiceTest(unittest.TestCase):
         return response
 
     @patch('listenbrainz.domain.bandcamp.external_service_oauth.save_token')
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_connection_stores_derived_credentials_without_importing(self, get, save):
         get.return_value = self.response({'subsonic-response': {'status': 'ok', 'albumList2': {}}})
         auth = BandcampService().connect_user(123, 'fan', 'subsonic-password')
@@ -36,7 +36,7 @@ class BandcampServiceTest(unittest.TestCase):
         self.assertEqual(get_current_bandcamp_user({'oauth_tokens': {'bandcamp': saved}}), auth)
 
     @patch('listenbrainz.domain.bandcamp.external_service_oauth.save_token')
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_failed_auth_does_not_replace_existing_connection(self, get, save):
         for result in [
             {'status': 'failed', 'error': {'code': 40}},
@@ -48,7 +48,7 @@ class BandcampServiceTest(unittest.TestCase):
                     BandcampService().connect_user(123, 'fan', 'bad-password')
                 save.assert_not_called()
 
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_network_errors_do_not_expose_credentials(self, get):
         get.side_effect = requests.RequestException('request failed: ?t=secret&s=salt')
         with self.assertLogs('listenbrainz.domain.bandcamp', level='WARNING') as logs:
@@ -60,7 +60,7 @@ class BandcampServiceTest(unittest.TestCase):
             self.assertNotIn(secret, str(error.exception))
             self.assertNotIn(secret, str(logs.output))
 
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_upstream_http_failure_is_identifiable_without_logging_body(self, get):
         get.return_value = self.response({'error': 'secret-credential'}, status=500)
         with self.assertLogs('listenbrainz.domain.bandcamp', level='WARNING') as logs:
@@ -71,7 +71,7 @@ class BandcampServiceTest(unittest.TestCase):
         self.assertIn('response_format=json', logs.output[0])
         self.assertNotIn('secret-credential', str(logs.output))
 
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_invalid_json_and_response_shape_have_distinct_logs(self, get):
         for payload, stage in [(None, 'missing_subsonic_response'),
                                ({'subsonic-response': {'status': 'ok'}}, 'missing_album_list')]:
@@ -91,7 +91,7 @@ class BandcampServiceTest(unittest.TestCase):
         self.assertIn('response_format=xml', logs.output[0])
         self.assertNotIn('secret-credential', str(logs.output))
 
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_subsonic_error_code_is_logged_without_error_message(self, get):
         get.return_value = self.response({'subsonic-response': {
             'status': 'failed', 'error': {'code': 40, 'message': 'secret-credential'},
@@ -103,7 +103,7 @@ class BandcampServiceTest(unittest.TestCase):
         self.assertNotIn('secret-credential', str(logs.output))
 
     @patch('listenbrainz.domain.bandcamp.external_service_oauth.save_token')
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_pasted_credentials_are_trimmed_before_hashing(self, get, save):
         get.return_value = self.response({'subsonic-response': {'status': 'ok', 'albumList2': {}}})
         auth = BandcampService().connect_user(123, '  fan\n', ' secret-password \n')
@@ -113,7 +113,7 @@ class BandcampServiceTest(unittest.TestCase):
         self.assertEqual(get.call_args.kwargs['params']['t'], auth['md5_auth_token'])
         self.assertEqual(json.loads(save.call_args.kwargs['access_token']), auth)
 
-    @patch('listenbrainz.domain.bandcamp.requests.get')
+    @patch('listenbrainz.domain.subsonic.requests.get')
     def test_whitespace_only_credentials_are_rejected_without_request(self, get):
         for username, password in [('fan', ' \n'), (' \n', 'secret')]:
             with self.subTest(username=username):
@@ -136,7 +136,7 @@ class BandcampSearchTest(unittest.TestCase):
     def setUp(self):
         self.auth = {'username': 'stored-fan', 'md5_auth_token': 'stored-token', 'salt': 'stored-salt'}
         self.get_user = patch.object(BandcampService, 'get_user', return_value=self.auth).start()
-        self.get = patch('listenbrainz.domain.bandcamp.requests.get').start()
+        self.get = patch('listenbrainz.domain.subsonic.requests.get').start()
         self.addCleanup(patch.stopall)
 
     def test_search_is_bounded_and_uses_stored_credentials(self):

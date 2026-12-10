@@ -1,15 +1,12 @@
 """Playback-only Bandcamp connections using the Subsonic API."""
-import hashlib
 import json
 import logging
-import secrets
 import time
-
-import requests
 
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import external_service_oauth
 from listenbrainz.domain.external_service import ExternalServiceError, ExternalServiceAPIError, ExternalServiceInvalidGrantError
+from listenbrainz.domain.subsonic import SubsonicClient, SubsonicError
 from listenbrainz.webserver import db_conn
 
 BANDCAMP_SUBSONIC_URL = "https://bandcamp.com/api/subsonic"
@@ -18,6 +15,9 @@ logger = logging.getLogger(__name__)
 
 class BandcampService:
     service = ExternalServiceType.BANDCAMP
+
+    def __init__(self):
+        self.client = SubsonicClient(BANDCAMP_SUBSONIC_URL, "Bandcamp", suffix=".view", logger=logger)
 
     @staticmethod
     def auth_from_token(token):
@@ -35,82 +35,35 @@ class BandcampService:
         password = password.strip()
         if not username or not password:
             raise ExternalServiceError("Bandcamp Subsonic username and password are required.")
-        salt = secrets.token_hex(16)
-        # Subsonic requires MD5(password + salt). Keep the reusable token pair,
-        # not the password; reconnecting replaces it when credentials change.
-        auth = {
-            "username": username,
-            "md5_auth_token": hashlib.md5((password + salt).encode()).hexdigest(),
-            "salt": salt,
-        }
-        params = {
-            "u": username, "t": auth["md5_auth_token"], "s": salt,
-            "v": "1.16.1", "c": "listenbrainz", "f": "json",
-            "type": "alphabeticalByName", "size": 1, "offset": 0,
-        }
+        token, salt = self.client.generate_token(password)
+        # Store the reusable token pair, not the password.
+        auth = {"username": username, "md5_auth_token": token, "salt": salt}
         started = time.monotonic()
-        endpoint = f"{BANDCAMP_SUBSONIC_URL}/rest/getAlbumList2.view"
-        logger.info("Bandcamp connection verification started user_id=%s endpoint=%s", user_id, endpoint)
+        logger.info("Bandcamp connection verification started user_id=%s", user_id)
         try:
-            # Bandcamp's ping succeeds without credentials. Read a bounded part
-            # of the collection instead to verify that authentication works.
-            response = requests.get(endpoint, params=params, timeout=10)
-        except requests.RequestException as error:
-            # Exception messages and tracebacks can include credential-bearing URLs.
-            logger.warning(
-                "Bandcamp connection failed user_id=%s stage=request exception_type=%s elapsed_ms=%d",
-                user_id, type(error).__name__, (time.monotonic() - started) * 1000,
+            # Bandcamp's ping succeeds without credentials. Verify collection access instead.
+            result = self.client.request(
+                "getAlbumList2", auth, {"type": "alphabeticalByName", "size": 1, "offset": 0}, user_id=user_id,
             )
-            if isinstance(error, requests.Timeout):
-                raise ExternalServiceAPIError("Bandcamp timed out while verifying your connection. Please try again.") from None
-            raise ExternalServiceAPIError("Could not reach Bandcamp to verify your connection. Please try again.") from None
-
-        def log_failure(reason, error_code=None):
-            # Log response metadata only, never raw bodies, headers, query strings,
-            # usernames, passwords, or tokens. Bandcamp may echo credentials in errors.
-            content_type = response.headers.get("Content-Type", "")
-            response_format = "json" if "json" in content_type else "xml" if "xml" in content_type else "other"
-            logger.warning(
-                "Bandcamp connection failed user_id=%s endpoint=%s stage=%s "
-                "http_status=%s response_format=%s response_bytes=%d subsonic_error_code=%s elapsed_ms=%d",
-                user_id, endpoint, reason, response.status_code, response_format,
-                len(response.content), error_code, (time.monotonic() - started) * 1000,
-            )
-
-        if not response.ok:
-            log_failure("http")
-            if response.status_code == 500:
+        except SubsonicError as error:
+            if error.http_status == 500:
                 # Bandcamp also uses a bare HTTP 500 for invalid credentials.
-                # Keep this an upstream error: it can still be a server fault.
                 raise ExternalServiceAPIError(
                     "Bandcamp returned HTTP 500 while verifying your connection. "
                     "This can mean invalid Subsonic credentials or a Bandcamp service error. "
                     "Check the generated credentials in Bandcamp Fan Settings and try again."
-                )
-            raise ExternalServiceAPIError(
-                f"Bandcamp returned HTTP {response.status_code} while verifying your connection. Please try again."
-            )
-        try:
-            payload = response.json()
-        except ValueError:
-            log_failure("invalid_json")
-            raise ExternalServiceAPIError("Bandcamp returned an invalid JSON response while verifying your connection.") from None
-
-        result = payload.get("subsonic-response") if isinstance(payload, dict) else None
-        if not isinstance(result, dict):
-            log_failure("missing_subsonic_response")
-            raise ExternalServiceAPIError("Bandcamp returned an unexpected response while verifying your connection.")
-        if result.get("status") != "ok":
-            error = result.get("error")
-            code = error.get("code") if isinstance(error, dict) else None
-            code = code if type(code) is int else None
-            log_failure("subsonic_error", code)
-            if code in {40, 41, 42, 43, 44}:
-                raise ExternalServiceError("Bandcamp rejected your Subsonic credentials. Generate new credentials in Bandcamp Fan Settings.")
-            code_description = f" (Subsonic error {code})" if code is not None else ""
-            raise ExternalServiceAPIError(f"Bandcamp could not access your collection{code_description}. Please try again.")
+                ) from None
+            if error.stage == "subsonic_error" and error.is_authentication_error:
+                raise ExternalServiceError(
+                    "Bandcamp rejected your Subsonic credentials. Generate new credentials in Bandcamp Fan Settings."
+                ) from None
+            if error.stage == "request":
+                message = ("Bandcamp timed out while verifying your connection. Please try again." if error.timed_out
+                           else "Could not reach Bandcamp to verify your connection. Please try again.")
+                raise ExternalServiceAPIError(message) from None
+            raise ExternalServiceAPIError(str(error)) from None
         if not isinstance(result.get("albumList2"), dict):
-            log_failure("missing_album_list")
+            logger.warning("Bandcamp connection failed user_id=%s stage=missing_album_list", user_id)
             raise ExternalServiceAPIError("Bandcamp returned no collection data while verifying your connection.")
 
         external_service_oauth.save_token(
@@ -127,38 +80,15 @@ class BandcampService:
         auth = self.get_user(user_id)
         if not auth:
             raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
-        params = {
-            "u": auth["username"], "t": auth["md5_auth_token"], "s": auth["salt"],
-            "v": "1.16.1", "c": "listenbrainz", "f": "json", "query": query,
-            "artistCount": 0, "artistOffset": 0, "albumCount": 0, "albumOffset": 0,
-            "songCount": 50, "songOffset": 0,
-        }
         try:
-            response = requests.get(f"{BANDCAMP_SUBSONIC_URL}/rest/search3.view", params=params, timeout=10)
-        except requests.RequestException as error:
-            logger.warning("Bandcamp search failed user_id=%s stage=request exception_type=%s",
-                           user_id, type(error).__name__)
-            raise ExternalServiceAPIError("Could not reach Bandcamp to search your collection.") from None
-        if not response.ok:
-            logger.warning("Bandcamp search failed user_id=%s stage=http http_status=%s response_bytes=%d",
-                           user_id, response.status_code, len(response.content))
-            if response.status_code in {401, 403}:
-                raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
-            raise ExternalServiceAPIError(f"Bandcamp search returned HTTP {response.status_code}. Please try again.")
-        try:
-            payload = response.json()
-        except ValueError:
-            logger.warning("Bandcamp search failed user_id=%s stage=invalid_json", user_id)
-            raise ExternalServiceAPIError("Bandcamp returned an invalid search response.") from None
-        result = payload.get("subsonic-response") if isinstance(payload, dict) else None
-        if not isinstance(result, dict) or result.get("status") != "ok":
-            error = result.get("error") if isinstance(result, dict) else None
-            code = error.get("code") if isinstance(error, dict) else None
-            code = code if type(code) is int else None
-            logger.warning("Bandcamp search failed user_id=%s stage=subsonic_error subsonic_error_code=%s", user_id, code)
-            if code in {40, 41, 42, 43, 44}:
-                raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.")
-            raise ExternalServiceAPIError("Bandcamp could not search your collection. Please try again.")
+            result = self.client.request("search3", auth, {
+                "query": query, "artistCount": 0, "artistOffset": 0, "albumCount": 0, "albumOffset": 0,
+                "songCount": 50, "songOffset": 0,
+            }, user_id=user_id)
+        except SubsonicError as error:
+            if error.is_authentication_error:
+                raise ExternalServiceInvalidGrantError("Please reconnect Bandcamp.") from None
+            raise ExternalServiceAPIError(str(error)) from None
         search_result = result.get("searchResult3")
         songs = search_result.get("song", []) if isinstance(search_result, dict) else None
         if not isinstance(songs, list) or any(not isinstance(song, dict) for song in songs):
