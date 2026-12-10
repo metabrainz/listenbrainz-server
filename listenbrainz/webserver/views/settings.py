@@ -34,39 +34,10 @@ from listenbrainz.webserver.errors import APIServiceUnavailable, APINotFound, AP
     APIBadRequest, APIUnauthorized
 from listenbrainz.webserver.login import api_login_required
 from listenbrainz.webserver.utils import CONNECT_SERVICES_WITHOUT_EMAIL_ERROR
-from listenbrainz.domain.funkwhale import FunkwhaleService
+from listenbrainz.domain.funkwhale import FunkwhaleService, validate_funkwhale_url
+from listenbrainz.domain.service_urls import normalize_service_url
 from listenbrainz.domain.navidrome import NavidromeService
 from listenbrainz.db import funkwhale as db_funkwhale
-
-
-
-def validate_funkwhale_url(url: str) -> str:
-    """Validate of Funkwhale server URL.
-    
-    Args:
-        url: The URL to validate
-        
-    Returns:
-        The normalized URL
-        
-    Raises:
-        APIBadRequest: If the URL is invalid
-    """
-    from urllib.parse import urlparse
-    try:
-        parsed = urlparse(url)
-        if not parsed.scheme or not parsed.netloc:
-            raise APIBadRequest("Invalid Funkwhale server URL. Must include scheme (http:// or https://) and hostname.")
-        
-        # Allow HTTP for localhost and development environments
-        if parsed.scheme != 'https' and not (parsed.netloc.startswith('localhost') or parsed.netloc.startswith('127.0.0.1')):
-            raise APIBadRequest("Funkwhale server URL must use HTTPS unless it's localhost")
-            
-        # Normalize the URL
-        normalized = f"{parsed.scheme}://{parsed.netloc}"
-        return normalized.rstrip('/')
-    except Exception as e:
-        raise APIBadRequest(f"Invalid Funkwhale server URL: {str(e)}")
 
 
 settings_bp = Blueprint("settings", __name__)
@@ -562,7 +533,10 @@ def refresh_service_token(service_name: str):
         if not host_url:
             raise APIBadRequest("Missing host_url parameter for Funkwhale token refresh")
 
-        host_url = validate_funkwhale_url(host_url)
+        try:
+            host_url = validate_funkwhale_url(host_url)
+        except ExternalServiceError as e:
+            raise APIBadRequest(str(e)) from e
         user = service.get_user(current_user.id, host_url)
         if not user:
             raise APINotFound("User has not authenticated to Funkwhale at %s" % host_url)
@@ -612,8 +586,8 @@ def music_services_connect(service_name: str):
 
         try:
             host_url = validate_funkwhale_url(host_url)
-        except Exception as e:
-            raise APIBadRequest(str(e))
+        except ExternalServiceError as e:
+            raise APIBadRequest(str(e)) from e
 
         state = base64.b64encode(os.urandom(32)).decode('utf-8')
         session["state"] = state
@@ -659,8 +633,10 @@ def music_services_connect(service_name: str):
         if not all([host_url, username, password]):
             raise APIBadRequest("Missing 'host_url', 'username', or 'password' for Navidrome connect.")
 
-        if not (host_url.startswith("http://") or host_url.startswith("https://")):
-            raise APIBadRequest(f"Invalid host_url '{host_url}' for Navidrome connect.")
+        try:
+            host_url = normalize_service_url(host_url)
+        except ValueError as e:
+            raise APIBadRequest(str(e)) from e
 
         try:
             service = NavidromeService()
