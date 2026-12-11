@@ -1,10 +1,4 @@
-import React, {
-  useEffect,
-  useRef,
-  useState,
-  forwardRef,
-  useImperativeHandle,
-} from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   faChevronDown,
   faTimesCircle,
@@ -19,19 +13,17 @@ import ReleaseCard from "../../explore/fresh-releases/components/ReleaseCard";
 interface AddSingleListenProps {
   onPayloadChange: (listens: Listen[]) => void;
   switchMode: (text: string) => void;
+  onManualEntry: (query: string) => void;
   initialText?: string;
-  onSearchTextChange?: (text: string) => void;
 }
 
-const AddSingleListen = forwardRef(function AddSingleListen(
-  {
-    onPayloadChange,
-    switchMode,
-    initialText,
-    onSearchTextChange,
-  }: AddSingleListenProps,
-  ref
-) {
+function AddSingleListen({
+  onPayloadChange,
+  switchMode,
+  onManualEntry,
+  initialText,
+}: AddSingleListenProps) {
+  const searchInputRef = useRef<SearchInputImperativeHandle>(null);
   const [selectedRecordings, setSelectedRecordings] = useState<
     MusicBrainzRecordingWithReleasesAndRGs[]
   >([]);
@@ -40,28 +32,6 @@ const AddSingleListen = forwardRef(function AddSingleListen(
       | (MusicBrainzRelease & WithReleaseGroup)
       | undefined;
   }>({});
-
-  const searchInputRef = useRef<SearchInputImperativeHandle>(null);
-
-  const initialTextRef = useRef(initialText);
-  React.useEffect(() => {
-    // Trigger search manually if auto-switching from album to recording search
-    if (initialText && initialTextRef.current !== initialText) {
-      searchInputRef.current?.triggerSearch(initialText);
-      initialTextRef.current = initialText;
-    }
-    return () => {
-      initialTextRef.current = undefined;
-    };
-  }, [initialText]);
-
-  useImperativeHandle(ref, () => ({
-    reset: () => {
-      setSelectedRecordings([]);
-      setSelectedReleases({});
-      searchInputRef.current?.reset();
-    },
-  }));
 
   const removeRecording = (recordingMBID: string) => {
     setSelectedRecordings((prevRecordings) =>
@@ -115,7 +85,7 @@ const AddSingleListen = forwardRef(function AddSingleListen(
         switchMode={switchMode}
         requiredInput={selectedRecordings.length === 0}
         defaultValue={initialText}
-        onSearchTextChange={onSearchTextChange}
+        onManualEntry={onManualEntry}
       />
       <div className="track-info">
         <div className="content">
@@ -250,6 +220,6 @@ const AddSingleListen = forwardRef(function AddSingleListen(
       </div>
     </div>
   );
-});
+}
 
 export default AddSingleListen;
