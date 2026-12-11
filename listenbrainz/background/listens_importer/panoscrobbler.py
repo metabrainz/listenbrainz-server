@@ -1,3 +1,5 @@
+import codecs
+
 import orjson
 from flask import current_app
 from datetime import datetime, timezone
@@ -20,11 +22,22 @@ class PanoScrobblerListensImporter(BaseListensImporter):
         with open(import_task["file_path"], mode="rb") as file:
             batch = []
             for line in file:
+                # files saved by some editors start with a UTF-8 byte order mark
+                line = line.removeprefix(codecs.BOM_UTF8)
                 if not line.strip():
                     continue
+                # orjson.JSONDecodeError is a ValueError, so it is handled separately
+                # from the errors raised while reading a parsed item
                 try:
                     item = orjson.loads(line)
-                    if item is not None and item.get("timeMs") is not None:
+                except orjson.JSONDecodeError:
+                    current_app.logger.error(f"Skipping malformed JSON line: {line.strip().decode('utf-8', 'ignore')}")
+                    continue
+                if not isinstance(item, dict):
+                    current_app.logger.error(f"Skipping JSON line that is not an object: {item}")
+                    continue
+                try:
+                    if item.get("timeMs") is not None:
                         timestamp = datetime.fromtimestamp(item.get("timeMs") / 1000.0, tz=timezone.utc)
                         if from_date <= timestamp <= to_date:
                             batch.append(item)
@@ -34,8 +47,6 @@ class PanoScrobblerListensImporter(BaseListensImporter):
                 except (ValueError, KeyError, TypeError, OSError) as e:
                     current_app.logger.error(
                         f"Error parsing item: {item}. Error: {e}", exc_info=True)
-                except orjson.JSONDecodeError:
-                    current_app.logger.error(f"Skipping malformed JSON line: {line.strip().decode('utf-8', 'ignore')}")
             if batch:
                 yield batch
 

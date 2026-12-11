@@ -881,6 +881,27 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertIn("media_player_version", additional_info)
         self.assertEqual(additional_info["duration_ms"], 216000)
 
+    def test_import_panoscrobbler_skips_malformed_lines(self):
+        with open(self.path_to_data_file("panoscrobbler.jsonl"), "rb") as f:
+            valid_lines = f.read()
+        # a byte order mark, a malformed first line and a line that is not an object
+        contents = b"\xef\xbb\xbf" + b'{"timeMs": 17000\n' + b"[1, 2]\n" + valid_lines
+        data = {
+            "service": "panoscrobbler",
+            "file": (io.BytesIO(contents), "panoscrobbler.jsonl"),
+        }
+        response = self.client.post(
+            self.custom_url_for("import_listens_api_v1.create_import_task"),
+            data=data,
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="multipart/form-data"
+        )
+        self.assert200(response)
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
+        listens = response.json["payload"]["listens"]
+        self.assertEqual([listen["listened_at"] for listen in listens], [1762957898, 1762874400])
+
     def test_import_maloja(self):
         data = {
             "service": "maloja",
