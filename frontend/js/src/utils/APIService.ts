@@ -5,7 +5,7 @@ import { TagActionType } from "../tags/TagComponent";
 import type { SortOption } from "../explore/fresh-releases/FreshReleases";
 import type { PlaylistTag } from "../playlists/utils";
 import APIError from "./APIError";
-import type { Flair } from "./constants";
+import type { Flair, FlairDisplayPreference } from "./constants";
 import { Modes } from "../explore/lb-radio/components/Prompt";
 
 export interface LBRadioResponse {
@@ -2072,7 +2072,8 @@ export default class APIService {
 
   submitFlairPreferences = async (
     userToken: string,
-    flair: Flair
+    flair?: Flair,
+    displayPreference?: FlairDisplayPreference
   ): Promise<any> => {
     const url = `${this.APIBaseURI}/settings/flair`;
     const response = await this.fetchWithRetry(url, {
@@ -2081,7 +2082,10 @@ export default class APIService {
         Authorization: `Token ${userToken}`,
         "Content-Type": "application/json;charset=UTF-8",
       },
-      body: JSON.stringify({ flair }),
+      body: JSON.stringify({
+        flair,
+        display_preference: displayPreference,
+      }),
     });
     await this.checkStatus(response);
     return response.status;
