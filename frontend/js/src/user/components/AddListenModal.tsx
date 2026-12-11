@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useState, useRef } from "react";
+import React, { useCallback, useContext, useState } from "react";
 import DateTimePicker from "react-datetime-picker/dist/entry.nostyle";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { IconProp } from "@fortawesome/fontawesome-svg-core";
@@ -14,11 +14,13 @@ import { ToastMsg } from "../../notifications/Notifications";
 import buildAuthUrl from "../../utils/auth";
 import AddSingleListen from "./AddSingleListen";
 import AddAlbumListens from "./AddAlbumListens";
+import AddManualListen from "./AddManualListen";
 import Pill from "../../components/Pill";
 
 enum SubmitListenType {
   "track",
   "album",
+  "manual",
 }
 export type MBTrackWithAC = MusicBrainzTrack & WithArtistCredits;
 
@@ -103,10 +105,8 @@ export default NiceModal.create(() => {
   const [selectedDate, setSelectedDate] = useState(new Date());
   const [invertOrder, setInvertOrder] = useState(false);
   const [keepModalOpen, setKeepModalOpen] = useState(false);
-  // Used for the automatic switching and search trigger if pasting URL for another entity type
-  const [textToSearch, setTextToSearch] = useState<string>();
-  const addSingleListenRef = useRef<{ reset: () => void }>(null);
-  const addAlbumListensRef = useRef<{ reset: () => void }>(null);
+  const [initialText, setInitialText] = useState("");
+  const [entryVersion, setEntryVersion] = useState(0);
 
   const handleError = useCallback(
     (error: string | Error, title?: string): void => {
@@ -196,14 +196,9 @@ export default NiceModal.create(() => {
           if (!keepModalOpen) {
             modal.hide();
           } else {
-            // Reset the form state but keep the modal open
             setSelectedListens([]);
-            setTextToSearch("");
-            if (listenOption === SubmitListenType.track) {
-              addSingleListenRef.current?.reset();
-            } else if (listenOption === SubmitListenType.album) {
-              addAlbumListensRef.current?.reset();
-            }
+            setInitialText("");
+            setEntryVersion((version) => version + 1);
           }
         } catch (error) {
           handleError(
@@ -231,30 +226,29 @@ export default NiceModal.create(() => {
       modal,
       handleError,
       keepModalOpen,
-      listenOption,
-      addSingleListenRef,
-      addAlbumListensRef,
     ]
   );
 
-  const switchMode = React.useCallback(
-    (pastedURL: string) => {
-      if (listenOption === SubmitListenType.track) {
-        setListenOption(SubmitListenType.album);
-      } else if (listenOption === SubmitListenType.album) {
-        setListenOption(SubmitListenType.track);
+  const selectMode = useCallback(
+    (mode: SubmitListenType, text = "") => {
+      if (mode !== listenOption) {
+        setSelectedListens([]);
+        setInitialText(text);
+        setListenOption(mode);
       }
-      setTimeout(() => {
-        // Trigger search in the inner (grandchild) search input component by modifying the textToSearch prop in child component
-        // Give it some time to allow re-render and trigger search in the correct child component
-        setTextToSearch(pastedURL);
-      }, 200);
-      setTimeout(() => {
-        // Reset text trigger
-        setTextToSearch("");
-      }, 500);
     },
     [listenOption]
+  );
+
+  const switchSearchMode = useCallback(
+    (url: string) => {
+      const mode =
+        listenOption === SubmitListenType.track
+          ? SubmitListenType.album
+          : SubmitListenType.track;
+      selectMode(mode, url);
+    },
+    [listenOption, selectMode]
   );
 
   const userLocale = navigator.languages?.length
@@ -273,43 +267,61 @@ export default NiceModal.create(() => {
       </Modal.Header>
       <form onSubmit={submitListens}>
         <Modal.Body>
-          <div className="add-listen-header">
+          <div
+            className="add-listen-header"
+            role="group"
+            aria-label="Entry mode"
+          >
             <Pill
               active={listenOption === SubmitListenType.track}
-              onClick={() => {
-                setListenOption(SubmitListenType.track);
-              }}
+              aria-pressed={listenOption === SubmitListenType.track}
+              onClick={() => selectMode(SubmitListenType.track)}
               type="secondary"
             >
               Add track
             </Pill>
             <Pill
               active={listenOption === SubmitListenType.album}
-              onClick={() => {
-                setListenOption(SubmitListenType.album);
-              }}
+              aria-pressed={listenOption === SubmitListenType.album}
+              onClick={() => selectMode(SubmitListenType.album)}
               type="secondary"
             >
               Add album
             </Pill>
+            <Pill
+              active={listenOption === SubmitListenType.manual}
+              aria-pressed={listenOption === SubmitListenType.manual}
+              onClick={() => selectMode(SubmitListenType.manual)}
+              type="secondary"
+            >
+              Manual entry
+            </Pill>
           </div>
-          {listenOption === SubmitListenType.track && (
-            <AddSingleListen
-              ref={addSingleListenRef}
-              onPayloadChange={setSelectedListens}
-              switchMode={switchMode}
-              initialText={textToSearch}
-              onSearchTextChange={setTextToSearch}
-            />
-          )}
-          {listenOption === SubmitListenType.album && (
-            <AddAlbumListens
-              onPayloadChange={setSelectedListens}
-              switchMode={switchMode}
-              initialText={textToSearch}
-              onSearchTextChange={setTextToSearch}
-            />
-          )}
+          <div key={entryVersion}>
+            {listenOption === SubmitListenType.track && (
+              <AddSingleListen
+                onPayloadChange={setSelectedListens}
+                switchMode={switchSearchMode}
+                onManualEntry={(query) =>
+                  selectMode(SubmitListenType.manual, query)
+                }
+                initialText={initialText}
+              />
+            )}
+            {listenOption === SubmitListenType.album && (
+              <AddAlbumListens
+                onPayloadChange={setSelectedListens}
+                switchMode={switchSearchMode}
+                initialText={initialText}
+              />
+            )}
+            {listenOption === SubmitListenType.manual && (
+              <AddManualListen
+                initialTitle={initialText}
+                onPayloadChange={setSelectedListens}
+              />
+            )}
+          </div>
           <hr />
           <div className="timestamp">
             <h5>Timestamp</h5>

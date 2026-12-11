@@ -49,7 +49,7 @@ type SearchTrackOrMBIDProps = {
   switchMode?: (text: string) => void;
   requiredInput?: boolean;
   onSearchTextChange?: (text: string) => void;
-  onManualEntry?: () => void;
+  onManualEntry?: (query: string) => void;
   // Called for a bare MBID that is not a recording, e.g. a release MBID
   onUnknownMBID?: (mbid: string) => void;
   placeholder?: string;
@@ -281,6 +281,8 @@ const SearchTrackOrMBID = forwardRef<
   };
 
   const trimmedInputValue = inputValue.trim();
+  const showNoResults =
+    Boolean(noResultsQuery) && noResultsQuery === trimmedInputValue;
 
   useEffect(() => {
     setSearchResults([]);
@@ -382,20 +384,20 @@ const SearchTrackOrMBID = forwardRef<
         )}
       </div>
       {onManualEntry && (
-        <div className="mt-2">
-          <div role="status">
-            {noResultsQuery && noResultsQuery === trimmedInputValue
-              ? "No matching recordings found."
-              : null}
+        <>
+          <div className={showNoResults ? "mt-2" : undefined} role="status">
+            {showNoResults && "No matching recordings found."}
           </div>
-          <button
-            className="btn btn-link p-0"
-            type="button"
-            onClick={onManualEntry}
-          >
-            Enter track details manually
-          </button>
-        </div>
+          {showNoResults && (
+            <button
+              className="btn btn-link p-0"
+              type="button"
+              onClick={() => onManualEntry(noResultsQuery)}
+            >
+              Enter track details manually
+            </button>
+          )}
+        </>
       )}
     </div>
   );

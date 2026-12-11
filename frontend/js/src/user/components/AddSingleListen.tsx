@@ -1,10 +1,4 @@
-import React, {
-  useEffect,
-  useRef,
-  useState,
-  forwardRef,
-  useImperativeHandle,
-} from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   faChevronDown,
   faTimesCircle,
@@ -16,28 +10,20 @@ import SearchTrackOrMBID from "../../utils/SearchTrackOrMBID";
 import { getListenFromRecording } from "./AddListenModal";
 import ReleaseCard from "../../explore/fresh-releases/components/ReleaseCard";
 
-const manualTrackFields = [
-  { name: "track_name", label: "Track title", required: true },
-  { name: "artist_name", label: "Artist", required: true },
-  { name: "release_name", label: "Album (optional)", required: false },
-] as const;
-
 interface AddSingleListenProps {
   onPayloadChange: (listens: Listen[]) => void;
   switchMode: (text: string) => void;
+  onManualEntry: (query: string) => void;
   initialText?: string;
-  onSearchTextChange?: (text: string) => void;
 }
 
-const AddSingleListen = forwardRef(function AddSingleListen(
-  {
-    onPayloadChange,
-    switchMode,
-    initialText,
-    onSearchTextChange,
-  }: AddSingleListenProps,
-  ref
-) {
+function AddSingleListen({
+  onPayloadChange,
+  switchMode,
+  onManualEntry,
+  initialText,
+}: AddSingleListenProps) {
+  const searchInputRef = useRef<SearchInputImperativeHandle>(null);
   const [selectedRecordings, setSelectedRecordings] = useState<
     MusicBrainzRecordingWithReleasesAndRGs[]
   >([]);
@@ -46,36 +32,6 @@ const AddSingleListen = forwardRef(function AddSingleListen(
       | (MusicBrainzRelease & WithReleaseGroup)
       | undefined;
   }>({});
-
-  const [manualTrack, setManualTrack] = useState<TrackMetadata | null>(null);
-  const searchInputRef = useRef<SearchInputImperativeHandle>(null);
-  const manualTitleRef = useRef<HTMLInputElement>(null);
-  const enteringManually = manualTrack !== null;
-
-  useEffect(() => {
-    if (enteringManually) manualTitleRef.current?.focus();
-  }, [enteringManually]);
-
-  const initialTextRef = useRef(initialText);
-  React.useEffect(() => {
-    // Trigger search manually if auto-switching from album to recording search
-    if (initialText && initialTextRef.current !== initialText) {
-      searchInputRef.current?.triggerSearch(initialText);
-      initialTextRef.current = initialText;
-    }
-    return () => {
-      initialTextRef.current = undefined;
-    };
-  }, [initialText]);
-
-  useImperativeHandle(ref, () => ({
-    reset: () => {
-      setSelectedRecordings([]);
-      setSelectedReleases({});
-      setManualTrack(null);
-      searchInputRef.current?.reset();
-    },
-  }));
 
   const removeRecording = (recordingMBID: string) => {
     setSelectedRecordings((prevRecordings) =>
@@ -117,26 +73,8 @@ const AddSingleListen = forwardRef(function AddSingleListen(
         selectedReleases?.[recording.id]
       )
     );
-    if (manualTrack) {
-      const title = manualTrack.track_name.trim();
-      const artist = manualTrack.artist_name.trim();
-      const album = manualTrack.release_name?.trim();
-      if (!title || !artist) {
-        onPayloadChange([]);
-        return;
-      }
-      listens.push({
-        listened_at: 0,
-        track_metadata: {
-          track_name: title,
-          artist_name: artist,
-          ...(album && { release_name: album }),
-          additional_info: { submission_client: "listenbrainz web" },
-        },
-      });
-    }
     onPayloadChange(listens);
-  }, [selectedRecordings, selectedReleases, manualTrack, onPayloadChange]);
+  }, [selectedRecordings, selectedReleases, onPayloadChange]);
 
   return (
     <div>
@@ -145,54 +83,10 @@ const AddSingleListen = forwardRef(function AddSingleListen(
         expectedPayload="recording"
         onSelectRecording={selectRecording}
         switchMode={switchMode}
-        requiredInput={!enteringManually && selectedRecordings.length === 0}
+        requiredInput={selectedRecordings.length === 0}
         defaultValue={initialText}
-        onSearchTextChange={onSearchTextChange}
-        onManualEntry={
-          enteringManually
-            ? undefined
-            : () => setManualTrack({ track_name: "", artist_name: "" })
-        }
+        onManualEntry={onManualEntry}
       />
-      {manualTrack && (
-        <fieldset className="mt-3">
-          <legend>Enter track details manually</legend>
-          {manualTrackFields.map(({ name, label, required }) => {
-            const id = `manual-track-${name}`;
-            return (
-              <div className="mb-3" key={name}>
-                <label className="form-label" htmlFor={id}>
-                  {label}
-                </label>
-                <input
-                  className="form-control"
-                  id={id}
-                  ref={name === "track_name" ? manualTitleRef : undefined}
-                  type="text"
-                  value={manualTrack[name] ?? ""}
-                  onChange={(event) =>
-                    setManualTrack({
-                      ...manualTrack,
-                      [name]: event.target.value,
-                    })
-                  }
-                  required={required}
-                />
-              </div>
-            );
-          })}
-          <button
-            className="btn btn-link p-0"
-            type="button"
-            onClick={() => {
-              setManualTrack(null);
-              searchInputRef.current?.focus();
-            }}
-          >
-            Cancel manual entry
-          </button>
-        </fieldset>
-      )}
       <div className="track-info">
         <div className="content">
           {selectedRecordings?.map((recording, index) => {
@@ -326,6 +220,6 @@ const AddSingleListen = forwardRef(function AddSingleListen(
       </div>
     </div>
   );
-});
+}
 
 export default AddSingleListen;
