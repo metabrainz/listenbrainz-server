@@ -82,6 +82,18 @@ class ListensDispatcherTestCase(unittest.TestCase):
 
         self.assert_emitted(listens[-10:])
 
+    def test_omits_notifications_without_a_named_room(self):
+        for event in ("listen", "playing_now"):
+            with self.subTest(event=event):
+                valid, = self.make_listens(1)
+                missing = valid.copy()
+                del missing["user_name"]
+                invalid = [dict(valid, user_name=name) for name in (None, "", "  ", ["other"])]
+                self.send_listens([missing, *invalid, valid], event_name=event)
+                self.dispatcher.flush_listens()
+                self.assert_emitted([valid], event_name=event)
+                self.socketio.reset_mock()
+
     def test_parse_failure_does_not_stop_later_notifications(self):
         listens = self.make_listens(2)
         listens[0]["timestamp"] = "invalid"
