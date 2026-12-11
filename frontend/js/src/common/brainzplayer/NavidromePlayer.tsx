@@ -16,6 +16,8 @@ import GlobalAppContext from "../../utils/GlobalAppContext";
 import { dataSourcesInfo } from "../../settings/brainzplayer/BrainzPlayerSettings";
 import { currentDataSourceNameAtom, store } from "./BrainzPlayerAtoms";
 
+const subsonicServers = ["navidrome", "subsonic", "gonic", "supysonic"];
+
 export type NavidromePlayerState = {
   currentTrack?: NavidromeTrack;
 };
@@ -33,12 +35,15 @@ export default class NavidromePlayer
   };
 
   static isListenFromThisService(listen: Listen | JSPFTrack): boolean {
-    const musicService = _get(
-      listen,
-      "track_metadata.additional_info.music_service"
-    );
-    return (
-      isString(musicService) && musicService.toLowerCase().includes("navidrome")
+    const additionalInfo = _get(listen, "track_metadata.additional_info");
+    const labels = [
+      _get(additionalInfo, "music_service"),
+      _get(additionalInfo, "submission_client"),
+    ];
+    return labels.some(
+      (label) =>
+        isString(label) &&
+        subsonicServers.some((server) => label.toLowerCase().includes(server))
     );
   }
 
