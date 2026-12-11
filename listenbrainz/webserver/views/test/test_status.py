@@ -20,6 +20,7 @@ class StatusViewsTestCase(IntegrationTestCase):
         self.assertDictEqual(r.json, {
             "id": dump_id,
             "timestamp": t0.strftime("%Y%m%d-%H%M%S"),
+            "ts": int(t0.timestamp()),
             "dump_type": "full"
         })
 
@@ -31,6 +32,7 @@ class StatusViewsTestCase(IntegrationTestCase):
         self.assertDictEqual(r.json, {
             "id": dump_id_1,
             "timestamp": t1.strftime("%Y%m%d-%H%M%S"),
+            "ts": int(t1.timestamp()),
             "dump_type": "full"
         })
 
