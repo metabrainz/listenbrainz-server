@@ -192,9 +192,30 @@ def get_top_entity_for_artist(listens_conn, entity, artist_mbid, count=None):
     return results.mappings().all()
 
 
-def get_counts(listens_conn, entity, mbids):
-    """ Get the total listen and user counts for a given entity and list of mbids """
+def get_counts(listens_conn, entity, mbids, include_mlhd=True):
+    """ Get the total listen and user counts for a given entity and list of mbids.
+
+    :param include_mlhd: True by default: MLHD counts are added to regular listen counts;
+        pass False when the result is shown next to counts computed from regular listens
+        only, e.g. album totals.
+    """
     entity_mbid = to_entity_mbid(entity, False)
+
+    if include_mlhd:
+        mlhd_union = SQL("""
+         UNION ALL
+        SELECT mbid
+             , total_listen_count
+             , total_user_count
+          FROM {mlhd_table}
+          JOIN mbids
+            ON {entity_mbid} = mbid::UUID
+        """).format(
+            entity_mbid=Identifier(entity_mbid),
+            mlhd_table=Identifier("popularity", "mlhd_" + entity),
+        )
+    else:
+        mlhd_union = SQL("")
 
     query = SQL("""
           WITH mbids (mbid) AS (
@@ -205,14 +226,7 @@ def get_counts(listens_conn, entity, mbids):
              , total_user_count
           FROM {table}
           JOIN mbids
-            ON {entity_mbid} = mbid::UUID
-         UNION ALL
-        SELECT mbid
-             , total_listen_count
-             , total_user_count
-          FROM {mlhd_table}
-          JOIN mbids
-            ON {entity_mbid} = mbid::UUID
+            ON {entity_mbid} = mbid::UUID{mlhd_union}
              )
         SELECT mbid
              , SUM(total_listen_count) AS total_listen_count
@@ -222,7 +236,7 @@ def get_counts(listens_conn, entity, mbids):
     """).format(
         entity_mbid=Identifier(entity_mbid),
         table=Identifier("popularity", entity),
-        mlhd_table=Identifier("popularity", "mlhd_" + entity)
+        mlhd_union=mlhd_union,
     )
     listens_curs = listens_conn.connection.cursor()
     results = execute_values(listens_curs, query, [(mbid, ) for mbid in mbids], fetch=True)
