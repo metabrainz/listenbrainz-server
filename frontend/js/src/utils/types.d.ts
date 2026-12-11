@@ -137,6 +137,7 @@ declare type UserArtistsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_artist_count: number;
     user_id: string;
     from_ts: number;
@@ -186,6 +187,7 @@ declare type UserRecordingsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_recording_count: number;
     user_id: string;
     from_ts: number;
@@ -209,6 +211,7 @@ declare type UserReleaseGroupsResponse = {
     last_updated: number;
     offset: number;
     range: UserStatsAPIRange;
+    source?: "clickhouse" | "spark";
     total_release_group_count: number;
     user_id: string;
     from_ts: number;
@@ -473,6 +476,7 @@ declare type JSPFPlaylistMetadata = {
   };
   expires_at?: string; // ISO date string
   cover_art?: CoverArtGridOptions;
+  tags?: string[];
 };
 
 declare type JSPFPlaylistExtension = {

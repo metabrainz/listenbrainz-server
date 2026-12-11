@@ -4,7 +4,7 @@
 
 volumes:
   redis:
-  timescaledb:
+  postgres14:
   rabbitmq:
   # The contents of /root, so that bash and ipython can store history
   web_home:
@@ -20,9 +20,9 @@ services:
       - redis:/data:z
 
   lb_db:
-    image: timescale/timescaledb:latest-pg14
+    image: postgres:14
     volumes:
-      - timescaledb:/var/lib/postgresql/data:z
+      - postgres14:/var/lib/postgresql/data
     ports:
       - "127.0.0.1:7432:5432"
     environment:
@@ -150,9 +150,9 @@ services:
       - lb_db
       - rabbitmq
 
-  timescale_writer:
+  listen_writer:
     image: web
-    command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
+    command: python3 -m "listenbrainz.listen_writer.listen_writer"
     volumes:
       - ..:/code/listenbrainz:z
     user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
@@ -176,6 +176,17 @@ services:
         condition: service_started
       garage:
         condition: service_healthy
+
+  listen_outbox:
+    restart: on-failure
+    image: web
+    command: python3 -m "listenbrainz.listen_writer.outbox"
+    volumes:
+      - ..:/code/listenbrainz:z
+    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
+    depends_on:
+      - rabbitmq
+      - lb_db
 
   clickhouse_query_worker:
     image: web

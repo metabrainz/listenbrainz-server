@@ -1,6 +1,4 @@
-/* eslint-disable jsx-a11y/anchor-is-valid,camelcase */
-
-import { findIndex } from "lodash";
+import { chunk, findIndex, uniqBy } from "lodash";
 import * as React from "react";
 
 import {
@@ -32,11 +30,13 @@ import PlaylistMenu from "./components/PlaylistMenu";
 import {
   getPlaylistExtension,
   getPlaylistId,
+  getPlaylistTags,
   getRecordingMBIDFromJSPFTrack,
   isPlaylistOwner,
   LISTENBRAINZ_URI_PREFIX,
   PLAYLIST_TRACK_URI_PREFIX,
   PLAYLIST_URI_PREFIX,
+  getTrackExtension,
 } from "./utils";
 import SyndicationFeedModal from "../components/SyndicationFeedModal";
 import { getBaseUrl } from "../utils/utils";
@@ -47,6 +47,7 @@ import {
   removeTrackFromAmbientQueueAtom,
   setAmbientQueueAtom,
 } from "../common/brainzplayer/BrainzPlayerAtoms";
+import AddAlbumModal, { AddAlbumModalResult } from "./components/AddAlbumModal";
 
 export type PlaylistPageProps = {
   playlist: JSPFObject & {
@@ -59,6 +60,54 @@ export type PlaylistPageProps = {
 export interface PlaylistPageState {
   playlist: JSPFPlaylist;
   loading: boolean;
+}
+
+// The server rejects requests with more recordings than this
+// (MAX_RECORDINGS_PER_ADD in playlist_api.py)
+const MAX_TRACKS_PER_ADD = 100;
+
+type TrackSortKey =
+  | "default"
+  | "recently_added"
+  | "title"
+  | "artist"
+  | "shuffle";
+
+function shuffleTracks(tracks: JSPFTrack[]): JSPFTrack[] {
+  const arr = [...tracks];
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function getTrackId(track: JSPFTrack): string {
+  return track.id ?? getRecordingMBIDFromJSPFTrack(track);
+}
+
+// After add/remove: keep shuffle order, drop missing tracks, append new ones.
+// A recording can appear several times, so entries are matched one occurrence at a time.
+export function syncShuffledTracksWithPlaylist(
+  shuffledOrder: JSPFTrack[],
+  playlistTracks: JSPFTrack[]
+): JSPFTrack[] {
+  const unmatchedById = new Map<string, JSPFTrack[]>();
+  playlistTracks.forEach((track) => {
+    const id = getTrackId(track);
+    unmatchedById.set(id, [...(unmatchedById.get(id) ?? []), track]);
+  });
+
+  const keptInShuffleOrder = shuffledOrder.flatMap((track) => {
+    const match = unmatchedById.get(getTrackId(track))?.shift();
+    return match ? [match] : [];
+  });
+
+  const newlyAdded = new Set([...unmatchedById.values()].flat());
+  return [
+    ...keptInShuffleOrder,
+    ...playlistTracks.filter((track) => newlyAdded.has(track)),
+  ];
 }
 
 const makeJSPFTrack = (trackMetadata: TrackMetadata): JSPFTrack => {
@@ -118,10 +167,89 @@ export default function PlaylistPage() {
   );
   const { track: tracks } = playlist;
   const [dontAskAgain, setDontAskAgain] = React.useState(false);
+  const [sortKey, setSortKey] = React.useState<TrackSortKey>("default");
+  const [shuffledTracks, setShuffledTracks] = React.useState<
+    JSPFTrack[] | null
+  >(null);
 
   React.useEffect(() => {
     setPlaylist(playlistProps?.playlist || {});
   }, [playlistProps?.playlist]);
+
+  const getTieBreaker = React.useCallback((a: JSPFTrack, b: JSPFTrack) => {
+    return getTrackId(a).localeCompare(getTrackId(b));
+  }, []);
+
+  const sortedTracks = React.useMemo(() => {
+    const base = tracks ?? [];
+
+    switch (sortKey) {
+      case "title":
+        return [...base].sort((a, b) => {
+          const titleA = a.title ?? "";
+          const titleB = b.title ?? "";
+          const cmp = titleA.toLowerCase().localeCompare(titleB.toLowerCase());
+          return cmp !== 0 ? cmp : getTieBreaker(a, b);
+        });
+      case "artist":
+        return [...base].sort((a, b) => {
+          const artistA = a.creator ?? "";
+          const artistB = b.creator ?? "";
+          const cmp = artistA
+            .toLowerCase()
+            .localeCompare(artistB.toLowerCase());
+          return cmp !== 0 ? cmp : getTieBreaker(a, b);
+        });
+      case "recently_added":
+        return [...base].sort((a, b) => {
+          const aTs = Date.parse(getTrackExtension(a)?.added_at || "");
+          const bTs = Date.parse(getTrackExtension(b)?.added_at || "");
+
+          const aValid = !Number.isNaN(aTs);
+          const bValid = !Number.isNaN(bTs);
+
+          if (aValid && bValid) {
+            return aTs !== bTs ? bTs - aTs : getTieBreaker(a, b);
+          }
+
+          if (aValid) return -1;
+          if (bValid) return 1;
+
+          return getTieBreaker(a, b);
+        });
+      case "shuffle":
+      case "default":
+      default:
+        return base;
+    }
+  }, [sortKey, tracks]);
+
+  const displayedTracks =
+    sortKey === "shuffle" && shuffledTracks ? shuffledTracks : sortedTracks;
+
+  const setTrackSortOption = React.useCallback(
+    (option: TrackSortKey) => {
+      setSortKey(option);
+
+      if (option === "shuffle") {
+        setShuffledTracks(shuffleTracks(tracks ?? []));
+      } else {
+        setShuffledTracks(null);
+      }
+    },
+    [tracks]
+  );
+
+  React.useEffect(() => {
+    if (sortKey !== "shuffle") {
+      return;
+    }
+
+    setShuffledTracks((prev) =>
+      prev === null ? null : syncShuffledTracksWithPlaylist(prev, tracks ?? [])
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks]);
 
   // Functions
   const alertMustBeLoggedIn = () => {
@@ -282,6 +410,91 @@ export default function PlaylistPage() {
     }
   };
 
+  // Lets the user pick tracks from an album, then adds the ones not already there
+  const addAlbum = async (urlOrMBID: string): Promise<void> => {
+    searchInputRef.current?.reset();
+    if (!currentUser?.auth_token) {
+      alertMustBeLoggedIn();
+      return;
+    }
+    if (!hasRightToEdit()) {
+      alertNotAuthorized();
+      return;
+    }
+
+    const result = await NiceModal.show<AddAlbumModalResult | undefined, any>(
+      AddAlbumModal,
+      { initialText: urlOrMBID }
+    );
+    if (!result) {
+      return;
+    }
+    if ("recordingURL" in result) {
+      searchInputRef.current?.triggerSearch(result.recordingURL);
+      return;
+    }
+
+    const existingMBIDs = new Set(
+      playlist.track.map(getRecordingMBIDFromJSPFTrack)
+    );
+    const newTracks = uniqBy(
+      result.tracks.map((trackMetadata) => {
+        const jspfTrack = makeJSPFTrack(trackMetadata);
+        jspfTrack.id = getRecordingMBIDFromJSPFTrack(jspfTrack);
+        return jspfTrack;
+      }),
+      "id"
+    ).filter((track) => !existingMBIDs.has(track.id!));
+    const skippedCount = result.tracks.length - newTracks.length;
+    if (!newTracks.length) {
+      toast.info(
+        <ToastMsg
+          title="Nothing to add"
+          message="All the selected tracks are already in the playlist"
+        />,
+        { toastId: "added-album" }
+      );
+      return;
+    }
+
+    let addedCount = 0;
+    try {
+      // One batch after the other, to keep the track order
+      await chunk(newTracks, MAX_TRACKS_PER_ADD).reduce(
+        async (previousBatch, batch) => {
+          await previousBatch;
+          await APIService.addPlaylistItems(
+            currentUser.auth_token!,
+            getPlaylistId(playlist),
+            batch
+          );
+          addedCount += batch.length;
+        },
+        Promise.resolve()
+      );
+      toast.success(
+        <ToastMsg
+          title="Added tracks"
+          message={`Added ${addedCount}, skipped ${skippedCount} duplicates`}
+        />,
+        { toastId: "added-album" }
+      );
+    } catch (error) {
+      handleError(error);
+    }
+
+    // Even if a later batch failed, show the tracks that were saved
+    if (addedCount) {
+      const addedTracks = newTracks.slice(0, addedCount);
+      addedTracks.forEach((track) => addListenToBottomOfAmbientQueue(track));
+      emitPlaylistChanged({
+        ...playlist,
+        track: [...playlist.track, ...addedTracks],
+      });
+      revalidator.revalidate();
+    }
+  };
+
   const deletePlaylistItem = async (trackToDelete: JSPFTrack) => {
     if (!currentUser?.auth_token) {
       alertMustBeLoggedIn();
@@ -363,6 +576,7 @@ export default function PlaylistPage() {
 
   const userHasRightToEdit = hasRightToEdit();
   const customFields = getPlaylistExtension(playlist);
+  const playlistTags = getPlaylistTags(playlist);
 
   React.useEffect(() => {
     setAmbientQueue(tracks);
@@ -372,6 +586,7 @@ export default function PlaylistPage() {
   const [showMore, setShowMore] = React.useState(false);
   const isLongDescription =
     playlist?.annotation && playlist.annotation.length > 400;
+  const dragEnabled = sortKey === "default";
   return (
     <div role="main">
       <Helmet>
@@ -428,7 +643,16 @@ export default function PlaylistPage() {
               </Link>
             </div>
           </div>
-          <div className="details">
+          <div className="details h4">
+            {playlistTags.length > 0 && (
+              <div className="playlist-tags-row playlist-header-tags">
+                {playlistTags.map((tag) => (
+                  <span key={tag} className="playlist-tag-badge">
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            )}
             <div>
               {customFields?.collaborators &&
                 Boolean(customFields.collaborators.length) && (
@@ -546,27 +770,50 @@ export default function PlaylistPage() {
         className="col-md-8 offset-md-2"
       >
         <div className="header">
-          <h3 className="header-with-line">
-            Tracks
-            {Boolean(playlist.track?.length) && (
-              <button
-                type="button"
-                className="btn btn-info btn-rounded play-tracks-button"
-                title="Play all tracks"
-                onClick={() => {
-                  window.postMessage(
-                    {
-                      brainzplayer_event: "play-ambient-queue",
-                      payload: tracks,
-                    },
-                    window.location.origin
-                  );
-                }}
-              >
-                <FontAwesomeIcon icon={faPlayCircle} fixedWidth /> Play all
-              </button>
-            )}
-          </h3>
+          <div className="playlist-tracks-header">
+            <h3 className="header-with-line">Tracks</h3>
+            <div className="playlist-tracks-header-controls">
+              <div className="playlist-sort-controls">
+                <label htmlFor="playlistTrackSort" className="text-muted">
+                  Sort By:
+                </label>
+                <select
+                  id="playlistTrackSort"
+                  className="form-select"
+                  style={{ width: "auto" }}
+                  aria-label="Sort playlist tracks by"
+                  value={sortKey}
+                  onChange={(e) =>
+                    setTrackSortOption(e.target.value as TrackSortKey)
+                  }
+                >
+                  <option value="default">Default</option>
+                  <option value="recently_added">Recently Added</option>
+                  <option value="title">Title (A-Z)</option>
+                  <option value="artist">Artist (A-Z)</option>
+                  <option value="shuffle">Shuffle</option>
+                </select>
+              </div>
+              {Boolean(playlist.track?.length) && (
+                <button
+                  type="button"
+                  className="btn btn-info btn-rounded play-tracks-button"
+                  title="Play all tracks"
+                  onClick={() => {
+                    window.postMessage(
+                      {
+                        brainzplayer_event: "play-ambient-queue",
+                        payload: displayedTracks,
+                      },
+                      window.location.origin
+                    );
+                  }}
+                >
+                  <FontAwesomeIcon icon={faPlayCircle} fixedWidth /> Play all
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         {userHasRightToEdit && tracks && tracks.length > 10 && (
           <div className="text-center">
@@ -585,25 +832,36 @@ export default function PlaylistPage() {
         )}
         <div id="listens row">
           {tracks && tracks.length > 0 ? (
-            <ReactSortable
-              handle=".drag-handle"
-              list={tracks as (JSPFTrack & { id: string })[]}
-              onEnd={movePlaylistItem}
-              setList={(newState) =>
-                setPlaylist({ ...playlist, track: newState })
-              }
-            >
-              {tracks.map((track: JSPFTrack, index) => {
-                return (
+            (() => {
+              const trackRows = displayedTracks.map(
+                (track: JSPFTrack, index) => (
                   <PlaylistItemCard
                     key={`${track.id}-${index.toString()}`}
                     canEdit={userHasRightToEdit}
+                    dragEnabled={dragEnabled}
                     track={track}
                     removeTrackFromPlaylist={deletePlaylistItem}
                   />
-                );
-              })}
-            </ReactSortable>
+                )
+              );
+
+              if (!dragEnabled) {
+                return trackRows;
+              }
+
+              return (
+                <ReactSortable
+                  handle=".drag-handle"
+                  list={displayedTracks as (JSPFTrack & { id: string })[]}
+                  onEnd={movePlaylistItem}
+                  setList={(newState) =>
+                    setPlaylist({ ...playlist, track: newState })
+                  }
+                >
+                  {trackRows}
+                </ReactSortable>
+              );
+            })()
           ) : (
             <div className="lead text-center">
               <p>Nothing in this playlist yet</p>
@@ -613,12 +871,15 @@ export default function PlaylistPage() {
             <Card className="listen-card row" id="add-track">
               <span>
                 <FontAwesomeIcon icon={faPlusCircle as IconProp} />
-                &nbsp;&nbsp;Add a track
+                &nbsp;&nbsp;Add tracks
               </span>
               <SearchTrackOrMBID
                 ref={searchInputRef}
                 autofocus={false}
                 onSelectRecording={addTrack}
+                switchMode={addAlbum}
+                onUnknownMBID={addAlbum}
+                placeholder="Track name, or track/release URL or MBID"
                 expectedPayload="trackmetadata"
               />
             </Card>

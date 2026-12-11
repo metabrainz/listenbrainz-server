@@ -43,9 +43,8 @@ PUBLIC_TABLES_DUMP = DumpTablesCollection(
     ]
 )
 
-# all tables of the timescale dump are dumped from and imported into the listens database. the dump keeps
-# its name and the mapping tables keep their old file names, to keep the dump format unchanged.
-PUBLIC_TABLES_TIMESCALE_DUMP = DumpTablesCollection(
+# Keep the filenames inside the mapping archive stable for existing dump importers.
+PUBLIC_TABLES_MAPPING_DUMP = DumpTablesCollection(
     engine_name=DumpEngineName.listens,
     tables=[
         DumpTable(table_name=Identifier("mapping", "mbid_mapping_metadata"), filename="mbid_mapping_metadata", columns=(
@@ -205,6 +204,12 @@ PRIVATE_TABLES = DumpTablesCollection(
         DumpTable(table_name=Identifier("playlist", "playlist_collaborator"), columns=(
             "playlist_id",
             "collaborator_id"
+        )),
+        DumpTable(table_name=Identifier("playlist", "playlist_tag"), columns=(
+            "id",
+            "playlist_id",
+            "tag",
+            "created",
         ))
     ]
 )

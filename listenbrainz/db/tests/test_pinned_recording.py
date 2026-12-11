@@ -13,15 +13,15 @@ import listenbrainz.db.pinned_recording as db_pinned_rec
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz import messybrainz as msb_db
 
 
-class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
+class PinnedRecDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.user = db_user.get_or_create(self.db_conn, 1, "test_user")
         self.followed_user_1 = db_user.get_or_create(self.db_conn, 2, "followed_user_1")
         self.followed_user_2 = db_user.get_or_create(self.db_conn, 3, "followed_user_2")
@@ -51,7 +51,7 @@ class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
 
     def tearDown(self):
         DatabaseTestCase.tearDown(self)
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
 
     def insert_test_data(self, user_id: int, limit: int = 4):
         """Inserts test data into the database.

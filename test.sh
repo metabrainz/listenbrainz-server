@@ -91,7 +91,7 @@ function build_unit_containers {
 }
 
 function bring_up_unit_db {
-    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse timescale_writer websockets
+    invoke_docker_compose up -d lb_db redis rabbitmq couchdb clickhouse listen_writer listen_outbox websockets
 }
 
 function bring_up_background_tasks {
@@ -101,14 +101,20 @@ function bring_up_background_tasks {
 }
 
 function unit_setup {
-    echo "Running setup"
-    # PostgreSQL Database initialization
+    local ready_file=/var/lib/postgresql/data/.listenbrainz-test-ready
     docker_compose_run listenbrainz dockerize \
-                  -wait tcp://lb_db:5432 -timeout 60s \
-                  -wait tcp://rabbitmq:5672 -timeout 60s \
-                  -wait tcp://couchdb:5984 -timeout 60s \
-                bash -c "python3 manage.py init_db --create-db && \
-                         python3 manage.py init_listens_db --create-db"
+        -wait tcp://lb_db:5432 -wait tcp://rabbitmq:5672 -wait tcp://couchdb:5984 -timeout 60s || return $?
+
+    if invoke_docker_compose exec -T lb_db test -f "$ready_file"; then
+        return 0
+    fi
+
+    echo "Running setup"
+    docker_compose_run listenbrainz bash -ec '
+        python3 manage.py init_db --create-db
+        python3 manage.py init_listens_db --create-db
+    ' || return $?
+    invoke_docker_compose exec -T --user postgres lb_db touch "$ready_file"
 }
 
 function is_unit_db_running {
@@ -128,8 +134,8 @@ function unit_stop {
 }
 
 function unit_dcdown {
-    # Shutting down all unit test containers associated with this project
-    invoke_docker_compose down
+    # Start with a fresh test database on the next run.
+    invoke_docker_compose down --volumes
 }
 
 function build_frontend_containers {
@@ -249,7 +255,7 @@ if [ "$1" == "-u" ]; then
         build_unit_containers
         echo "Bringing up DB"
         bring_up_unit_db
-        unit_setup
+        unit_setup || exit $?
         bring_up_background_tasks
     fi
     exit 0
@@ -261,7 +267,7 @@ if [ $DB_RUNNING -eq 1 ] ; then
     # If no containers, build them, run setup then run tests, then bring down
     build_unit_containers
     bring_up_unit_db
-    unit_setup
+    unit_setup || exit $?
     bring_up_background_tasks
     echo "Running tests"
     docker_compose_run listenbrainz pytest "$@"

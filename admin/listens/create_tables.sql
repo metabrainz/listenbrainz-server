@@ -32,6 +32,15 @@ CREATE TABLE deleted_user_listen_history (
     max_created                 TIMESTAMP WITH TIME ZONE NOT NULL
 );
 
+-- Rows are published at least once. A broker failure never rolls back a listen.
+CREATE TABLE listen_event_outbox (
+    id              BIGINT GENERATED ALWAYS AS IDENTITY NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('insert', 'delete', 'delete_history')),
+    payload         JSONB NOT NULL,
+    queued_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    published_at    TIMESTAMPTZ
+);
+
 -- MBID mapping, MusicBrainz metadata caches and lookup indexes
 
 CREATE TABLE mapping.mbid_manual_mapping (

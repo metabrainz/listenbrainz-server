@@ -6,7 +6,7 @@ from unittest.mock import patch
 from flask import url_for
 
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.listens_importer.spotify import SpotifyImporter
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.db import external_service_oauth

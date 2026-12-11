@@ -29,6 +29,16 @@
     .btn-icon.brand-tidal {
       color: #fff !important;
     }
+    // Toasts always render with react-toastify's "light" class (see
+    // layout/index.tsx); point its light colours at the dark tokens here so
+    // open toasts change with the page. A raised surface with the same
+    // two-layer shadow as light-mode toasts, darkened so it shows on a dark
+    // page; toasts then sit above the page instead of looking like a hole.
+    --toastify-color-light: var(--lb-surface-raised);
+    --toastify-text-color-light: var(--lb-text);
+    .Toastify__toast-theme--light {
+      box-shadow: 0 1px 10px 0 rgb(0 0 0 / 60%), 0 2px 15px 0 rgb(0 0 0 / 40%);
+    }
     // Bootstrap colours cover all standard controls, tables, cards, modals and
     // dropdowns. Keep their contrast relationships close to the light theme.
     --lb-surface: #171717;
@@ -625,8 +635,12 @@
       }
 
       #side-nav .theme-toggle:hover {
-        background-color: #35323d;
         color: #fff;
+      }
+
+      // External SVG images do not inherit the toggle's colour.
+      #side-nav .theme-icon-image {
+        filter: invert(1);
       }
 
       .search-bar,
@@ -736,13 +750,19 @@
       color: #d4cfde !important;
     }
 
-    #dashboard
-      .listen-card
-      .listen-controls
-      > button:not(.love):not(.hate):hover,
-    #dashboard .listen-card .listen-controls > .btn:not(.love):not(.hate):hover,
-    #dashboard .listen-card .play-button:hover {
+    // Not limited to #dashboard: listen-cards.scss sets a dark $asphalt hover
+    // colour on every listen card, including the BrainzPlayer queue, where it
+    // made the hovered three-dot button almost disappear.
+    .listen-card .listen-controls > button:not(.love):not(.hate):hover,
+    .listen-card .listen-controls > .btn:not(.love):not(.hate):hover,
+    .listen-card .play-button:hover {
       color: var(--lb-accent-hover);
+    }
+
+    // While its menu is open, a transparent button otherwise falls back to
+    // Bootstrap's grey active colour, dimmer than its resting state.
+    .btn-transparent {
+      --bs-btn-active-color: var(--lb-text);
     }
 
     // Reactions are intentionally semantic rather than brand-blue: the old
@@ -908,6 +928,13 @@
     #legacy-year-in-music .listen-card .listen-controls > .icon-only,
     #legacy-year-in-music .listen-card .play-button {
       color: #6b665c;
+    }
+
+    // The dark theme lightens listen-card durations, which makes them vanish
+    // on these light cards. Keep the Year in Music muted tone instead.
+    #year-in-music .listen-card .title-duration > .text-muted,
+    #legacy-year-in-music .listen-card .title-duration > .text-muted {
+      color: #6b665c !important;
     }
 
     #year-in-music .listen-card .listen-controls > .love,
@@ -1090,10 +1117,11 @@
       box-shadow: none;
     }
 
+    // Still dimmer than the enabled links, but meets the 4.5:1 text minimum
     #navigation.pagination .page-item.disabled .page-link {
       background-color: var(--lb-surface-muted) !important;
       border-color: var(--lb-card-border) !important;
-      color: #827c90 !important;
+      color: var(--bs-tertiary-color) !important;
     }
 
     #navigation.pagination .page-link:hover,
@@ -1326,6 +1354,7 @@
     // cards. Grouping them here keeps search, release, follow and settings
     // screens coherent without changing their layout or brand colours.
     #AddListenModal,
+    #AddAlbumModal,
     #metadata-viewer,
     .track-search-dropdown,
     .album-search-dropdown,
@@ -1353,6 +1382,16 @@
     .react-calendar__tile:disabled {
       background-color: var(--lb-surface-muted);
       color: var(--lb-text-muted);
+    }
+
+    // date-picker.scss uses $red and $gray-600, which are too dark here.
+    // Kept before the today/active rules so those still set white text.
+    .react-calendar__month-view__days__day--weekend {
+      color: #e06666;
+    }
+
+    .react-calendar__month-view__days__day--neighboringMonth {
+      color: var(--bs-tertiary-color);
     }
 
     .react-calendar__tile--now {
@@ -1400,6 +1439,13 @@
       z-index: 1;
       color: var(--lb-text) !important;
       -webkit-text-fill-color: var(--lb-text);
+    }
+
+    // Clicking a date part selects its digits. The browser's default light
+    // selection colour leaves the light text unreadable, so use the same
+    // purple as the active calendar date.
+    .react-datetime-picker__inputGroup__input::selection {
+      background-color: #625c86;
     }
 
     .track-search-dropdown .selected,
@@ -1496,6 +1542,16 @@
 
     .releases-timeline .timeline-mark:hover .mark-label {
       color: var(--lb-text);
+    }
+
+    // The "Today" marker uses $blue, which disappears on the dark canvas
+    .releases-timeline .mark-label-today {
+      color: var(--lb-accent);
+    }
+
+    // LB Radio prompt examples use $gray-700, too dark on the dark canvas
+    #examples {
+      color: var(--lb-text-muted);
     }
 
     .release-card-grid-title::before,
@@ -2198,6 +2254,13 @@
         outline: 2px solid var(--lb-focus);
         outline-offset: 3px;
       }
+
+      // The player thins the ellipsis icon with a stroke in the bar's
+      // background colour. Use the dark bar colour so it doesn't show as a
+      // white ring around each dot.
+      .actions .fa-ellipsis-vertical {
+        stroke: var(--lb-surface-raised);
+      }
     }
 
     // The progress timestamp is mounted in a body-level overlay, outside the
@@ -2408,5 +2471,54 @@
         }
       }
     }
+  }
+}
+
+// Circular reveal when the effective theme changes (see utils/theme.ts).
+// The new snapshot is clipped by a Web Animation; drop the browser's default
+// cross-fade so only the reveal is visible. Scoped to theme changes.
+html.lb-theme-transition::view-transition-old(root),
+html.lb-theme-transition::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+@keyframes theme-reveal {
+  from {
+    clip-path: circle(
+      0 at var(--lb-theme-transition-x) var(--lb-theme-transition-y)
+    );
+  }
+  to {
+    clip-path: circle(
+      var(--lb-theme-transition-radius) at var(--lb-theme-transition-x)
+        var(--lb-theme-transition-y)
+    );
+  }
+}
+
+// Run the reveal as soon as the incoming snapshot exists. Waiting for
+// transition.ready before starting a Web Animation lets a complex page paint
+// one full-theme frame first, which looks like a flash.
+html.lb-theme-transition::view-transition-new(root) {
+  animation: theme-reveal 350ms cubic-bezier(0.4, 0, 0.2, 1) both;
+  will-change: clip-path;
+}
+
+// Subtle swap for the navbar Sun / Moon / System icon.
+@keyframes theme-icon-in {
+  from {
+    opacity: 0;
+    transform: rotate(-90deg) scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-toggle-icon {
+    animation: none !important;
   }
 }

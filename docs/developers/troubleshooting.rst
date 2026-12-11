@@ -37,8 +37,7 @@ database services such as ``lb_db`` cannot be resolved, even though the images
 report the ``arm64`` architecture, check which image store Docker Desktop uses.
 
 This has been seen on Docker Desktop 4.97 with the containerd image store
-enabled: the TimescaleDB entrypoint script and some CouchDB executables
-inside the containers were zero-byte files.
+enabled: some executables inside the database containers were zero-byte files.
 
 To fix it, switch back to the classic image store (overlay2):
 
