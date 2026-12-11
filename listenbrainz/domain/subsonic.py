@@ -38,6 +38,8 @@ class SubsonicClient:
     def generate_token(password):
         """Generate a reusable Subsonic token/salt pair without normalizing the password."""
         salt = secrets.token_hex(16)
+        # Subsonic requires MD5(password + salt) for its authentication token:
+        # https://www.subsonic.org/pages/api.jsp#authentication
         return hashlib.md5((password + salt).encode("utf-8")).hexdigest(), salt
 
     def auth_params(self, auth):
