@@ -10,7 +10,7 @@ from data.model.external_service import ExternalServiceType
 from listenbrainz.domain.external_service import ExternalServiceAPIError, ExternalServiceError, \
     ExternalServiceInvalidGrantError
 from listenbrainz.domain.spotify import SpotifyService, SPOTIFY_INVALID_GRANT_ERROR_MESSAGE
-from listenbrainz.listens_importer.spotify import SpotifyImporter
+from listenbrainz.listens_importer.spotify import SpotifyImporter, SPOTIFY_LAST_LISTEN_CACHE_KEY
 from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_PLAYING_NOW
 from unittest.mock import patch
 from listenbrainz.db.testing import DatabaseTestCase
@@ -28,6 +28,43 @@ class ConvertListensTestCase(DatabaseTestCase):
                             access_token='token', refresh_token='refresh',
                             token_expires_ts=int(time.time()) + 1000, record_listens=True,
                             scopes=['user-read-recently-played'])
+
+    def tearDown(self):
+        try:
+            from brainzutils import cache
+            cache.delete(SPOTIFY_LAST_LISTEN_CACHE_KEY % self.user['id'])
+        except Exception:
+            pass
+        super().tearDown()
+
+    @staticmethod
+    def _make_spotify_play(
+        played_at_ts: int,
+        track_id: str = "track1",
+        name: str = "Song",
+        artist: str = "Artist",
+        duration_ms: int = 240000,
+    ) -> dict:
+        played_at = datetime.fromtimestamp(played_at_ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        return {
+            "played_at": played_at,
+            "track": {
+                "name": name,
+                "artists": [
+                    {"name": artist, "external_urls": {"spotify": f"https://open.spotify.com/artist/{artist}"}}
+                ],
+                "album": {
+                    "name": "Album",
+                    "artists": [
+                        {"name": artist, "external_urls": {"spotify": f"https://open.spotify.com/artist/{artist}"}}
+                    ],
+                },
+                "track_number": 1,
+                "disc_number": 1,
+                "duration_ms": duration_ms,
+                "external_urls": {"spotify": f"https://open.spotify.com/track/{track_id}"},
+            },
+        }
 
     def test_parse_play_to_listen_no_isrc(self):
         data = json.load(open(os.path.join(self.DATA_DIR, 'spotify_play_no_isrc.json')))
@@ -232,3 +269,94 @@ class ConvertListensTestCase(DatabaseTestCase):
               listenbrainz.webserver.create_app().app_context()):
             importer = SpotifyImporter()
             importer.process_one_user(expired_token_spotify_user)
+
+    @patch.object(SpotifyImporter, 'submit_listens_to_listenbrainz')
+    @patch.object(SpotifyImporter, 'get_user_recently_played')
+    @patch.object(SpotifyImporter, 'get_user_currently_playing')
+    def test_deduplicate_device_switch_within_batch(self, mock_currently_playing, mock_recently_played, mock_submit):
+        base_ts = int(time.time()) - 1000
+        mock_currently_playing.return_value = None
+        # Spotify returns recently_played newest-first; device switches emit plays shorter than duration_ms apart.
+        mock_recently_played.return_value = {
+            "items": [
+                self._make_spotify_play(base_ts + 180, duration_ms=240000),
+                self._make_spotify_play(base_ts + 60, duration_ms=240000),
+                self._make_spotify_play(base_ts, duration_ms=240000),
+            ]
+        }
+
+        with listenbrainz.webserver.create_app().app_context():
+            importer = SpotifyImporter()
+            success, failure = importer.process_all_users()
+
+        self.assertEqual((success, failure), (1, 0))
+        mock_submit.assert_called_once()
+        submitted_listens = mock_submit.call_args[0][1]
+        self.assertEqual(len(submitted_listens), 1)
+        self.assertEqual(submitted_listens[0]["listened_at"], base_ts)
+        status = db_import.get_import_status(self.db_conn, self.user['id'], ExternalServiceType.SPOTIFY)
+        self.assertEqual(status["latest_listened_at"], base_ts + 180)
+
+    @patch.object(SpotifyImporter, 'submit_listens_to_listenbrainz')
+    @patch.object(SpotifyImporter, 'get_user_recently_played')
+    @patch.object(SpotifyImporter, 'get_user_currently_playing')
+    def test_deduplicate_device_switch_across_polls(self, mock_currently_playing, mock_recently_played, mock_submit):
+        base_ts = int(time.time()) - 1000
+        mock_currently_playing.return_value = None
+        mock_recently_played.side_effect = [
+            {"items": [self._make_spotify_play(base_ts, duration_ms=240000)]},
+            {"items": [self._make_spotify_play(base_ts + 120, duration_ms=240000)]},
+        ]
+
+        with listenbrainz.webserver.create_app().app_context():
+            importer = SpotifyImporter()
+            self.assertEqual(importer.process_all_users(), (1, 0))
+            self.assertEqual(importer.process_all_users(), (1, 0))
+
+        mock_submit.assert_called_once()
+        self.assertEqual(mock_submit.call_args[0][1][0]["listened_at"], base_ts)
+        status = db_import.get_import_status(self.db_conn, self.user['id'], ExternalServiceType.SPOTIFY)
+        self.assertEqual(status["latest_listened_at"], base_ts + 120)
+
+    @patch.object(SpotifyImporter, 'submit_listens_to_listenbrainz')
+    @patch.object(SpotifyImporter, 'get_user_recently_played')
+    @patch.object(SpotifyImporter, 'get_user_currently_playing')
+    def test_does_not_drop_legitimate_repeat_or_interleaved_track(
+        self, mock_currently_playing, mock_recently_played, mock_submit
+    ):
+        base_ts = int(time.time()) - 1000
+        mock_currently_playing.return_value = None
+        mock_recently_played.return_value = {
+            "items": [
+                self._make_spotify_play(base_ts + 360, track_id="track1", name="Song 1", duration_ms=240000),
+                self._make_spotify_play(base_ts + 300, track_id="track2", name="Song 2", duration_ms=180000),
+                self._make_spotify_play(base_ts + 240, track_id="track1", name="Song 1", duration_ms=240000),
+                self._make_spotify_play(base_ts, track_id="track1", name="Song 1", duration_ms=240000),
+            ]
+        }
+
+        with listenbrainz.webserver.create_app().app_context():
+            importer = SpotifyImporter()
+            self.assertEqual(importer.process_all_users(), (1, 0))
+
+        mock_submit.assert_called_once()
+        submitted_timestamps = [item["listened_at"] for item in mock_submit.call_args[0][1]]
+        self.assertEqual(submitted_timestamps, [base_ts, base_ts + 240, base_ts + 300, base_ts + 360])
+
+    def test_deduplicate_listens_skips_dedup_without_duration(self):
+        base_ts = int(time.time()) - 1000
+        listens = [
+            {
+                "listened_at": base_ts,
+                "track_metadata": {"artist_name": "Artist", "track_name": "Song", "additional_info": {}},
+            },
+            {
+                "listened_at": base_ts + 30,
+                "track_metadata": {"artist_name": "Artist", "track_name": "Song", "additional_info": {}},
+            },
+        ]
+        with listenbrainz.webserver.create_app().app_context():
+            importer = SpotifyImporter()
+            result = importer._deduplicate_listens(self.user['id'], listens)
+
+        self.assertEqual(len(result), 2)
