@@ -95,33 +95,38 @@ export const setAmbientQueueAtom = atom(
   }
 );
 
-export const setPlaybackTimerAtom = atom(null, (get, set) => {
-  const playerPaused = get(playerPausedAtom);
-  const progressMs = get(progressMsAtom);
-  const updateTime = get(updateTimeAtom);
-  const durationMs = get(durationMsAtom);
-  const continuousPlaybackTime = get(continuousPlaybackTimeAtom);
+export const setPlaybackTimerAtom = atom(
+  null,
+  (get, set, reportedProgressMs?: number) => {
+    const playerPaused = get(playerPausedAtom);
+    const progressMs = get(progressMsAtom);
+    const updateTime = get(updateTimeAtom);
+    const durationMs = get(durationMsAtom);
+    const continuousPlaybackTime = get(continuousPlaybackTimeAtom);
+    const now = performance.now();
 
-  let newProgressMs: number;
-  let elapsedTimeSinceLastUpdate: number;
+    let newProgressMs: number;
+    let elapsedTimeSinceLastUpdate: number;
 
-  if (playerPaused) {
-    newProgressMs = progressMs || 0;
-    elapsedTimeSinceLastUpdate = 0;
-  } else {
-    elapsedTimeSinceLastUpdate = performance.now() - updateTime;
-    const position = progressMs + elapsedTimeSinceLastUpdate;
-    newProgressMs =
-      Boolean(durationMs) && position > durationMs ? durationMs : position;
+    if (playerPaused) {
+      newProgressMs = progressMs || 0;
+      elapsedTimeSinceLastUpdate = 0;
+    } else {
+      elapsedTimeSinceLastUpdate = now - updateTime;
+      const position = progressMs + elapsedTimeSinceLastUpdate;
+      newProgressMs =
+        Boolean(durationMs) && position > durationMs ? durationMs : position;
+    }
+
+    // A provider update replaces the displayed position without losing elapsed playback.
+    set(progressMsAtom, reportedProgressMs ?? newProgressMs);
+    set(updateTimeAtom, now);
+    set(
+      continuousPlaybackTimeAtom,
+      continuousPlaybackTime + elapsedTimeSinceLastUpdate
+    );
   }
-
-  set(progressMsAtom, newProgressMs);
-  set(updateTimeAtom, performance.now());
-  set(
-    continuousPlaybackTimeAtom,
-    continuousPlaybackTime + elapsedTimeSinceLastUpdate
-  );
-});
+);
 
 export const toggleRepeatModeAtom = atom(null, (get, set) => {
   const queueRepeatMode = get(queueRepeatModeAtom);
