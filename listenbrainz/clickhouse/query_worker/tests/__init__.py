@@ -36,6 +36,9 @@ TEST_DATA_PATH = Path(__file__).resolve().parents[4] / "listenbrainz_spark" / "t
 def _normalized(row: dict) -> tuple:
     """A listen as a comparable tuple, whether read from Parquet or from ClickHouse."""
     def value(name):
+        if name == "listen_source":
+            # Dumps written before the column existed, and listens without a source, load as ''.
+            return row.get(name) or ""
         v = row[name]
         if name in ("listened_at", "created"):
             return int(v.timestamp() * 1000)

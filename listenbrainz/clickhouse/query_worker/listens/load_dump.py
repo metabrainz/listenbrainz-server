@@ -202,12 +202,15 @@ def _load_parquet_file(
     batch_size: int = 200_000,
 ) -> int:
     """Insert one Parquet file into ``table``; returns its row count. ClickHouse converts
-    the dump's columns (SPARK_LISTENS_SCHEMA) to those of the table on insert."""
+    the dump's columns (SPARK_LISTENS_SCHEMA) to those of the table on insert. Columns that
+    older dumps lack, such as listen_source, keep their defaults."""
     with pa.memory_map(str(source.archive)) as archive:
         parquet_file = pq.ParquetFile(pa.BufferReader(archive.read_at(source.size, source.offset)))
+        present = set(parquet_file.schema_arrow.names)
+        columns = [name for name in LISTEN_COLUMN_NAMES if name in present]
         # insert_arrow needs a Table; wrap each batch separately to keep decoded
         # data and each insert bounded instead of collecting the whole Parquet file.
-        for batch in parquet_file.iter_batches(batch_size=batch_size, columns=LISTEN_COLUMN_NAMES):
+        for batch in parquet_file.iter_batches(batch_size=batch_size, columns=columns):
             client.insert_arrow(table=table, arrow_table=pa.Table.from_batches([batch]))
         return parquet_file.metadata.num_rows
 

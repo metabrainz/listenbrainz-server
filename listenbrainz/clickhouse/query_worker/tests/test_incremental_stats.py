@@ -26,7 +26,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
                 SELECT arrayJoin({users:Array(UInt32)}), {day:Date}, '2024-01-15', 'Artist', 'Track', 'Album'
             """, parameters={"users": users, "day": listened_at})
 
-        stats = ("daily_activity", "listening_activity", "artists", "recordings", "release_groups")
+        stats = ("daily_activity", "listening_activity", "artists", "recordings", "release_groups", "listen_sources")
         insert([1, 2, 3], "2024-01-15")
         databases = {}
         with freeze_time("2024-02-01"):

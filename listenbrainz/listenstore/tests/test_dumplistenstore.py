@@ -127,6 +127,49 @@ class TestDumpListenStore(NonAPIIntegrationTestCase):
         self.assertEqual(unmapped["recording_name"], "Crack Rock")
         self.assertEqual(unmapped["artist_name"], "Frank Ocean")
 
+    def test_spark_dump_listen_source(self):
+        """ Test that the spark dump has the most specific source field of each listen """
+        base = 1500000000
+        sources = [
+            ({"music_service": "spotify.com", "music_service_name": "Spotify", "media_player": "BrainzPlayer",
+              "submission_client": "BrainzPlayer"}, "spotify.com"),
+            ({"music_service": "  ", "music_service_name": "My Radio", "submission_client": "x"}, "My Radio"),
+            ({"listening_from": "spotify", "media_player": "Spotify"}, "spotify"),
+            ({"media_player": " foobar2000 ", "submission_client": "foo_listenbrainz2"}, "foobar2000"),
+            ({"submission_client": "navidrome"}, "navidrome"),
+            ({"submission_client": "x" * 150}, "x" * 100),
+            ({}, None),
+        ]
+        listens = generate_data(self.testuser_id, self.testuser_name, base, len(sources), base)
+        for listen, (additional_info, _) in zip(listens, sources):
+            listen.data["additional_info"] = additional_info
+        self._insert_with_created(listens)
+
+        with TemporaryDirectory() as temp_dir:
+            for dump_type in ("full", "incremental"):
+                with self.subTest(dump_type=dump_type):
+                    location = os.path.join(temp_dir, dump_type)
+                    os.mkdir(location)
+                    archive_path = self.dumpstore.dump_listens_for_spark(
+                        location=location,
+                        dump_id=1,
+                        dump_type=dump_type,
+                        start_time=datetime.fromtimestamp(base - 1, timezone.utc),
+                        end_time=datetime.now(timezone.utc),
+                    )
+                    with tarfile.open(archive_path) as tar:
+                        tar.extractall(location, filter="data")
+                    rows = [
+                        row
+                        for root, _, names in os.walk(location)
+                        for name in sorted(names) if name.endswith(".parquet")
+                        for row in pq.read_table(os.path.join(root, name)).to_pylist()
+                    ]
+                    rows = {row["recording_msid"]: row["listen_source"] for row in rows}
+                    self.assertEqual(rows, {
+                        listen.recording_msid: expected for listen, (_, expected) in zip(listens, sources)
+                    })
+
     def test_spark_full_dump_includes_start_time(self):
         """ Test that a spark full dump includes listens listened at exactly the start time, which the API accepts """
         start = int(LISTEN_MINIMUM_DATE.timestamp())

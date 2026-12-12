@@ -46,6 +46,7 @@ const apiRoutes = [
   "/1/stats/user/foobar/recordings",
   "/1/stats/user/foobar/daily-activity",
   "/1/stats/user/foobar/artist-map",
+  "/1/stats/user/foobar/listen-sources",
 ];
 
 let mockSearchParam = { range: "week" };
@@ -104,6 +105,9 @@ describe("UserReports", () => {
       // The week pill should be selected by default
       const weekPill = screen.getByTestId("range-week");
       expect(weekPill).toHaveClass("active");
+
+      // Listen sources are shown next to the genre activity on a user's stats
+      expect(screen.getByTestId("user-listen-sources")).toBeInTheDocument();
     });
 
     it("should navigate on range change", async () => {

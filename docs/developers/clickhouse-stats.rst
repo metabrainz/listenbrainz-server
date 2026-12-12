@@ -9,6 +9,7 @@ ClickHouse stats
    clickhouse-artists
    clickhouse-release-groups
    clickhouse-recordings
+   clickhouse-listen-sources
 
 Refreshing stats
 ----------------
@@ -21,7 +22,7 @@ between two range queries can appear in the later result.
 Incremental refreshes
 ---------------------
 
-Add ``--incremental`` to any of the five commands to refresh users whose listens
+Add ``--incremental`` to any of the six commands to refresh users whose listens
 have changed in the requested range. This command updates last month's top artists.
 
 .. code-block:: console
@@ -78,8 +79,10 @@ The server reads the newest database for the stat and range. While a bulk
 refresh is writing that database, some users may still receive their Spark stats.
 If the requested user's document is missing or fails to load or validate,
 the server reads the Spark stats for the same user and range. With the key
-unset or set to ``false``, the server reads Spark stats directly.
+unset or set to ``false``, the server reads Spark stats directly. Listen
+sources are the exception: only ClickHouse computes them, so the server always
+reads them from ClickHouse.
 
-Successful responses from the five user stats endpoints listed above temporarily
+Successful responses from the other five user stats endpoints listed above temporarily
 include ``payload.source``. Its value is ``clickhouse`` or ``spark``, depending on
 which system generated the returned stats.

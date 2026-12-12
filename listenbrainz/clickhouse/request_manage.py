@@ -96,5 +96,13 @@ def listening_activity(stats_ranges, incremental):
                                incremental=incremental)
 
 
+@cli.command(name="listen_sources")
+@stats_options
+def listen_sources(stats_ranges, incremental):
+    """Compute the services and programs users listened with and store them in CouchDB."""
+    send_request_to_clickhouse("clickhouse.listen_sources", stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE,
+                               incremental=incremental)
+
+
 if __name__ == '__main__':
     cli()
