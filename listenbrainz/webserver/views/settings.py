@@ -306,6 +306,7 @@ def music_services_details():
         data["current_navidrome_settings"] = {
             "instance_url": navidrome_connection["instance_url"],
             "username": navidrome_connection["username"],
+            "auth_method": navidrome_connection["auth_method"],
         }
 
     return jsonify(data)
@@ -628,19 +629,27 @@ def music_services_connect(service_name: str):
     if service_name.lower() == "navidrome":
         data = request.get_json() or {}
         host_url = data.get("host_url")
-        username = data.get("username") 
+        username = data.get("username")
         password = data.get("password")
+        api_key = data.get("api_key")
 
-        if not all([host_url, username, password]):
-            raise APIBadRequest("Missing 'host_url', 'username', or 'password' for Navidrome connect.")
+        if not host_url or not (api_key or (username and password)):
+            raise APIBadRequest("Missing 'host_url', and either 'api_key' or 'username' and 'password', for Navidrome connect.")
 
         if not (host_url.startswith("http://") or host_url.startswith("https://")):
             raise APIBadRequest(f"Invalid host_url '{host_url}' for Navidrome connect.")
 
         try:
             service = NavidromeService()
-            service.connect_user(current_user.id, host_url, username, password)
-            return jsonify({})
+            if api_key:
+                service.connect_user(current_user.id, host_url, api_key=api_key)
+            else:
+                service.connect_user(current_user.id, host_url, username=username, password=password)
+            connection = service.get_user(current_user.id, include_token=False)
+            return jsonify({
+                "username": connection["username"] if connection else username,
+                "auth_method": "api_key" if api_key else "password",
+            })
         except (ExternalServiceError, ExternalServiceAPIError) as e:
             raise APIBadRequest(str(e))
         except Exception as e:
