@@ -1,4 +1,5 @@
 import logging
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Iterator, Dict
@@ -10,14 +11,15 @@ import listenbrainz_spark
 from listenbrainz_spark import hdfs_connection
 from listenbrainz_spark.config import HDFS_CLUSTER_URI
 from listenbrainz_spark.listens.cache import get_incremental_listens_df
+from listenbrainz_spark.listens.data import get_listens_from_dump, filter_listens_by_range, filter_deleted_listens, \
+    incremental_listens_exist
+from listenbrainz_spark.listens.dedupe import listens_for_incremental_stats
 from listenbrainz_spark.listens.metadata import get_listens_metadata
 from listenbrainz_spark.schema import BOOKKEEPING_SCHEMA, INCREMENTAL_BOOKKEEPING_SCHEMA
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.stats.incremental.message_creator import MessageCreator
 from listenbrainz_spark.stats.incremental.query_provider import QueryProvider
 from listenbrainz_spark.utils import read_files_from_HDFS
-from listenbrainz_spark.listens.data import get_listens_from_dump, filter_listens_by_range, filter_deleted_listens, \
-    incremental_listens_exist
 
 logger = logging.getLogger(__name__)
 
@@ -135,7 +137,16 @@ class IncrementalStatsEngine:
 
         inc_listens_df = get_incremental_listens_df()
         inc_listens_df = filter_listens_by_range(inc_listens_df, self.provider.from_date, self.provider.to_date)
-        inc_listens_df = filter_deleted_listens(inc_listens_df, get_listens_metadata().location)
+        metadata = get_listens_metadata()
+        inc_listens_df = filter_deleted_listens(inc_listens_df, metadata.location)
+        # Listens at or before the full dump's newest created time are already
+        # in the partial aggregate. Summing them again doubles imported history.
+        cutoff = None
+        if metadata.max_created is not None:
+            base_location = os.path.join(metadata.location, "base")
+            if hdfs_connection.client.status(base_location, strict=False):
+                cutoff = metadata.max_created
+        inc_listens_df = listens_for_incremental_stats(inc_listens_df, cutoff)
         inc_listens_df.createOrReplaceTempView(self.incremental_table)
 
         inc_query = self.provider.get_aggregate_query(self.incremental_table)
