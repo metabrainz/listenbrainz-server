@@ -10,6 +10,7 @@ class ExternalServiceType(Enum):
     LIBREFM = 'librefm'
     SOUNDCLOUD = 'soundcloud'
     APPLE = 'apple'
+    BANDCAMP = 'bandcamp'
     FUNKWHALE = 'funkwhale'
     NAVIDROME = 'navidrome'
     # these are not MB deployments but LB deployments

@@ -19,6 +19,7 @@ from listenbrainz.background.background_tasks import add_task
 from listenbrainz.db.exceptions import DatabaseException
 from listenbrainz.db.missing_musicbrainz_data import get_user_missing_musicbrainz_data
 from listenbrainz.domain.apple import AppleService
+from listenbrainz.domain.bandcamp import BandcampService
 from listenbrainz.domain.critiquebrainz import CritiqueBrainzService, CRITIQUEBRAINZ_SCOPES
 from listenbrainz.domain import external_connect
 from listenbrainz.domain.external_service import ExternalService, ExternalServiceInvalidGrantError, ExternalServiceError, ExternalServiceAPIError
@@ -213,6 +214,8 @@ def _get_service_or_raise_404(name: str, include_mb=False, exclude_apple=False, 
     """
     try:
         service = ExternalServiceType[name.upper()]
+        if service == ExternalServiceType.BANDCAMP:
+            raise NotFound("Bandcamp only supports playback connections.")
         if service == ExternalServiceType.SPOTIFY:
             return SpotifyService()
         elif service == ExternalServiceType.CRITIQUEBRAINZ:
@@ -290,6 +293,7 @@ def music_services_details():
         "current_funkwhale_permission": current_funkwhale_permission,
         "funkwhale_host_urls": funkwhale_host_urls,
         "current_navidrome_permissions": current_navidrome_permissions,
+        "current_bandcamp_permissions": "listen" if BandcampService().get_user(current_user.id) else "disable",
         "current_librefm_permissions": current_librefm_permissions,
     }
     if lastfm_user:
@@ -625,6 +629,27 @@ def music_services_connect(service_name: str):
 
         return jsonify({"url": auth_url})
 
+    if service_name.lower() == "bandcamp":
+        try:
+            data = request.get_json() or {}
+        except BadRequest:
+            current_app.logger.warning("Bandcamp connection rejected user_id=%s stage=invalid_request_json", current_user.id)
+            raise APIBadRequest("Invalid JSON in Bandcamp connection request.") from None
+        if not isinstance(data, dict):
+            current_app.logger.warning("Bandcamp connection rejected user_id=%s stage=invalid_request_object", current_user.id)
+            raise APIBadRequest("Expected an object with Bandcamp Subsonic credentials.")
+        username, password = data.get("username"), data.get("password")
+        if not isinstance(username, str) or not username.strip() or not isinstance(password, str) or not password:
+            current_app.logger.warning("Bandcamp connection rejected user_id=%s stage=missing_credentials", current_user.id)
+            raise APIBadRequest("Bandcamp Subsonic username and password are required.")
+        try:
+            auth = BandcampService().connect_user(current_user.id, username.strip(), password)
+            return jsonify(auth)
+        except ExternalServiceAPIError as error:
+            raise APIServiceUnavailable(str(error)) from None
+        except ExternalServiceError as error:
+            raise APIBadRequest(str(error)) from None
+
     if service_name.lower() == "navidrome":
         data = request.get_json() or {}
         host_url = data.get("host_url")
@@ -709,9 +734,31 @@ def music_services_connect(service_name: str):
     return jsonify({"totalLfmListens": total_listens})
 
 
+@settings_bp.post('/music-services/bandcamp/search/')
+@api_login_required
+def bandcamp_search():
+    data = request.get_json()
+    query = data.get("query") if isinstance(data, dict) else None
+    if not isinstance(query, str) or not query.strip() or len(query) > 512:
+        raise APIBadRequest("A Bandcamp search query of 1 to 512 characters is required.")
+    try:
+        songs = BandcampService().search(current_user.id, query.strip())
+    except ExternalServiceInvalidGrantError as error:
+        raise APIUnauthorized(str(error)) from None
+    except ExternalServiceAPIError as error:
+        raise APIServiceUnavailable(str(error)) from None
+    response = jsonify({"songs": songs})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @settings_bp.post('/music-services/<service_name>/disconnect/')
 @api_login_required
 def music_services_disconnect(service_name: str):
+    if service_name.lower() == 'bandcamp':
+        BandcampService().remove_user(current_user.id)
+        return jsonify({})
+
     if service_name.lower() == 'funkwhale':
         # remove all Funkwhale tokens for user
         try:

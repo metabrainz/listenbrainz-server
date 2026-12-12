@@ -423,6 +423,9 @@ const searchForNavidromeTrack = async (
     // Fall back to cleaned artist name (without featuring artists)
     const cleanedArtistName = removeFeaturingArtists(artistName);
     const cleanedQuery = `${trackName} ${cleanedArtistName}`.trim();
+    if (cleanedQuery === fullQuery) {
+      return null;
+    }
     const fallbackResult = await performNavidromeSearch(
       instanceURL,
       authParams,
@@ -835,6 +838,7 @@ type GlobalAppProps = {
   appleMusic?: AppleMusicUser;
   funkwhale?: FunkwhaleUser;
   navidrome?: NavidromeUser;
+  bandcamp?: import("./bandcamp").BandcampUser;
   user_preferences?: UserPreferences;
   flair?: Flair;
 };
@@ -896,6 +900,7 @@ const getPageProps = async (): Promise<{
       appleMusic,
       funkwhale,
       navidrome,
+      bandcamp,
       sentry_traces_sample_rate,
       sentry_dsn,
       user_preferences,
@@ -929,6 +934,7 @@ const getPageProps = async (): Promise<{
       appleAuth: appleMusic,
       funkwhaleAuth: funkwhale,
       navidromeAuth: navidrome,
+      bandcampAuth: bandcamp ?? {},
       musicbrainzAuth: {
         ...musicbrainz,
         refreshMBToken: async function refreshMBToken() {
