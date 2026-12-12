@@ -86,16 +86,21 @@ def filter_deleted_listens(listens_df: DataFrame, location: str) -> DataFrame:
     return listens_df
 
 
+def get_months_in_range(start: datetime, end: datetime) -> list[tuple[int, int]]:
+    """ Return the (year, month) of every calendar month that overlaps with the range from start to end. """
+    months = []
+    current = start.replace(day=1)
+    while current <= end:
+        months.append((current.year, current.month))
+        current += relativedelta(months=1)
+    return months
+
+
 def get_base_listens_df(location, start: datetime, end: datetime):
     if start is None and end is None:
         where_clause = ""
     else:
-        filters = []
-        current = start
-        step = relativedelta(months=1)
-        while current <= end:
-            filters.append(f"(year = {current.year} AND month = {current.month})")
-            current += step
+        filters = [f"(year = {year} AND month = {month})" for year, month in get_months_in_range(start, end)]
         where_clause = "where (\n       " + "\n    OR ".join(filters) + "\n       )"
 
     query = dedent(f"""\
