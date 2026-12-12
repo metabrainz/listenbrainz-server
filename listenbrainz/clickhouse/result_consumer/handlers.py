@@ -64,13 +64,22 @@ def _handle_couchdb_errors(handler):
 
 def _stats_database(stat, message):
     if (message["stats_range"] not in ALLOWED_STATISTICS_RANGE
-            or not re.fullmatch(r"[0-9]{20}-[0-9]{20}", message["run_id"])):
+            or not re.fullmatch(r"[0-9]{20}-[0-9]{20}(?:-v2)?", message["run_id"])):
         raise ValueError(f"Invalid {stat} stats range or run ID")
     return f"clickhouse_{stat}_{message['stats_range']}_{message['run_id']}"
 
 
+def _stats_prefix(database):
+    return database.rsplit("_", 1)[0] + "_"
+
+
+def _has_completed_successor(database):
+    completed = couchdb.latest_completed_stats_database(_stats_prefix(database))
+    return completed is not None and completed > database
+
+
 def _is_current_database(database):
-    latest = couchdb.latest_database(database.rsplit("_", 1)[0] + "_")
+    latest = couchdb.latest_database(_stats_prefix(database))
     if latest is None or latest < database:
         raise RetryClickHouseResult(f"Waiting for the bulk start for {database}")
     return latest == database
@@ -80,6 +89,8 @@ def _is_current_database(database):
 def handle_stats_start(message):
     stat = message["type"].removeprefix("clk_").removesuffix("_start")
     database = _stats_database(stat, message)
+    if database.endswith(couchdb.STATS_GENERATION_SUFFIX) and _has_completed_successor(database):
+        return
     try:
         couchdb.create_database(database)
     except HTTPError as exc:
@@ -91,17 +102,26 @@ def handle_stats_start(message):
 def handle_stats(message):
     stat = message["type"].removeprefix("clk_")
     database = _stats_database(stat, message)
-    if message.get("incremental") and not _is_current_database(database):
+    versioned = database.endswith(couchdb.STATS_GENERATION_SUFFIX)
+    incremental = message.get("incremental", False)
+    if versioned:
+        if _has_completed_successor(database):
+            return
+        if incremental and couchdb.fetch_exact_data(database, couchdb.STATS_COMPLETE_DOCUMENT) is None:
+            raise RetryClickHouseResult(f"Waiting for completion of {database}")
+    elif incremental and not _is_current_database(database):
         return
     epoch = message["epoch"]
     data = [{**doc, "stats_epoch": epoch} for doc in message["data"]]
     try:
         stats.insert(database, message["from_ts"], message["to_ts"], data)
+        if versioned and not incremental:
+            couchdb.write_stats_batch_receipt(database, message["batch_index"])
     except HTTPError as exc:
         if exc.response.status_code != 404:
             raise
         # A requeued start can arrive after its data. Drop the batch only if its generation was retired.
-        if _is_current_database(database):
+        if versioned or _is_current_database(database):
             raise RetryClickHouseResult(f"Retrying write to {database}") from exc
 
 
@@ -109,10 +129,14 @@ def handle_stats(message):
 def handle_stats_end(message):
     stat = message["type"].removeprefix("clk_").removesuffix("_end")
     database = _stats_database(stat, message)
-    if not _is_current_database(database):
+    if database.endswith(couchdb.STATS_GENERATION_SUFFIX):
+        if _has_completed_successor(database):
+            return
+        if not couchdb.complete_stats_publication(database, message["batch_count"]):
+            raise RetryClickHouseResult(f"Waiting for publication batches for {database}")
+    elif not _is_current_database(database):
         return
-    prefix = database.rsplit("_", 1)[0] + "_"
-    couchdb.delete_database(prefix, older_than=database)
+    couchdb.delete_database(_stats_prefix(database), older_than=database)
 
 
 RESPONSE_HANDLERS = {

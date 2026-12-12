@@ -10,6 +10,7 @@ from data.model.common_stat import ALLOWED_STATISTICS_RANGE
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, USER_INGESTIONS
 from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client
 from listenbrainz.clickhouse.query_worker.listens.import_state import start_stats_epoch
+from listenbrainz.db.couchdb import STATS_GENERATION_SUFFIX
 
 
 BATCH_SIZE = 25
@@ -88,9 +89,11 @@ def _range_messages(window, users, progress):
 
     rows = window.rows(None)
     yield {**message, "type": f"clk_{stat}_start"}
+    batch_count = 0
     for batch in chunked(rows, BATCH_SIZE):
-        yield {**batch_message, "data": batch}
-    yield {**message, "type": f"clk_{stat}_end"}
+        yield {**batch_message, "data": batch, "batch_index": batch_count}
+        batch_count += 1
+    yield {**message, "type": f"clk_{stat}_end", "batch_count": batch_count}
 
 
 def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=nullcontext):
@@ -108,7 +111,7 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metad
         """)
         # New listen changes belong to the next incremental refresh.
         epoch = start_stats_epoch(client)
-        generation = f"{as_of:%Y%m%d%H%M%S%f}-{epoch:020d}"
+        generation = f"{as_of:%Y%m%d%H%M%S%f}-{epoch:020d}{STATS_GENERATION_SUFFIX}"
         source = client.query("""
             SELECT toString(uuid) FROM system.tables WHERE database = currentDatabase()
                AND name IN ({counts:String}, {ingestions:String}) ORDER BY name
