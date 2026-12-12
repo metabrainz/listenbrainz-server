@@ -151,12 +151,12 @@ MusicBrainz database.
 
 .. note::
 
-   The ``mbid_mapping`` element is **read-only** and only appears in listen data returned
-   by the API (e.g. from ``GET /1/user/{user_name}/listens``). It is not part of the
-   submission format and should not be included when submitting listens.
+   The ``mbid_mapping`` element is **read-only**. It appears in listen data returned by
+   the API (e.g. from ``GET /1/user/{user_name}/listens``) and in personal listen history
+   exports. Omit it when submitting listens.
 
-   If ListenBrainz was unable to find a match for a listen, the ``mbid_mapping`` element
-   will be absent from that listen's ``track_metadata``.
+   If ListenBrainz was unable to find a match for a listen, the history API omits
+   ``mbid_mapping`` from that listen's ``track_metadata``.
 
 How ``mbid_mapping`` differs from ``additional_info``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -174,8 +174,8 @@ Both ``additional_info`` and ``mbid_mapping`` can contain MBIDs, but they serve 
 MBID resolution precedence
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-ListenBrainz resolves the recording MBID for a listen using the following precedence
-order (highest priority first):
+For the listen history API and personal listen history exports, ListenBrainz resolves
+the recording MBID in this order (highest priority first):
 
 1. **User-submitted MBID**: The ``recording_mbid`` from ``additional_info``, if the user's
    scrobbling client included one.
@@ -188,6 +188,11 @@ order (highest priority first):
 
 Once a recording MBID is resolved, the server enriches it with additional metadata (release,
 artist credits, cover art, streaming links) from its metadata cache.
+
+Listening statistics can use a different recording for the same listen. For example,
+if your client submitted a recording MBID and you manually linked the listen to a
+different recording, analytics can use the manual match while listen history keeps
+the submitted MBID. See :ref:`analytics-listen-recording-selection`.
 
 ``mbid_mapping`` fields
 ^^^^^^^^^^^^^^^^^^^^^^^^
