@@ -181,6 +181,75 @@ describe("Dashboard page", () => {
     screen.getByTestId("listen-count-card");
   });
 
+  it("uses the recording cursor to navigate between listens with the same timestamp", async () => {
+    const timestamp = listens[0].listened_at;
+    const msid = "00000000-0000-4000-8000-000000000001";
+    const cursor = { listened_at: timestamp, recording_msid: msid };
+    const nextPageRequests: string[] = [];
+    const cursorQueryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    function CursorProvider({ children }: React.PropsWithChildren) {
+      return (
+        <QueryClientProvider client={cursorQueryClient}>
+          {children}
+        </QueryClientProvider>
+      );
+    }
+    server.use(
+      http.post("/dashboard-cursor-test/", ({ request }) => {
+        const url = new URL(request.url);
+        const cursorId = url.searchParams.get("page_msid");
+        if (cursorId) nextPageRequests.push(cursorId);
+        return HttpResponse.json({
+          ...props,
+          latestListenTs: timestamp,
+          oldestListenTs: timestamp,
+          userPinnedRecording: undefined,
+          listens: [
+            {
+              ...listens[0],
+              track_metadata: {
+                ...listens[0].track_metadata,
+                track_name: cursorId ? "Next tied track" : "First tied track",
+              },
+            },
+          ],
+          pageCursors: cursorId
+            ? { newer: cursor, older: null }
+            : { newer: null, older: cursor },
+        });
+      })
+    );
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/dashboard-cursor-test/"]}>
+        <Listens />
+      </MemoryRouter>,
+      { currentUser },
+      { wrapper: CursorProvider },
+      false
+    );
+
+    expect(await screen.findByTitle("First tied track")).toBeInTheDocument();
+    const older = screen.getByLabelText("Navigate to older listens");
+    expect(older).toHaveAttribute("aria-disabled", "false");
+    expect(older).toHaveAttribute(
+      "href",
+      `/dashboard-cursor-test/?max_ts=${timestamp}&page_msid=${msid}`
+    );
+    await userEvent.click(older);
+    expect(await screen.findByTitle("Next tied track")).toBeInTheDocument();
+    expect(nextPageRequests).toContain(msid);
+    expect(screen.getByLabelText("Navigate to older listens")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+    expect(
+      screen.getByLabelText("Navigate to more recent listens")
+    ).toHaveAttribute("aria-disabled", "false");
+  });
+
   it("calls API and removeListenFromListenList correctly, and updates the state", async () => {
     renderWithProviders(
       <Listens />,

@@ -490,6 +490,80 @@ class PostgresListenStore:
 
         return data
 
+    def fetch_dashboard_listens(self, user: dict, from_ts: datetime | None = None,
+                                to_ts: datetime | None = None, limit: int = DEFAULT_LISTENS_PER_FETCH,
+                                cursor_msid: str | None = None):
+        """Fetch a Dashboard page in timestamp DESC, recording MSID ASC order."""
+        user_id = user["id"]
+        key_parts = {
+            "user_id": user_id,
+            "min_ts": int(from_ts.timestamp()) if from_ts else None,
+            "max_ts": int(to_ts.timestamp()) if to_ts else None,
+            "count": limit,
+            "dashboard": True,
+            "cursor_msid": cursor_msid,
+        }
+        cached = get_listens_from_cache(**key_parts)
+        if cached is not None:
+            return cached
+
+        ascending = from_ts is not None
+        bound = from_ts if ascending else to_ts
+        with _listens_engine().connect() as conn:
+            rows = self._dashboard_rows(conn, user_id, ascending, limit + 1, bound, cursor_msid)
+            has_more = len(rows) > limit
+            rows = rows[:limit]
+            # The final row in scan order anchors continuing in the same direction.
+            continuing = rows[-1] if has_more else None
+            opposite = None
+            if bound is not None and (rows or cursor_msid is not None):
+                # Use the first row in scan order to find the adjacent page in reverse.
+                ts, msid = (rows[0].listened_at, rows[0].recording_msid) if rows else (bound, cursor_msid)
+                if self._dashboard_rows(conn, user_id, not ascending, 1, ts, msid):
+                    opposite = {"listened_at": int(ts.timestamp()), "recording_msid": msid}
+            if ascending:
+                rows.reverse()
+            listens = self._listens_from_rows(conn, rows, {user_id: user["musicbrainz_id"]})
+
+        continuation = None if continuing is None else {
+            "listened_at": int(continuing.listened_at.timestamp()), "recording_msid": continuing.recording_msid,
+        }
+        oldest, newest = self.get_timestamps_for_user(user_id)
+        data = {
+            "listens": [listen.to_api() for listen in listens],
+            "latest_listen_ts": int(newest.timestamp()),
+            "oldest_listen_ts": int(oldest.timestamp()),
+            "page_cursors": {
+                "newer": continuation if ascending else opposite,
+                "older": opposite if ascending else continuation,
+            },
+        }
+        set_listens_in_cache(data, **key_parts)
+        return data
+
+    def _dashboard_rows(self, conn, user_id, ascending, limit, bound, cursor_msid):
+        time_order, msid_order = ("ASC", "DESC") if ascending else ("DESC", "ASC")
+        time_cmp, msid_cmp = (">", "<") if ascending else ("<", ">")
+        order = f"ORDER BY listened_at {time_order}, recording_msid {msid_order} LIMIT :limit"
+        select = "SELECT listened_at, created, user_id, recording_msid, data FROM listen WHERE user_id = :user_id"
+        if cursor_msid is not None:
+            # Bounded scans let the existing index seek within a large group of timestamp ties.
+            query = f"""
+                ({select} AND listened_at = :bound AND recording_msid {msid_cmp} CAST(:msid AS uuid) {order})
+                UNION ALL
+                ({select} AND listened_at {time_cmp} :bound {order})
+                {order}
+            """
+        else:
+            time_filter = f"AND listened_at {time_cmp} :bound" if bound is not None else ""
+            query = f"{select} {time_filter} {order}"
+
+        return conn.execute(sqlalchemy.text(f"""
+            {LISTEN_COLUMNS_QUERY}
+            FROM ({query}) AS dashboard_listens
+            ORDER BY dashboard_listens.listened_at {time_order}, dashboard_listens.recording_msid {msid_order}
+        """), {"user_id": user_id, "limit": limit, "bound": bound, "msid": cursor_msid}).fetchall()
+
     def delete(self, user_id, created=None):
         """Delete a user's listen history up to the given timestamp."""
         if created is None:

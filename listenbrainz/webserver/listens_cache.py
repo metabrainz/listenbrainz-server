@@ -9,7 +9,10 @@ def _get_listens_cache_key(
     user_id: int,
     min_ts: Optional[int] = None,
     max_ts: Optional[int] = None,
-    count: Optional[int] = None
+    count: Optional[int] = None,
+    *,
+    dashboard: bool = False,
+    cursor_msid: str | None = None,
 ) -> str:
     """Generate a cache key for the get_listens endpoint.
     
@@ -22,13 +25,15 @@ def _get_listens_cache_key(
     Returns:
         A string to be used as a cache key
     """
-    key_parts = ["listens", str(user_id)]
+    key_parts = ["dashboard_listens" if dashboard else "listens", str(user_id)]
     if min_ts is not None:
         key_parts.append(f"min_{min_ts}")
     if max_ts is not None:
         key_parts.append(f"max_{max_ts}")
     if count is not None:
         key_parts.append(f"count_{count}")
+    if cursor_msid is not None:
+        key_parts.append(cursor_msid)
     return ":".join(key_parts)
 
 
@@ -36,7 +41,10 @@ def get_listens_from_cache(
     user_id: int,
     min_ts: Optional[float] = None,
     max_ts: Optional[float] = None,
-    count: Optional[int] = None
+    count: Optional[int] = None,
+    *,
+    dashboard: bool = False,
+    cursor_msid: str | None = None,
 ) -> Optional[dict[str, Any]]:
     """Get listens from cache if available.
     
@@ -49,7 +57,8 @@ def get_listens_from_cache(
     Returns:
         Cached data if found, None otherwise
     """
-    cache_key = _get_listens_cache_key(user_id, min_ts, max_ts, count)
+    cache_key = _get_listens_cache_key(user_id, min_ts, max_ts, count,
+                                       dashboard=dashboard, cursor_msid=cursor_msid)
     cached = cache.get(cache_key)
     if cached:
         return json.loads(cached)
@@ -62,7 +71,10 @@ def set_listens_in_cache(
     min_ts: Optional[float] = None,
     max_ts: Optional[float] = None, 
     count: Optional[int] = None,
-    expire_time: int = 3600
+    expire_time: int = 3600,
+    *,
+    dashboard: bool = False,
+    cursor_msid: str | None = None,
 ) -> None:
     """Store listens data in cache.
     
@@ -74,7 +86,8 @@ def set_listens_in_cache(
         count: Optional number of items
         expire_time: Time in seconds until the cache expires.
     """
-    cache_key = _get_listens_cache_key(user_id, min_ts, max_ts, count)
+    cache_key = _get_listens_cache_key(user_id, min_ts, max_ts, count,
+                                       dashboard=dashboard, cursor_msid=cursor_msid)
     cache.sadd(f"user_listens_cache:{user_id}", cache_key, expire_time * 2)
     cache.set(cache_key, json.dumps(data), expire_time)
 

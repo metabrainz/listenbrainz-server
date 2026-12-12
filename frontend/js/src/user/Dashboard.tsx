@@ -43,6 +43,8 @@ import ReportUserButton from "../report-user/ReportUser";
 import SyndicationFeedModal from "../components/SyndicationFeedModal";
 import { setAmbientQueueAtom } from "../common/brainzplayer/BrainzPlayerAtoms";
 
+type PageCursor = { listened_at: number; recording_msid: string };
+
 export type ListensProps = {
   latestListenTs: number;
   listens?: Array<Listen>;
@@ -51,6 +53,10 @@ export type ListensProps = {
   userPinnedRecording?: PinnedRecording;
   playingNow?: Listen;
   already_reported_user: boolean;
+  pageCursors?: {
+    newer: PageCursor | null;
+    older: PageCursor | null;
+  };
 };
 
 type ListenLoaderData = ListensProps & {
@@ -70,7 +76,7 @@ export default function Listen() {
 
   const { queryKey, queryFn } = RouteQuery(
     ["dashboard", params, searchParamsObject],
-    location.pathname
+    `${location.pathname}${location.search}`
   );
 
   const { data, refetch } = useQuery<ListenLoaderData>({
@@ -88,12 +94,15 @@ export default function Listen() {
     oldestListenTs = 0,
     already_reported_user = false,
     pageTimestamps,
+    pageCursors,
   } = data || {};
 
   const previousListenTs = pageTimestamps?.newest ?? listens[0]?.listened_at;
   const nextListenTs =
     pageTimestamps?.oldest ?? listens[listens.length - 1]?.listened_at;
-  const hasListenHistory = previousListenTs !== undefined;
+  const hasListenHistory =
+    previousListenTs !== undefined ||
+    Boolean(pageCursors?.newer || pageCursors?.older);
 
   const { currentUser, websocketsUrl, APIService } = React.useContext(
     GlobalAppContext
@@ -464,13 +473,18 @@ export default function Listen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allListenables]);
 
-  const isNewestButtonDisabled =
-    !previousListenTs || previousListenTs >= latestListenTs;
-  const isNewerButtonDisabled =
-    !previousListenTs || previousListenTs >= latestListenTs;
-  const isOlderButtonDisabled = !nextListenTs || nextListenTs <= oldestListenTs;
-  const isOldestButtonDisabled =
-    !nextListenTs || nextListenTs <= oldestListenTs;
+  const isNewerButtonDisabled = pageCursors
+    ? !pageCursors.newer
+    : !previousListenTs || previousListenTs >= latestListenTs;
+  const isOlderButtonDisabled = pageCursors
+    ? !pageCursors.older
+    : !nextListenTs || nextListenTs <= oldestListenTs;
+  const newerLink = pageCursors?.newer
+    ? `?min_ts=${pageCursors.newer.listened_at}&page_msid=${pageCursors.newer.recording_msid}`
+    : `?min_ts=${previousListenTs}`;
+  const olderLink = pageCursors?.older
+    ? `?max_ts=${pageCursors.older.listened_at}&page_msid=${pageCursors.older.recording_msid}`
+    : `?max_ts=${nextListenTs}`;
   const isUserLoggedIn = !isNil(currentUser) && !isEmpty(currentUser);
   const isCurrentUsersPage = currentUser?.name === user?.name;
 
@@ -696,20 +710,21 @@ export default function Listen() {
               >
                 {listens.map(getListenCard)}
               </div>
-              {listens.length < expectedListensPerPage && (
-                <h5 className="text-center">No more listens to show</h5>
-              )}
+              {listens.length < expectedListensPerPage &&
+                (!pageCursors?.older || !listens.length) && (
+                  <h5 className="text-center">No more listens to show</h5>
+                )}
               <ul className="pagination" id="navigation">
                 <li
                   className={`page-item ${
-                    isNewestButtonDisabled ? "disabled" : ""
+                    isNewerButtonDisabled ? "disabled" : ""
                   }`}
                 >
                   <Link
                     role="button"
                     aria-label="Navigate to most recent listens"
                     tabIndex={0}
-                    aria-disabled={isNewestButtonDisabled}
+                    aria-disabled={isNewerButtonDisabled}
                     to={location.pathname}
                     className="page-link"
                   >
@@ -726,7 +741,7 @@ export default function Listen() {
                     aria-label="Navigate to more recent listens"
                     tabIndex={0}
                     aria-disabled={isNewerButtonDisabled}
-                    to={`?min_ts=${previousListenTs}`}
+                    to={newerLink}
                     className="page-link"
                   >
                     &larr; Newer
@@ -761,7 +776,7 @@ export default function Listen() {
                     type="button"
                     aria-disabled={isOlderButtonDisabled}
                     tabIndex={0}
-                    to={`?max_ts=${nextListenTs}`}
+                    to={olderLink}
                     className="page-link"
                   >
                     Older &rarr;
@@ -769,14 +784,14 @@ export default function Listen() {
                 </li>
                 <li
                   className={`page-item next ${
-                    isOldestButtonDisabled ? "disabled" : ""
+                    isOlderButtonDisabled ? "disabled" : ""
                   }`}
                 >
                   <Link
                     aria-label="Navigate to oldest listens"
                     role="button"
                     tabIndex={0}
-                    aria-disabled={isOldestButtonDisabled}
+                    aria-disabled={isOlderButtonDisabled}
                     to={`?min_ts=${oldestListenTs - 1}`}
                     className="page-link"
                   >
