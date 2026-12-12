@@ -1940,6 +1940,12 @@
           color-mix(in srgb, var(--bg-color) 14%, var(--lb-surface)) 58%,
           var(--lb-surface) 100%
         );
+
+        // lobes5 gives <small> inside headings a fixed dark colour, which is
+        // unreadable on the dark header (e.g. the track duration).
+        .details small {
+          color: var(--bs-secondary-color);
+        }
       }
 
       .header-with-line::after,
