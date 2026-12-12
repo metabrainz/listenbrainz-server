@@ -41,6 +41,7 @@ import {
 import SyndicationFeedModal from "../components/SyndicationFeedModal";
 import { getBaseUrl } from "../utils/utils";
 import DuplicateTrackModal from "./components/DuplicateTrackModal";
+import MoveTrackModal from "./components/MoveTrackModal";
 import {
   addListenToBottomOfAmbientQueueAtom,
   moveAmbientQueueItemAtom,
@@ -565,6 +566,56 @@ export default function PlaylistPage() {
     }
   };
 
+  const moveTrackToPosition = async (trackToMove: JSPFTrack) => {
+    if (!currentUser?.auth_token) {
+      alertMustBeLoggedIn();
+      return;
+    }
+    if (!hasRightToEdit()) {
+      alertNotAuthorized();
+      return;
+    }
+    const oldIndex = tracks.indexOf(trackToMove);
+    if (oldIndex === -1) {
+      return;
+    }
+    const newPosition = await NiceModal.show<number | undefined, any>(
+      MoveTrackModal,
+      {
+        trackName: trackToMove.title || "this track",
+        currentPosition: oldIndex + 1,
+        trackCount: tracks.length,
+      }
+    );
+    if (!newPosition) {
+      return;
+    }
+    const newIndex = newPosition - 1;
+    if (newIndex === oldIndex) {
+      return;
+    }
+    try {
+      await APIService.movePlaylistItem(
+        currentUser.auth_token,
+        getPlaylistId(playlist),
+        getRecordingMBIDFromJSPFTrack(trackToMove),
+        oldIndex,
+        newIndex,
+        1
+      );
+      const newTracks = [...tracks];
+      newTracks.splice(oldIndex, 1);
+      newTracks.splice(newIndex, 0, trackToMove);
+      const newPlaylist = { ...playlist, track: newTracks };
+      setPlaylist(newPlaylist);
+      moveAmbientQueueItem({ oldIndex, newIndex });
+      emitPlaylistChanged(newPlaylist);
+      revalidator.revalidate();
+    } catch (error) {
+      handleError(error);
+    }
+  };
+
   const totalDurationMs = tracks
     .filter((t) => Boolean(t.duration))
     .reduce((total, track) => total + track.duration!, 0);
@@ -841,6 +892,9 @@ export default function PlaylistPage() {
                     dragEnabled={dragEnabled}
                     track={track}
                     removeTrackFromPlaylist={deletePlaylistItem}
+                    moveTrackToPosition={
+                      tracks.length > 1 ? moveTrackToPosition : undefined
+                    }
                   />
                 )
               );
