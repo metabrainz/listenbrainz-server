@@ -12,6 +12,7 @@ from data.model.common_stat import StatApi, StatisticsRange
 from data.model.user_artist_map import UserArtistMapRecord
 from data.model.user_daily_activity import DailyActivityRecord
 from data.model.user_genre_activity import GenreActivityRecord
+from data.model.user_listen_sources import ListenSourceRecord
 from data.model.user_entity import EntityRecord
 from data.model.user_listening_activity import ListeningActivityRecord
 from data.model.user_era_activity import EraActivityRecord
@@ -865,6 +866,81 @@ def get_daily_activity(user_name: str):
         "to_ts": stats.to_ts,
         "range": stats_range,
         "last_updated": stats.last_updated
+    }})
+
+
+@stats_api_bp.get("/user/<mb_username:user_name>/listen-sources")
+@crossdomain
+@ratelimit()
+def get_listen_sources(user_name: str):
+    """
+    Get the music services and programs that user ``user_name`` played their listens with,
+    and the number of listens for each.
+
+    The source of a listen is the first of these ``additional_info`` fields that it has:
+    ``music_service``, ``music_service_name``, ``listening_from``, ``media_player`` and
+    ``submission_client``. Music service domains are shown by their names, for example
+    ``open.spotify.com`` as ``Spotify``, and listens added on the ListenBrainz website are
+    shown as ``Added manually``. Listens without any of these fields count as ``Unknown``.
+    The sources are sorted by listen count, and sources beyond the 24 largest are summed
+    as ``Other``, so the listen counts add up to the user's listens in the range.
+
+    A sample response from the endpoint may look like:
+
+    .. code-block:: json
+
+        {
+            "payload": {
+                "user_id": "ishaanshah",
+                "listen_sources": [
+                    {
+                        "source": "Spotify",
+                        "listen_count": 1200
+                    },
+                    {
+                        "source": "foobar2000",
+                        "listen_count": 340
+                    },
+                    {
+                        "source": "Added manually",
+                        "listen_count": 12
+                    },
+                    {
+                        "source": "Unknown",
+                        "listen_count": 5
+                    }
+                ],
+                "total_listen_count": 1557,
+                "from_ts": 1587945600,
+                "to_ts": 1589155200,
+                "range": "month",
+                "last_updated": 1592807084
+            }
+        }
+
+    :param range: Optional, time interval for which statistics should be returned, possible values are
+        :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
+    :type range: ``str``
+    :statuscode 200: Successful query, you have data!
+    :statuscode 204: Statistics for the user haven't been calculated, empty response will be returned
+    :statuscode 400: Bad request, check ``response['error']`` for more details
+    :statuscode 404: User not found
+    :resheader Content-Type: *application/json*
+    """
+    user, stats_range = _validate_stats_user_params(user_name)
+    stats = db_stats.get(user["id"], "listen_sources", stats_range, ListenSourceRecord)
+    if stats is None:
+        raise APINoContent("")
+
+    listen_sources = [x.dict() for x in stats.data.__root__]
+    return jsonify({"payload": {
+        "user_id": user_name,
+        "listen_sources": listen_sources,
+        "total_listen_count": sum(x["listen_count"] for x in listen_sources),
+        "from_ts": stats.from_ts,
+        "to_ts": stats.to_ts,
+        "range": stats_range,
+        "last_updated": stats.last_updated,
     }})
 
 

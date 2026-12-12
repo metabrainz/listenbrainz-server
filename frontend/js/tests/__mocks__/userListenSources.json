@@ -1,0 +1,18 @@
+{
+  "payload": {
+    "user_id": "foobar",
+    "listen_sources": [
+      { "source": "Spotify", "listen_count": 620 },
+      { "source": "foobar2000", "listen_count": 210 },
+      { "source": "Bandcamp", "listen_count": 90 },
+      { "source": "Navidrome", "listen_count": 40 },
+      { "source": "Added manually", "listen_count": 12 },
+      { "source": "Unknown", "listen_count": 28 }
+    ],
+    "total_listen_count": 1000,
+    "from_ts": 1704067200,
+    "to_ts": 1704672000,
+    "range": "week",
+    "last_updated": 1704700000
+  }
+}

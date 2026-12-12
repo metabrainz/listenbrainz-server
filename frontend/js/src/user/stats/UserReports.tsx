@@ -26,6 +26,7 @@ import UserArtistActivity from "./components/UserArtistActivity";
 import UserEraActivity from "./components/UserEraActivity";
 import UserArtistEvolutionActivity from "./components/UserArtistEvolutionActivity";
 import UserGenreActivity from "./components/UserGenreActivity";
+import UserListenSources from "./components/UserListenSources";
 import { getAllStatRanges, isInvalidStatRange } from "./utils";
 import GlobalAppContext from "../../utils/GlobalAppContext";
 import StatsExplanationsModal from "../../common/stats/StatsExplanationsModal";
@@ -275,6 +276,12 @@ export default function UserReports() {
         <section id="genre-activity">
           {statsExplanationModalButton}
           <UserGenreActivity range={range} user={user} />
+        </section>
+      )}
+      {user && (
+        <section id="listen-sources">
+          {statsExplanationModalButton}
+          <UserListenSources range={range} user={user} />
         </section>
       )}
       <section id="artist-origin">

@@ -4,8 +4,15 @@ from clickhouse_connect.driver import Client
 
 from listenbrainz.clickhouse.query_worker.listens.aggregates import ensure_aggregates
 
+# Where the listen was played (see LISTEN_SOURCE_FIELDS in dump_listenstore). Dumps written
+# before the column existed omit it, so their listens keep the default.
+LISTEN_SOURCE_COLUMN = "listen_source LowCardinality(String) DEFAULT ''"
+
+# Columns added after listens was first created, which ensure_schema adds to an existing table.
+ADDED_LISTEN_COLUMNS = (LISTEN_SOURCE_COLUMN,)
+
 # The columns of a listen, as in the Spark listen dumps (SPARK_LISTENS_SCHEMA).
-LISTEN_COLUMNS = """
+LISTEN_COLUMNS = f"""
         listened_at DateTime64(3),
         created DateTime64(3) DEFAULT now64(3),
         user_id UInt32,
@@ -16,12 +23,14 @@ LISTEN_COLUMNS = """
         release_mbid Nullable(UUID),
         recording_name String,
         recording_mbid Nullable(UUID),
-        artist_credit_mbids Array(UUID)
+        artist_credit_mbids Array(UUID),
+        {LISTEN_SOURCE_COLUMN}
 """
 
 LISTEN_COLUMN_NAMES = [
     "listened_at", "created", "user_id", "recording_msid", "artist_name", "artist_credit_id",
     "release_name", "release_mbid", "recording_name", "recording_mbid", "artist_credit_mbids",
+    "listen_source",
 ]
 
 # One row per listen; (user_id, listened_at, recording_msid) identifies it in LB.
@@ -65,5 +74,8 @@ def ensure_schema(ch_client: Client, *, full_replacement: bool = False) -> None:
     """Create the schema; idempotent, so safe to call from every job."""
     for statement in CREATE_TABLES:
         ch_client.command(statement)
+    # The aggregates read these columns, so add them before ensure_aggregates rebuilds the stream.
+    for column in ADDED_LISTEN_COLUMNS:
+        ch_client.command(f"ALTER TABLE listens ADD COLUMN IF NOT EXISTS {column}")
     if not full_replacement:
         ensure_aggregates(ch_client)

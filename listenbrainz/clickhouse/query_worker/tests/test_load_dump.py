@@ -54,6 +54,7 @@ class DumpDataTestCase(DumpImportTestCase):
             "recording_name": ["recording", "other recording"],
             "recording_mbid": [None, str(uuid4())],
             "artist_credit_mbids": [[str(uuid4()), str(uuid4())], None],
+            "listen_source": ["spotify.com", None],
         })
         table = pa.Table.from_pandas(listens, schema=SPARK_LISTENS_SCHEMA, preserve_index=False)
         expected = {_normalized(row) for row in table.to_pylist()}

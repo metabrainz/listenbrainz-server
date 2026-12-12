@@ -2,6 +2,7 @@
 
 from listenbrainz.clickhouse.query_worker.artists import artists
 from listenbrainz.clickhouse.query_worker.daily_activity import daily_activity
+from listenbrainz.clickhouse.query_worker.listen_sources import listen_sources
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity
 from listenbrainz.clickhouse.query_worker.listens import handlers
 from listenbrainz.clickhouse.query_worker.metadata_cache import update_metadata_cache
@@ -14,6 +15,7 @@ functions = {
     'clickhouse.recordings': recordings,
     'clickhouse.release_groups': release_groups,
     'clickhouse.daily_activity': daily_activity,
+    'clickhouse.listen_sources': listen_sources,
     'clickhouse.schema.init': handlers.init_schema,
     'clickhouse.update_metadata_cache': update_metadata_cache,
     'clickhouse.import_full_dump': handlers.import_full_dump,

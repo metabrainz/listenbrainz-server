@@ -113,7 +113,8 @@ $bar-height: 4.5em;
   grid-template-columns: repeat(auto-fit, minmax(160px, max-content));
   place-content: space-evenly;
 }
-.custom-tooltip-genre-stats {
+.custom-tooltip-genre-stats,
+.listen-sources-tooltip {
   background: white;
   padding: 12px;
   border: 1px solid #ccc;
@@ -121,4 +122,17 @@ $bar-height: 4.5em;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   text-align: center;
   opacity: 0.9;
+}
+
+.listen-sources-table {
+  margin-bottom: 20px;
+
+  .listen-source-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 8px;
+    border-radius: 2px;
+    vertical-align: -1px;
+  }
 }
