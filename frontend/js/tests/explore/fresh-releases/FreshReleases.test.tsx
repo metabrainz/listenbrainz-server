@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 
 import APIService from "../../../src/utils/APIService";
 import FreshReleases from "../../../src/explore/fresh-releases/FreshReleases";
+import ReleaseCardsGrid from "../../../src/explore/fresh-releases/components/ReleaseCardsGrid";
 import ReleaseFilters from "../../../src/explore/fresh-releases/components/ReleaseFilters";
 import * as sitewideData from "../../__mocks__/freshReleasesSitewideData.json";
 import * as userData from "../../__mocks__/freshReleasesUserData.json";
@@ -77,6 +78,41 @@ describe("FreshReleases", () => {
     queryClient.cancelQueries();
     queryClient.clear();
   });
+
+  it.each([
+    [true, "/album/bfbed4d8-09a1-4222-a4a9-e10c07e1be62/"],
+    [
+      false,
+      "https://musicbrainz.org/release-group/bfbed4d8-09a1-4222-a4a9-e10c07e1be62",
+    ],
+    [undefined, "/release/2633e526-82cd-40e4-8b48-fc1efadcab57/"],
+  ])(
+    "matches the cover and title destinations when album availability is %s",
+    (availability, href) => {
+      const release = {
+        ...sitewideData.payload.releases[0],
+        album_page_available: availability,
+        caa_id: 1,
+        caa_release_mbid: sitewideData.payload.releases[0].release_mbid,
+        release_name: "Fixture release",
+      };
+      const { container } = renderWithProviders(
+        <ReleaseCardsGrid
+          filteredList={[release]}
+          displaySettings={{ ...userDisplayFilters, "Release Title": true }}
+          order="release_date"
+          direction="ascend"
+        />
+      );
+
+      expect(
+        screen.getByRole("link", { name: release.release_name })
+      ).toHaveAttribute("href", href);
+      expect(
+        container.querySelector(".release-coverart-container")
+      ).toHaveAttribute("href", href);
+    }
+  );
 
   it("renders the page correctly", async () => {
     const mockFetchUserFreshReleases = jest.fn().mockResolvedValue({
