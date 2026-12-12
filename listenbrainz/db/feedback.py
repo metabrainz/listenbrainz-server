@@ -8,31 +8,16 @@ from typing import List
 
 INSERT_QUERIES = {
     "msid": """
-        INSERT INTO recording_feedback (user_id, recording_msid, score)
-             VALUES (:user_id, :recording_msid, :score)
-    """,
-    "mbid": """
-        INSERT INTO recording_feedback (user_id, recording_mbid, score)
-             VALUES (:user_id, :recording_mbid, :score)
-    """,
-    "both": """
-        INSERT INTO recording_feedback (user_id, recording_mbid, recording_msid, score)
-             VALUES (:user_id, :recording_mbid, :recording_msid, :score)
-    """
-}
-
-INSERT_QUERIES_WITH_CREATED = {
-    "msid": """
         INSERT INTO recording_feedback (user_id, recording_msid, score, created)
-             VALUES (:user_id, :recording_msid, :score, :created)
+             VALUES (:user_id, :recording_msid, :score, COALESCE(:created, NOW()))
     """,
     "mbid": """
         INSERT INTO recording_feedback (user_id, recording_mbid, score, created)
-             VALUES (:user_id, :recording_mbid, :score, :created)
+             VALUES (:user_id, :recording_mbid, :score, COALESCE(:created, NOW()))
     """,
     "both": """
         INSERT INTO recording_feedback (user_id, recording_mbid, recording_msid, score, created)
-             VALUES (:user_id, :recording_mbid, :recording_msid, :score, :created)
+             VALUES (:user_id, :recording_mbid, :recording_msid, :score, COALESCE(:created, NOW()))
     """
 }
 
@@ -63,6 +48,7 @@ def insert(db_conn, feedback: Feedback):
     params = {
         'user_id': feedback.user_id,
         'score': feedback.score,
+        'created': feedback.created,
     }
 
     if feedback.recording_msid is not None and feedback.recording_mbid is not None:
@@ -84,11 +70,7 @@ def insert(db_conn, feedback: Feedback):
     # because it is possible for a user to submit the feedback using recording_msid only and then using
     # both recording_msid and recording_mbid at once in which case the ON CONFLICT doesn't work well.
 
-    insert_queries = INSERT_QUERIES_WITH_CREATED if feedback.created is not None else INSERT_QUERIES
-    insert_query = insert_queries[insert_key]
-
-    if feedback.created is not None:
-        params['created'] = feedback.created
+    insert_query = INSERT_QUERIES[insert_key]
 
     db_conn.execute(text(delete_query), params)
     db_conn.execute(text(insert_query), params)
