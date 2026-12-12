@@ -57,6 +57,8 @@ class MusicBrainzArtistMetadataCache(MusicBrainzEntityMetadataCache):
         """
         artist_mbid = row["artist_mbid"]
         artist = {"name": row["artist_name"], "mbid": row["artist_mbid"]}
+        if row["artist_sort_name"] is not None:
+            artist["sort_name"] = row["artist_sort_name"]
         if row["begin_date_year"] is not None:
             artist["begin_year"] = row["begin_date_year"]
         if row["end_date_year"] is not None:
@@ -241,6 +243,7 @@ class MusicBrainzArtistMetadataCache(MusicBrainzEntityMetadataCache):
                    )
                             SELECT a.gid::TEXT AS artist_mbid
                                  , a.name AS artist_name
+                                 , a.sort_name AS artist_sort_name
                                  , a.begin_date_year
                                  , a.end_date_year
                                  , at.name AS artist_type
@@ -282,6 +285,7 @@ class MusicBrainzArtistMetadataCache(MusicBrainzEntityMetadataCache):
                               {values_join}
                           GROUP BY a.gid
                                  , a.name
+                                 , a.sort_name
                                  , a.begin_date_year
                                  , a.end_date_year
                                  , at.name
