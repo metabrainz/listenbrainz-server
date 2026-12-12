@@ -94,6 +94,18 @@ then
     rm -f /etc/service/clickhouse_mapper/down
 fi
 
+if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-ingestion-writer-${DEPLOY_ENV}" ]
+then
+    log Enabling clickhouse-ingestion-writer
+    rm -f /etc/service/clickhouse_ingestion_writer/down
+fi
+
+if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-delete-writer-${DEPLOY_ENV}" ]
+then
+    log Enabling clickhouse-delete-writer
+    rm -f /etc/service/clickhouse_delete_writer/down
+fi
+
 if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-query-worker-${DEPLOY_ENV}" ]
 then
     log Enabling clickhouse query worker
