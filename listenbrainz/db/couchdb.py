@@ -17,6 +17,9 @@ from urllib3.exceptions import InvalidHeader, MaxRetryError, NewConnectionError
 DATABASE_NAME_PATTERN = re.compile(r"([a-zA-Z]+)_(\w+)_(\d{8})")
 
 DATABASE_LOCK_FILE = "LOCK"
+STATS_GENERATION_SUFFIX = "-v2"
+STATS_COMPLETE_DOCUMENT = "publication-complete"
+STATS_BATCH_PREFIX = "publication-batch-"
 
 # _request decides replay safety, including for CouchDB's read-only POSTs.
 _READ_RETRY = Retry(total=0, allowed_methods=None, status_forcelist=(429, 500, 502, 503, 504),
@@ -239,13 +242,57 @@ def fetch_exact_data(database: str, document_id: str):
     return response.json()
 
 
+def latest_completed_stats_database(prefix: str) -> str | None:
+    """Find the newest readable generation. Pre-upgrade reports have no completion document."""
+    for database in list_databases(prefix):
+        if not database.endswith(STATS_GENERATION_SUFFIX) or fetch_exact_data(database, STATS_COMPLETE_DOCUMENT):
+            return database
+    return None
+
+
 def fetch_clickhouse_stats(prefix, user_id):
-    """Read the user's report from the current database for this stat and range."""
-    database = latest_database(prefix)
+    """Read the user's report from one completed generation for this stat and range."""
+    database = latest_completed_stats_database(prefix)
     if database is None:
         return None
     doc = fetch_exact_data(database, str(user_id))
+    if doc is None:
+        # A new publication may have retired the selected database between the two requests.
+        current = latest_completed_stats_database(prefix)
+        if current and current != database:
+            doc = fetch_exact_data(current, str(user_id))
     return None if doc and doc.get("removed") else doc
+
+
+def write_stats_batch_receipt(database: str, batch_index: int):
+    _insert_stats_marker(database, f"{STATS_BATCH_PREFIX}{batch_index:012d}", {"batch_index": batch_index})
+
+
+def complete_stats_publication(database: str, batch_count: int) -> bool:
+    """Mark a generation complete when every expected batch has a durable receipt."""
+    if fetch_exact_data(database, STATS_COMPLETE_DOCUMENT):
+        return True
+    response = _request("GET", f"{_database_path(database)}/_all_docs", params={
+        "startkey": json.dumps(STATS_BATCH_PREFIX),
+        "endkey": json.dumps(STATS_BATCH_PREFIX + "\ufff0"),
+        "limit": batch_count + 1,
+    })
+    if response.status_code == 404:
+        return False
+    response.raise_for_status()
+    receipts = response.json()["rows"]
+    if len(receipts) != batch_count or any(
+        row["id"] != f"{STATS_BATCH_PREFIX}{index:012d}" for index, row in enumerate(receipts)
+    ):
+        return False
+    _insert_stats_marker(database, STATS_COMPLETE_DOCUMENT, {"batch_count": batch_count})
+    return True
+
+
+def _insert_stats_marker(database: str, document: str, fields: dict):
+    response = _request("PUT", f"{_database_path(database)}/{document}", json=fields)
+    if response.status_code != 409:  # Markers are immutable and may be replayed.
+        response.raise_for_status()
 
 
 class RetryableDocumentError(RuntimeError):
