@@ -33,6 +33,40 @@ class SubsonicClientTest(unittest.TestCase):
             'v': '1.16.1', 'c': 'listenbrainz', 'f': 'json',
         }, timeout=30)
 
+    def test_invalid_urls_rejected_before_request(self):
+        for base in (
+            "https://example.test?", "https://example.test#",
+            "https://user:password@example.test", "https://example.test:invalid",
+            "https://example.test\n", None, 42,
+        ):
+            with self.subTest(base=base), self.assertRaises(SubsonicError) as caught:
+                SubsonicClient(base, "Example").request("ping", self.auth)
+            self.assertEqual(caught.exception.stage, "invalid_url")
+        self.get.assert_not_called()
+
+    def test_methods_and_suffixes_cannot_change_url_structure(self):
+        for method in ("../ping", "//other.example", "ping?x=1", "ping#fragment", None):
+            with self.subTest(method=method), self.assertRaises(SubsonicError):
+                self.client.request(method, self.auth)
+        for suffix in ("?", "#", "/other"):
+            with self.subTest(suffix=suffix), self.assertRaises(SubsonicError):
+                SubsonicClient("https://example.test", "Example", suffix=suffix)
+        self.get.assert_not_called()
+
+    def test_navidrome_style_paths_and_stored_base_revalidation(self):
+        client = SubsonicClient("https://example.test/music/", "Example")
+        payload = {"status": "ok"}
+        self.get.return_value = response({"subsonic-response": payload})
+        for method in ("ping", "getStarred"):
+            with self.subTest(method=method):
+                self.assertEqual(client.request(method, self.auth), payload)
+                self.assertEqual(self.get.call_args.args[0], f"https://example.test/music/rest/{method}")
+        self.get.reset_mock()
+        client.base_url = "https://example.test?"
+        with self.assertRaises(SubsonicError):
+            client.request("getStarred", self.auth)
+        self.get.assert_not_called()
+
     def test_tokens_preserve_password_whitespace_and_use_fresh_salts(self):
         password = ' password '
         first_token, first_salt = self.client.generate_token(password)

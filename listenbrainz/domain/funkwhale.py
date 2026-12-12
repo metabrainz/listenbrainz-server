@@ -1,5 +1,6 @@
 
 import time
+from urllib.parse import urlsplit, urlunsplit
 from typing import Optional, List
 from datetime import datetime, timedelta, timezone
 
@@ -15,6 +16,20 @@ from listenbrainz.domain.external_service import ExternalServiceError, ExternalS
 
 import sqlalchemy
 
+from listenbrainz.domain.service_urls import normalize_service_url, service_api_url
+
+
+def validate_funkwhale_url(url: str) -> str:
+    """Return a validated origin, requiring HTTPS except for local development."""
+    try:
+        parsed = urlsplit(normalize_service_url(url))
+    except ValueError as e:
+        raise ExternalServiceError(str(e)) from e
+    if parsed.scheme != "https" and parsed.hostname not in {"localhost", "127.0.0.1"}:
+        raise ExternalServiceError("Funkwhale server URL must use HTTPS unless it's localhost")
+    return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
+
+
 FUNKWHALE_API_RETRIES = 5
 
 class FunkwhaleService:
@@ -24,6 +39,7 @@ class FunkwhaleService:
     def get_user(self, user_id: int, host_url: str = None, refresh: bool = False) -> Optional[dict]:
         if not host_url:
             return None
+        host_url = validate_funkwhale_url(host_url)
         server = db_funkwhale.get_server_by_host_url(db_conn, host_url)
         if not server:
             return None
@@ -82,7 +98,7 @@ class FunkwhaleService:
         return True
 
     def get_authorize_url(self, host_url: str, scopes: List[str], state: Optional[str] = None) -> str:
-        host_url = host_url.rstrip('/')
+        host_url = validate_funkwhale_url(host_url)
         server = db_funkwhale.get_server_by_host_url(db_conn, host_url)
 
         if server:
@@ -96,7 +112,7 @@ class FunkwhaleService:
                 'redirect_uris': self.redirect_url,
                 'scopes': ' '.join(scopes)
             }
-            response = requests.post(f"{host_url}/api/v1/oauth/apps/", json=app_data, timeout=30)
+            response = requests.post(service_api_url(host_url, "/api/v1/oauth/apps/"), json=app_data, timeout=30)
             if response.status_code not in {200, 201}:
                 raise ExternalServiceError(f"Failed to create OAuth app: {response.status_code} - {response.text}")
             app_credentials = response.json()
@@ -105,7 +121,7 @@ class FunkwhaleService:
             current_app.logger.debug(f"Created new OAuth app with client_id {client_id[:8]}...")
             db_funkwhale.get_or_create_server(db_conn, host_url, client_id, client_secret, ' '.join(scopes))
 
-        auth_url = f"{host_url}/api/v1/oauth/authorize"
+        auth_url = service_api_url(host_url, "/api/v1/oauth/authorize")
         oauth = OAuth2Session(
             client_id=client_id,
             redirect_uri=self.redirect_url,
@@ -119,6 +135,7 @@ class FunkwhaleService:
         host_url = session.get('funkwhale_host_url')
         if not host_url:
             raise ExternalServiceError("No host URL found in session")
+        host_url = validate_funkwhale_url(host_url)
         server = db_funkwhale.get_server_by_host_url(db_conn, host_url)
         if not server:
             raise ExternalServiceError("No Funkwhale server found for host_url")
@@ -128,7 +145,7 @@ class FunkwhaleService:
             client_id=client_id,
             redirect_uri=self.redirect_url
         )
-        token_url = f"{host_url}/api/v1/oauth/token/"
+        token_url = service_api_url(host_url, "/api/v1/oauth/token/")
         try:
             return oauth.fetch_token(
                 token_url,
@@ -146,7 +163,7 @@ class FunkwhaleService:
             client_id=server['client_id'],
             redirect_uri=self.redirect_url
         )
-        token_url = f"{server['host_url']}/api/v1/oauth/token/"
+        token_url = service_api_url(validate_funkwhale_url(server["host_url"]), "/api/v1/oauth/token/")
         try:
             token = oauth.refresh_token(
                 token_url,
