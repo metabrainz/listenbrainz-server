@@ -206,8 +206,9 @@ class DumpListenStore:
                           , data->'additional_info'->>'release_mbid' AS l_release_mbid
                           , data->>'track_name' AS l_recording_name
                           , data->'additional_info'->>'recording_mbid' AS l_recording_mbid
-                          -- prefer to use user specified mapping, then mbid mapper's mapping, finally other user's specified mappings
-                          , COALESCE(user_mm.recording_mbid, mm.recording_mbid, other_mm.recording_mbid) AS m_recording_mbid
+                          -- prefer the mbid submitted with the listen, then user specified mapping, then mbid mapper's
+                          -- mapping, finally other user's specified mappings (same order as PostgresListenStore)
+                          , COALESCE((data->'additional_info'->>'recording_mbid')::UUID, user_mm.recording_mbid, mm.recording_mbid, other_mm.recording_mbid) AS m_recording_mbid
                        FROM page p
                   LEFT JOIN mapping.mbid_mapping mm
                          ON p.recording_msid = mm.recording_msid
