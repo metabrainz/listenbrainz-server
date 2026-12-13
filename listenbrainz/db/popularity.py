@@ -1,9 +1,10 @@
 import logging
+from uuid import UUID
 
 import psycopg2
 from brainzutils import cache
 from flask import current_app
-from psycopg2.extras import DictCursor, execute_values
+from psycopg2.extras import DictCursor
 from psycopg2.sql import SQL, Identifier, Composable
 from sqlalchemy import text
 
@@ -195,26 +196,29 @@ def get_top_entity_for_artist(listens_conn, entity, artist_mbid, count=None):
 def get_counts(listens_conn, entity, mbids):
     """ Get the total listen and user counts for a given entity and list of mbids """
     entity_mbid = to_entity_mbid(entity, False)
+    requested = [(mbid, str(UUID(str(mbid)))) for mbid in mbids]
+    if not requested:
+        return [], {}
 
     query = SQL("""
-          WITH mbids (mbid) AS (
-               VALUES %s
+          WITH requested_mbids AS (
+               SELECT DISTINCT unnest(%s::uuid[]) AS mbid
              ), intermediate AS (
         SELECT mbid
              , total_listen_count
              , total_user_count
           FROM {table}
-          JOIN mbids
-            ON {entity_mbid} = mbid::UUID
+          JOIN requested_mbids
+            ON {entity_mbid} = mbid
          UNION ALL
         SELECT mbid
              , total_listen_count
              , total_user_count
           FROM {mlhd_table}
-          JOIN mbids
-            ON {entity_mbid} = mbid::UUID
+          JOIN requested_mbids
+            ON {entity_mbid} = mbid
              )
-        SELECT mbid
+        SELECT mbid::text
              , SUM(total_listen_count) AS total_listen_count
              , SUM(total_user_count) AS total_user_count
           FROM intermediate
@@ -224,12 +228,15 @@ def get_counts(listens_conn, entity, mbids):
         table=Identifier("popularity", entity),
         mlhd_table=Identifier("popularity", "mlhd_" + entity)
     )
-    listens_curs = listens_conn.connection.cursor()
-    results = execute_values(listens_curs, query, [(mbid, ) for mbid in mbids], fetch=True)
-    index = {row[0]: (row[1], row[2]) for row in results}
+    with listens_conn.connection.cursor() as cursor:
+        cursor.execute(query, ([canonical_mbid for _, canonical_mbid in requested],))
+        counts = {mbid: (listens, users) for mbid, listens, users in cursor}
 
+    index = {}
     entity_data = []
-    for mbid in mbids:
+    for mbid, canonical_mbid in requested:
+        if canonical_mbid in counts:
+            index[mbid] = counts[canonical_mbid]
         total_listen_count, total_user_count = index.get(mbid, (None, None))
         entity_data.append({entity_mbid: mbid, "total_listen_count": total_listen_count, "total_user_count": total_user_count})
     return entity_data, index
