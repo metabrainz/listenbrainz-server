@@ -49,6 +49,9 @@ type SearchTrackOrMBIDProps = {
   switchMode?: (text: string) => void;
   requiredInput?: boolean;
   onSearchTextChange?: (text: string) => void;
+  // Called for a bare MBID that is not a recording, e.g. a release MBID
+  onUnknownMBID?: (mbid: string) => void;
+  placeholder?: string;
 } & ConditionalReturnValue;
 
 const SearchTrackOrMBID = forwardRef<
@@ -63,6 +66,8 @@ const SearchTrackOrMBID = forwardRef<
     switchMode,
     requiredInput = true,
     onSearchTextChange,
+    onUnknownMBID,
+    placeholder = "Track name or MusicBrainz URL/MBID",
   }: SearchTrackOrMBIDProps,
   inputRefForParent
 ) {
@@ -81,6 +86,7 @@ const SearchTrackOrMBID = forwardRef<
     setInputValue("");
     setSearchResults([]);
     setSelectedIndex(-1);
+    setLoading(false);
     inputRefLocal?.current?.focus();
   }, []);
 
@@ -206,6 +212,16 @@ const SearchTrackOrMBID = forwardRef<
               onSelectRecording(newMetadata);
             }
           } catch (error) {
+            // Only a 404 means this MBID is not a recording (maybe a release);
+            // other failures (timeouts, 429, 503...) are reported as errors
+            if (
+              onUnknownMBID &&
+              UUID_REGEXP.test(input) &&
+              error?.response?.status === 404
+            ) {
+              onUnknownMBID(newRecordingMBID);
+              return;
+            }
             handleError(
               `We could not find a recording on MusicBrainz with the MBID ${newRecordingMBID} ('${error.message}')`,
               "Could not find recording"
@@ -219,7 +235,13 @@ const SearchTrackOrMBID = forwardRef<
         THROTTLE_MILLISECONDS,
         { leading: false, trailing: true }
       ),
-    [lookupMBRecording, expectedPayload, onSelectRecording, handleError]
+    [
+      lookupMBRecording,
+      expectedPayload,
+      onSelectRecording,
+      onUnknownMBID,
+      handleError,
+    ]
   );
 
   const selectSearchResult = (track: ACRMSearchResult) => {
@@ -283,7 +305,7 @@ const SearchTrackOrMBID = forwardRef<
             setInputValue(event.target.value);
             onSearchTextChange?.(event.target.value);
           }}
-          placeholder="Track name or MusicBrainz URL/MBID"
+          placeholder={placeholder}
           required={requiredInput}
         />
         <button className="btn btn-secondary" type="button" onClick={reset}>

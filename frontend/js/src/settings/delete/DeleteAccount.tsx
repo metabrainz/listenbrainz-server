@@ -78,7 +78,13 @@ export default function DeleteAccount() {
           This will permanently delete all ListenBrainz data for user {name}.
         </b>
       </p>
-
+      <div className="alert alert-warning">
+        This will only delete your ListenBrainz account.
+        <br />
+        To delete your MetaBrainz account for all our projects (ListenBrainz,
+        MusicBrainz, BookBrainz, etc.), please head to your{" "}
+        <a href="https://metabrainz.org/profile">MetaBrainz profile</a> instead.
+      </div>
       <button
         id="btn-delete-user"
         className="btn btn-danger btn-lg"

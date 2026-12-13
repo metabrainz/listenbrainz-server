@@ -47,6 +47,8 @@
 :beginner: If you used AI at all, you [must disclose it](https://github.com/metabrainz/guidelines/?tab=readme-ov-file#ai-use-policy), and what for, such as:
 >Used Copilot when writing the tests I added to `testfile.js`
 
+:beginner: Don't attribute AI agents: no `Co-authored-by` trailers or credits for them in commits, PRs or code.
+
 * [ ] I did not use any AI
 * [ ] I have used AI in this PR (add more details below)
 

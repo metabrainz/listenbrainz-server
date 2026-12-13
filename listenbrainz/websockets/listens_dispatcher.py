@@ -36,11 +36,14 @@ class ListensDispatcher(ConsumerMixin):
     def send_listens(self, event_name, message):
         listens = json.loads(message.body)
         for data in listens:
+            # Rooms are named by username. Socket.IO broadcasts when to=None.
+            user_name = data.get("user_name")
+            if not isinstance(user_name, str) or not user_name.strip():
+                continue
             if event_name == "playing_now":
-                listen = NowPlayingListen(user_id=data["user_id"], user_name=data["user_name"], data=data["track_metadata"])
-                self.socketio.emit(event_name, json.dumps(listen.to_api()), to=listen.user_name)
+                listen = NowPlayingListen(user_id=data["user_id"], user_name=user_name, data=data["track_metadata"])
+                self.socketio.emit(event_name, json.dumps(listen.to_api()), to=user_name)
             else:
-                user_name = data["user_name"]
                 if user_name not in self.pending_listens:
                     self.pending_listens[user_name] = deque(maxlen=WEBSOCKETS_MAX_LISTENS_PER_FLUSH)
                 self.pending_listens[user_name].append(data)
