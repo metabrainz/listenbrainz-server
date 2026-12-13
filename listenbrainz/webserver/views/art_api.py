@@ -421,13 +421,25 @@ def cover_art_custom_stats(custom_name, user_name, time_range, image_size):
                                    'Content-Type': 'image/svg+xml'
                                }
 
-    if custom_name in ("lps-on-the-floor", "designer-top-10", "designer-top-10-alt"):
+    if custom_name in ("designer-top-10", "designer-top-10-alt"):
+        try:
+            albums, metadata = cac.create_album_stats_cover(user_name, time_range)
+        except ValueError as error:
+            raise APIBadRequest(str(error))
+        return render_template(f"art/svg-templates/{custom_name}.svg",
+                               albums=albums,
+                               width=image_size,
+                               height=image_size,
+                               metadata=metadata), 200, {
+                                   'Content-Type': 'image/svg+xml'
+                               }
+
+    if custom_name == "lps-on-the-floor":
         try:
             images, releases, metadata = cac.create_release_stats_cover(user_name, time_range)
             if images is None:
                 raise APIInternalServerError("Failed to release cover art SVG")
-            if custom_name == "lps-on-the-floor":
-                images = _repeat_images(images, 5)
+            images = _repeat_images(images, 5)
         except ValueError as error:
             raise APIBadRequest(str(error))
 

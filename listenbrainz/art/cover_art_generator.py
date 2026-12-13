@@ -354,8 +354,8 @@ class CoverArtGenerator:
         if time_range not in StatisticsRange.__members__:
             raise ValueError("Invalid date range given.")
 
-        if entity not in ("artists", "releases", "recordings"):
-            raise ValueError("Stats entity must be one of artist, release or recording.")
+        if entity not in ("artists", "releases", "release_groups", "recordings"):
+            raise ValueError("Stats entity must be one of artist, release, release group or recording.")
 
         user = db_user.get_by_mb_id(db_conn, user_name)
         if user is None:
@@ -393,6 +393,16 @@ class CoverArtGenerator:
             "num_artists": total_count
         }
         return artists, metadata
+
+    def create_album_stats_cover(self, user_name, time_range):
+        """Return the Stats page's album ranking for the text-only Designer templates."""
+        albums, total_count = self.download_user_stats("release_groups", user_name, time_range)
+        return albums[:10], {
+            "user_name": user_name,
+            "date": datetime.datetime.now().strftime("%Y-%m-%d"),
+            "time_range": self.time_range_to_english[time_range],
+            "num_albums": total_count,
+        }
 
     def create_release_stats_cover(self, user_name, time_range):
         """ Given a user name and a stats time range, make an release stats cover. Return

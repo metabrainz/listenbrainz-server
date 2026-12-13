@@ -13,10 +13,10 @@
      width="{{ width }}"
      preserveAspectRatio="xMinYMin meet"
 >
-  <title>Top 10 releases {{ metadata["time_range"] }} for {{ metadata["user_name"] }}&#xA;</title>
+  <title>Top 10 albums {{ metadata["time_range"] }} for {{ metadata["user_name"] }}&#xA;</title>
   <desc>
-      {%- for release in releases[:10] -%}
-        {%- if loop.index == 10 -%}X{%- else -%}{{- loop.index -}}{%- endif -%}. {{ release.release_name }} - {{ release.artist_name }}&#xA;
+      {%- for album in albums -%}
+        {%- if loop.index == 10 -%}X{%- else -%}{{- loop.index -}}{%- endif -%}. {{ album.release_group_name }} - {{ album.artist_name }}&#xA;
       {%- endfor -%}
   </desc>
   <style>
@@ -38,8 +38,8 @@
  <g clip-path="url(#clip)" letter-spacing="0em" font-weight="900" font-family="Inter, sans-serif" fill="#FAFF5B">
   <g font-size="20px">
    <text id="user_name"><tspan id="tspan6" y="36" x="22">{{ metadata["user_name"]|upper|e }}</tspan></text>
-   <text id="text8"><tspan id="tspan10" y="894" x="22">TOP TEN RELEASES {{ metadata["time_range"]|upper|e }}</tspan></text>
-   <text id="number_of_releases"><tspan id="tspan14" y="894" x="769">{{ metadata["num_releases"] }} RELEASES</tspan></text>
+   <text id="text8"><tspan id="tspan10" y="894" x="22">TOP TEN ALBUMS {{ metadata["time_range"]|upper|e }}</tspan></text>
+   <text id="number_of_releases"><tspan id="tspan14" y="894" x="769">{{ metadata["num_albums"] }} ALBUMS</tspan></text>
    <text id="date"><tspan id="tspan18" y="36" x="773">{{ metadata["date"] }}</tspan></text>
   </g>
   {% set y_artists_start = 100 %}
@@ -47,7 +47,7 @@
   {% set y_lines_start = 87 %}
   {% set gap = 80 %}
   <g font-size="35px">
-   {% for release in releases[:10] %}
+   {% for album in albums %}
      <text id="artist-{{ loop.index }}">
      <tspan x="-7" y="{{ y_artists_start + loop.index0 * gap }}" id="artist-{{ loop.index }}-number">
        {% if loop.index == 10 %}
@@ -57,16 +57,16 @@
        {% endif %}
      </tspan>
      <tspan x="40" y="{{ y_artists_start + loop.index0 * gap }}" id="artist-{{ loop.index }}-album">
-       {{ render_entity_link("release", release.release_mbid, release.release_name) }}
+       {{ render_entity_link("album", album.release_group_mbid, album.release_group_name) }}
      </tspan>
      <tspan x="40" y="{{ y_albums_start + loop.index0 * gap }}" class="artist-name" id="artist-{{ loop.index }}-name">
-       {{ render_entity_link("artist", release.artist_mbids[0], release.artist_name) }}
+       {{ render_entity_link("artist", (album.artist_mbids|first|default(none)), album.artist_name) }}
      </tspan>
    </text>
    {% endfor %}
   </g>
   <g id="lines" class="accent-color-stroke">
-    {% for _ in releases[:10] %}
+    {% for _ in albums %}
       <line
        x1="0"
        y1="{{ y_lines_start + loop.index0 * gap }}"

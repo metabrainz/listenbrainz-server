@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from data.model.user_artist_stat import ArtistRecord
+from data.model.user_release_group_stat import ReleaseGroupRecord
 from data.model.user_release_stat import ReleaseRecord
 from listenbrainz.art.cover_art_generator import CoverArtGenerator
 from listenbrainz.tests.integration import IntegrationTestCase
@@ -64,40 +65,31 @@ class ArtViewsTestCase(IntegrationTestCase):
         self.assertTrue(resp.text.startswith("<svg"))
         self.assertNotEqual(resp.text.find("ROB"), -1)
 
-    @patch.object(CoverArtGenerator, "load_release_group_caa_ids")
-    @patch.object(CoverArtGenerator, "load_release_caa_ids")
+    @patch.object(CoverArtGenerator, "load_images")
     @patch.object(CoverArtGenerator, "download_user_stats")
-    def test_cover_art_custom_release_stats(self, mock_download_user_stats,
-                                            mock_get_release_caa_ids, mock_get_release_group_caa_ids):
+    def test_designer_top_albums_keep_rank_without_cover_art(self, mock_download_user_stats, mock_load_images):
+        album_mbid = "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"
         mock_download_user_stats.return_value = [
-            ReleaseRecord(
-                release_mbid="b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
-                release_name="Release 1",
-                listen_count=5,
-                artist_name="Artist 1",
-                artist_mbids=["b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"]
-            )
-            for _ in range(10)
-        ], 10
-        mock_get_release_caa_ids.return_value = {
-            "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6": {
-                "original_mbid": "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
-                "caa_id": 6945,
-                "caa_release_mbid": "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
-                "title": "Release 1",
-                "artist": "Artist 1"
-            }
-        }
-        mock_get_release_group_caa_ids.return_value = {}
-        resp = self.client.get(
-            self.custom_url_for('art_api_v1.cover_art_custom_stats',
-                                custom_name="designer-top-10",
-                                user_name="rob",
-                                time_range="week",
-                                image_size=500))
-        self.assert200(resp)
-        self.assertTrue(resp.text.startswith("<svg"))
-        self.assertNotEqual(resp.text.find("ROB"), -1)
+            ReleaseGroupRecord(release_group_mbid=album_mbid, release_group_name="First album",
+                               listen_count=9, artist_name="Artist", caa_id=None),
+            ReleaseGroupRecord(release_group_mbid=None, release_group_name="Second album",
+                               listen_count=4, artist_name="Artist", caa_id=None),
+        ], 2
+
+        for template in ("designer-top-10", "designer-top-10-alt"):
+            with self.subTest(template=template):
+                response = self.client.get(
+                    self.custom_url_for("art_api_v1.cover_art_custom_stats", custom_name=template,
+                                        user_name="rob", time_range="week", image_size=500)
+                )
+                self.assert200(response)
+                self.assertEqual(response.mimetype, "image/svg+xml")
+                self.assertIn(f'/album/{album_mbid}"', response.text)
+                self.assertIn("1. First album - Artist", response.text)
+                self.assertIn("2. Second album - Artist", response.text)
+                self.assertIn("2 ALBUMS", response.text)
+        mock_download_user_stats.assert_called_with("release_groups", "rob", "week")
+        mock_load_images.assert_not_called()
 
     @patch.object(CoverArtGenerator, "load_release_group_caa_ids")
     @patch.object(CoverArtGenerator, "load_release_caa_ids")
