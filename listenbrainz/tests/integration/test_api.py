@@ -692,6 +692,41 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(response.json['error'], f"field track_metadata.track_name is too long, must be at most "
                                                  f"{MAX_STRING_SIZE} bytes.")
 
+    def test_track_number_within_max_length(self):
+        """ Test for valid submission in which additional_info.track_number is exactly MAX_STRING_SIZE bytes
+            long when stored
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        track_number = '1' * MAX_STRING_SIZE
+        payload['payload'][0]['listened_at'] = int(time.time())
+        payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+        response = self.send_data(payload, wait_for_writer=True)
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
+        response = self.wait_for_query_to_have_items(url, 1, query_string={'count': '1'})
+        listen = response.json['payload']['listens'][0]
+        self.assertEqual(listen['track_metadata']['additional_info']['track_number'], track_number)
+        self.assertTrue(is_valid_uuid(listen['recording_msid']))
+
+    def test_too_long_track_number(self):
+        """ Test for invalid submission in which additional_info.track_number is longer than MAX_STRING_SIZE
+            bytes when stored
+        """
+        error = f"field track_metadata.additional_info.track_number is too long, must be at most " \
+                f"{MAX_STRING_SIZE} bytes."
+        # a non-string track_number is stored as str(track_number), so its length is checked in that form
+        for track_number in ('1' * (MAX_STRING_SIZE + 1), ['1' * (MAX_STRING_SIZE - 2)]):
+            with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+                payload = json.load(f)
+            payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual(response.json['code'], 400)
+            self.assertEqual(response.json['error'], error)
+
     def test_missing_track_metadata(self):
         """ Test for invalid submission in which a listen does not contain track_metadata field """
         with open(self.path_to_data_file('invalid_listen_missing_track_metadata.json'), 'r') as f:
