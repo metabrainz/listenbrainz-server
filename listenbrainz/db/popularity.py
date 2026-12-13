@@ -4,7 +4,7 @@ from uuid import UUID
 import psycopg2
 from brainzutils import cache
 from flask import current_app
-from psycopg2.extras import DictCursor
+from psycopg2.extras import DictCursor, execute_values
 from psycopg2.sql import SQL, Identifier, Composable
 from sqlalchemy import text
 
@@ -201,24 +201,24 @@ def get_counts(listens_conn, entity, mbids):
         return [], {}
 
     query = SQL("""
-          WITH requested_mbids AS (
-               SELECT DISTINCT unnest(%s::uuid[]) AS mbid
+          WITH mbids (mbid) AS (
+               VALUES %s
              ), intermediate AS (
         SELECT mbid
              , total_listen_count
              , total_user_count
           FROM {table}
-          JOIN requested_mbids
-            ON {entity_mbid} = mbid
+          JOIN mbids
+            ON {entity_mbid} = mbid::UUID
          UNION ALL
         SELECT mbid
              , total_listen_count
              , total_user_count
           FROM {mlhd_table}
-          JOIN requested_mbids
-            ON {entity_mbid} = mbid
+          JOIN mbids
+            ON {entity_mbid} = mbid::UUID
              )
-        SELECT mbid::text
+        SELECT mbid
              , SUM(total_listen_count) AS total_listen_count
              , SUM(total_user_count) AS total_user_count
           FROM intermediate
@@ -228,9 +228,10 @@ def get_counts(listens_conn, entity, mbids):
         table=Identifier("popularity", entity),
         mlhd_table=Identifier("popularity", "mlhd_" + entity)
     )
+    unique_mbids = dict.fromkeys(canonical_mbid for _, canonical_mbid in requested)
     with listens_conn.connection.cursor() as cursor:
-        cursor.execute(query, ([canonical_mbid for _, canonical_mbid in requested],))
-        counts = {mbid: (listens, users) for mbid, listens, users in cursor}
+        results = execute_values(cursor, query, [(mbid,) for mbid in unique_mbids], fetch=True)
+    counts = {mbid: (listens, users) for mbid, listens, users in results}
 
     index = {}
     entity_data = []
