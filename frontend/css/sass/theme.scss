@@ -1944,7 +1944,7 @@
         // lobes5 gives <small> inside headings a fixed dark colour, which is
         // unreadable on the dark header (e.g. the track duration).
         .details small {
-          color: var(--bs-secondary-color);
+          color: color-mix(in srgb, var(--lb-text) 60%, var(--lb-text-muted));
         }
       }
 
