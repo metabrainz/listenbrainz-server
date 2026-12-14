@@ -51,12 +51,11 @@ def staged_source(client, source, stream):
 def _snapshot_artist_lookup(client, name):
     """Keep the same artist IDs for inserts and deletions until the next full build."""
     client.command(f"""
-        CREATE TABLE {name} (mbid String, mb_artist_id Nullable(Int32), canonical_name Nullable(String))
+        CREATE TABLE {name} (mbid UUID, mb_artist_id Nullable(Int32), canonical_name Nullable(String))
         ENGINE = Join(ANY, LEFT, mbid)
     """)
     if client.command("EXISTS TABLE artist_metadata_cache"):
-        client.command(f"INSERT INTO {name} SELECT toString(artist_mbid), artist_id, artist_name "
-                       "FROM artist_metadata_cache")
+        client.command(f"INSERT INTO {name} SELECT artist_mbid, artist_id, artist_name FROM artist_metadata_cache")
 
 
 def _snapshot_release_groups(client, stream):
