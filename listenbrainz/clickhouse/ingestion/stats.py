@@ -182,8 +182,8 @@ def _create_lookups(client):
                            f"ENGINE = MergeTree ORDER BY {table.order_by}")
     client.command("""
         CREATE VIEW IF NOT EXISTS artist_lookup_live AS
-        SELECT toString(artist_mbid) AS mbid, toNullable(artist_id) AS mb_artist_id,
-               toNullable(artist_name) AS canonical_name FROM artist_metadata_cache
+        SELECT artist_mbid AS mbid, toNullable(artist_id) AS mb_artist_id, toNullable(artist_name) AS canonical_name
+          FROM artist_metadata_cache
     """)
     client.command("""
         CREATE VIEW IF NOT EXISTS release_group_lookup_live AS

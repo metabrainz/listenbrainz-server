@@ -43,19 +43,21 @@ USER_INGESTIONS = ListenAggregate(
 
 # Both views must resolve an incoming credit to the same integer ID.
 ARTIST_SOURCE_COLUMNS = ("user_id", "listened_at", "artist_credit_mbids", "artist_name")
+# A credit without MBIDs yields one row with a NULL credit_mbid, which matches no artist in {artist_lookup},
+# keyed by a UUID mbid.
 RESOLVED_ARTISTS = """
     WITH credits AS (
         SELECT user_id, listened_at, delta, artist_name,
-               arrayJoin(emptyArrayToSingle(arrayMap(x -> toString(x), artist_credit_mbids))) AS artist_mbid
+               arrayJoin(emptyArrayToSingle(CAST(artist_credit_mbids AS Array(Nullable(UUID))))) AS credit_mbid
           FROM {source}
     ), resolved AS (
-        SELECT user_id, listened_at, delta, artist_mbid,
+        SELECT user_id, listened_at, delta, ifNull(toString(credit_mbid), '') AS artist_mbid,
                if(isNull(mb_artist_id),
                   bitOr(reinterpretAsUInt128(sipHash128(artist_mbid, lowerUTF8(artist_name))),
                         bitShiftLeft(toUInt128(1), 127)),
                   toUInt128(assumeNotNull(mb_artist_id))) AS artist_id,
                coalesce(canonical_name, artist_name) AS display_name
-          FROM credits ANY LEFT JOIN {artist_lookup} ON artist_mbid = mbid
+          FROM credits ANY LEFT JOIN {artist_lookup} ON credits.credit_mbid = mbid
     )
 """
 
