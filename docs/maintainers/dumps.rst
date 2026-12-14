@@ -28,7 +28,7 @@ Logs
 Looking at the logs is a good starting point to debug dump failures. Database, incremental, feedback, and canonical dump
 jobs run in the :code:`listenbrainz-cron-prod` container. Full dump jobs run in the
 :code:`listenbrainz-full-dumps-cron-prod` container. The output of dump-related jobs is redirected in the crontab files
-under :file:`docker/services/cron/`.
+under :file:`docker/services-rootfs/etc/listenbrainz-crontabs/`.
 
 For full dumps, inspect :file:`/logs/full_dumps.log` inside the full-dumps cron container:
 :code:`docker exec -it listenbrainz-full-dumps-cron-prod bash`. For other dump jobs, open a bash shell in the regular

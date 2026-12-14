@@ -153,8 +153,9 @@ class DumpImportTestCase(ClickHouseTestCase):
 class ActivityTestCase(ClickHouseTestCase):
     def setUp(self):
         super().setUp()
-        couchdb.init(config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOST,
-                     config.COUCHDB_PORT, config.COUCHDB_DATABASE_PREFIX)
+        couchdb.init(
+            config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOSTS, config.COUCHDB_DATABASE_PREFIX
+        )
         prefix = patch.object(couchdb, "_database_prefix", f"test_{uuid4().hex}_")
         prefix.start()
         self.addCleanup(prefix.stop)

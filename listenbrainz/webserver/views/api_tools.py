@@ -167,6 +167,8 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
 
     if listen is None:
         raise ListenValidationError("Listen is empty and cannot be validated.")
+    if not isinstance(listen, dict):
+        raise ListenValidationError("Listen must be an object.")
 
     if listen_type in (LISTEN_TYPE_SINGLE, LISTEN_TYPE_IMPORT):
         validate_listened_at(listen)
@@ -199,6 +201,8 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
 
     if listen["track_metadata"] is None:
         raise ListenValidationError("JSON document may not have track_metadata with null value.", listen)
+    if not isinstance(listen["track_metadata"], dict):
+        raise ListenValidationError("track_metadata must be an object.", listen)
 
     # Basic metadata
     validate_basic_metadata(listen, "track_name")
@@ -206,13 +210,20 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
     validate_basic_metadata(listen, "release_name", required=False)
 
     if 'additional_info' in listen['track_metadata']:
+        if not isinstance(listen['track_metadata']['additional_info'], dict):
+            raise ListenValidationError("track_metadata.additional_info must be an object.", listen)
+
         # Tags
         if 'tags' in listen['track_metadata']['additional_info']:
             tags = listen['track_metadata']['additional_info']['tags']
+            if not isinstance(tags, list):
+                raise ListenValidationError("track_metadata.additional_info.tags must be an array.", listen)
             if len(tags) > MAX_TAGS_PER_LISTEN:
                 raise ListenValidationError("JSON document may not contain more than %d items in "
                                             "track_metadata.additional_info.tags." % MAX_TAGS_PER_LISTEN, listen)
             for tag in tags:
+                if not isinstance(tag, str):
+                    raise ListenValidationError("track_metadata.additional_info.tags entries must be strings.", listen)
                 if len(tag) > MAX_TAG_SIZE:
                     raise ListenValidationError("JSON document may not contain track_metadata.additional_info.tags "
                                                 "longer than %d characters." % MAX_TAG_SIZE, listen)
@@ -351,14 +362,16 @@ def validate_multiple_mbids_field(listen, key):
     """
     if key in listen['track_metadata']['additional_info']:
         mbids = listen['track_metadata']['additional_info'][key]
-        if not mbids:  # empty list or None, drop the field and return
+        if not mbids:  # Preserve the existing cleanup of empty values.
             del listen['track_metadata']['additional_info'][key]
             return
+        if not isinstance(mbids, list):
+            raise ListenValidationError(f"track_metadata.additional_info.{key} must be an array.", listen)
 
         mbids = [x for x in mbids if x]  # drop None and "" from list of mbids if any
 
         for mbid in mbids:
-            if not is_valid_uuid(mbid):   # if the mbid is invalid raise an error
+            if not isinstance(mbid, str) or not is_valid_uuid(mbid):
                 raise ListenValidationError("%s MBID format invalid." % (key,), listen)
 
         listen['track_metadata']['additional_info'][key] = mbids  # set the filtered in the listen payload

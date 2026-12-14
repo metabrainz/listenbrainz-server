@@ -467,7 +467,7 @@ $youtube-expanded-width: 1280px;
 
 .volume {
   position: fixed;
-  z-index: 110;
+  z-index: 112;
   background-color: #f8f8f8;
   right: 17em;
   bottom: -12em;
@@ -486,7 +486,6 @@ $youtube-expanded-width: 1280px;
   @media (max-width: map.get($grid-breakpoints, "sm")) {
     right: -6em;
     bottom: 6.5em;
-    z-index: 112;
     transition-property: right;
     &.show {
       bottom: 6.5em;
@@ -508,7 +507,7 @@ $youtube-expanded-width: 1280px;
   border-top: 1px solid #ccc;
   box-shadow: -6px -1px 10px rgba(0, 0, 0, 0.2);
   overflow-y: auto;
-  z-index: 109;
+  z-index: 111;
   right: 0;
   overscroll-behavior: contain;
 

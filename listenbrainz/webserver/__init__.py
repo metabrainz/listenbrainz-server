@@ -238,9 +238,8 @@ def create_app(
     couchdb.init(
         app.config['COUCHDB_USER'],
         app.config['COUCHDB_ADMIN_KEY'],
-        app.config['COUCHDB_HOST'],
-        app.config['COUCHDB_PORT'],
-        app.config['COUCHDB_DATABASE_PREFIX']
+        app.config['COUCHDB_HOSTS'],
+        app.config['COUCHDB_DATABASE_PREFIX'],
     )
     # RabbitMQ connection
     from listenbrainz.webserver.rabbitmq_connection import init_rabbitmq_connection
@@ -248,6 +247,9 @@ def create_app(
         init_rabbitmq_connection(app)
     except ConnectionError:
         app.logger.critical("RabbitMQ service is not up!", exc_info=True)
+
+    from listenbrainz.synapse_client import init_synapse_client
+    init_synapse_client(app)
 
     if app.config['MB_DATABASE_URI']:
         from brainzutils import musicbrainz_db
