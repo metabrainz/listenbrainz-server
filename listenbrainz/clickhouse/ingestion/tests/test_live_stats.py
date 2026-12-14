@@ -14,7 +14,8 @@ from listenbrainz.clickhouse.query_worker.query_map import functions
 from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
 
 
-COUNTS = ("hourly_listen_counts",)
+COUNTS = ("hourly_listen_counts", "user_artist_stats_daily", "user_release_group_stats_daily",
+          "user_recording_stats_daily")
 
 
 class LiveStatsTestMixin:
@@ -71,7 +72,7 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.client.query("SELECT artist_name, toUnixTimestamp64Micro(listened_at) "
                                            "FROM effective_listens").result_rows, [("Artist", self.row["listened_at_us"])])
 
-        stats_names = ("daily_activity", "listening_activity")
+        stats_names = ("daily_activity", "listening_activity", "artists", "recordings", "release_groups")
         for stat in stats_names:
             with self.subTest(stat=stat):
                 _, batch, _ = functions["clickhouse." + stat](["all_time"])
@@ -95,12 +96,6 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
                          newer["created_us"])
         self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
 
-    def test_entity_stats_need_the_dump_tables(self):
-        self.insert_listens([self.row])
-        for stat in ("artists", "recordings", "release_groups"):
-            with self.subTest(stat=stat), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
-                list(functions["clickhouse." + stat](["all_time"]))
-
     def test_stats_republish_when_switching_between_live_and_dump_sources(self):
         self.insert_listens([self.row])
         activity = functions["clickhouse.daily_activity"]
@@ -121,7 +116,7 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
     def test_history_cutoff_hides_counts_until_it_is_applied(self):
         self.insert_listens([self.row, dict(self.row, event_id=74, user_id=19)])
         cutoff = dict(self.row, kind="delete_history", event_id=72)
-        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+        with self.detached("listen_stat_artists_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
             self.insert_deletions([cutoff])
         self.assertEqual(self.client.query("SELECT user_id FROM hourly_listen_counts_live").result_rows, [(19,)])
         self.insert_listens([self.row])
@@ -155,6 +150,55 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         batch, = activity(["all_time"], incremental=True)
         self.assertEqual(batch["data"], [{"user_id": self.row["user_id"], "removed": True}])
 
+    def test_corrected_metadata_and_shared_release_group(self):
+        artist, edition, reissue, group = [uuid4() for _ in range(4)]
+        self.client.insert("artist_metadata_cache", [(123, artist, "Canonical artist")])
+        self.client.insert("release_metadata_cache", [(edition, group), (reissue, group)],
+                           column_names=["release_mbid", "release_group_mbid"])
+        self.client.insert("release_group_metadata_cache", [
+            (group, "Canonical album", "Canonical artist", [artist], [("Canonical artist", "", artist)], 12345, reissue)
+        ], column_names=["release_group_mbid", "title", "artist_credit_name", "artist_credit_mbids", "artists",
+                         "caa_id", "caa_release_mbid"])
+        self.assertEqual(self.client.command("SELECT count() FROM release_group_lookup_live"), 2)
+        first = dict(self.row, artist_credit_mbids=[str(artist)], release_mbid=str(edition))
+        second = dict(first, event_id=72, recording_msid=str(uuid4()), release_mbid=str(reissue))
+        # The user deleted an unmatched listen and submitted it again, now matched.
+        older = dict(first, event_id=70, created_us=first["created_us"] - 1, artist_credit_mbids=[])
+        self.insert_listens([older])
+        self.insert_deletions([dict(older, kind="delete")])
+        self.insert_listens([first, second])
+        for stat, field, expected in (("artists", "artist_name", "Canonical artist"),
+                                      ("release_groups", "release_group_name", "Canonical album")):
+            with self.subTest(stat=stat):
+                _, batch, _ = functions["clickhouse." + stat](["all_time"])
+                entity, = batch["data"][0]["data"]
+                self.assertEqual((entity[field], entity["listen_count"]), (expected, 2))
+                if stat == "release_groups":
+                    self.assertEqual((entity["release_group_mbid"], entity["artist_mbids"], entity["caa_id"],
+                                      entity["caa_release_mbid"]), (str(group), [str(artist)], 12345, str(reissue)))
+                    self.assertEqual(entity["artists"][0]["artist_credit_name"], "Canonical artist")
+
+    def test_rankings_use_counted_listen_labels_after_a_concurrent_correction(self):
+        self.insert_listens([self.row])
+        artists = functions["clickhouse.artists"](["all_time"])
+        groups = functions["clickhouse.release_groups"](["all_time"])
+        self.addCleanup(artists.close)
+        self.addCleanup(groups.close)
+        self.assertEqual(next(artists)["type"], "clk_artists_start")
+        self.assertEqual(next(groups)["type"], "clk_release_groups_start")
+
+        updated = dict(self.row, created_us=self.row["created_us"] + 1,
+                       artist_name="New artist", release_name="New album")
+        self.insert_deletions([dict(self.row, kind="delete")])
+        self.insert_listens([updated])
+        artist_batch, _ = artists
+        group_batch, _ = groups
+        self.assertEqual(artist_batch["data"][0]["data"],
+                         [{"artist_name": "New artist", "artist_mbid": None, "listen_count": 1}])
+        group, = group_batch["data"][0]["data"]
+        self.assertEqual((group["release_group_name"], group["artist_name"], group["release_group_mbid"],
+                          group["listen_count"]), ("New album", "New artist", None, 1))
+
     def test_retry_after_a_failed_write_counts_the_listen(self):
         with self.detached(changes.EVENTS), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
             self.insert_listens([self.row])
@@ -164,7 +208,7 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
 
     def test_next_run_repairs_a_failed_recount(self):
-        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+        with self.detached("listen_stat_artists_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
             self.insert_listens([self.row])
         self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 1)
         self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions_live"), 0)
@@ -180,9 +224,9 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
     def test_next_run_repairs_a_failed_deletion_recount(self):
         self.insert_listens([self.row])
         deletion = dict(self.row, kind="delete")
-        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+        with self.detached("listen_stat_artists_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
             self.insert_deletions([deletion])
-        self.assertEqual(self.client.command("SELECT sum(listen_count) FROM listen_stat_hours_counts FINAL"), 1)
+        self.assertEqual(self.client.command("SELECT sum(listen_count) FROM listen_stat_artists_counts FINAL"), 1)
         self.insert_deletions([deletion])
         self.insert_deletions([deletion])
         self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
@@ -224,16 +268,40 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         # Both instances count until the older one is deleted.
         self.insert_listens([corrected])
         self.client.command(f"OPTIMIZE TABLE {changes.EVENTS} FINAL")
-        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 2))
         self.insert_deletions([dict(self.row, kind="delete")])
-        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+        for stat, field, expected in (("artists", "artist_name", "New artist"),
+                                      ("release_groups", "release_group_name", "New release"),
+                                      ("recordings", "track_name", "New recording")):
+            _, batch, _ = functions["clickhouse." + stat](["all_time"])
+            entity, = batch["data"][0]["data"]
+            self.assertEqual((entity[field], entity["listen_count"]), (expected, 1))
 
     def test_remapped_replay_replaces_the_counted_payload(self):
         self.insert_listens([self.row])
         self.insert_listens([dict(self.row, artist_name="Remapped")])
-        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
+        _, batch, _ = functions["clickhouse.artists"](["all_time"])
+        self.assertEqual(batch["data"][0]["data"], [{"artist_name": "Remapped", "artist_mbid": None, "listen_count": 1}])
         self.insert_deletions([dict(self.row, kind="delete")])
         self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+
+    def test_credit_rollup_tracks_each_artist(self):
+        first, second = uuid4(), uuid4()
+        self.client.insert("artist_metadata_cache", [(1, first, "First"), (2, second, "Second")])
+        together = dict(self.row, artist_credit_mbids=[str(first), str(second)])
+        solo = dict(self.row, recording_msid=str(uuid4()), artist_credit_mbids=[str(first)])
+        self.insert_listens([together, solo])
+
+        def counts():
+            return self.client.query("""
+                SELECT m.display_name, sum(c.listen_count) FROM user_artist_stats_daily_live AS c
+                  INNER JOIN (SELECT artist_id, min(display_name) AS display_name FROM artist_metadata_live
+                               GROUP BY artist_id) AS m USING (artist_id)
+                 GROUP BY m.display_name ORDER BY m.display_name
+            """).result_rows
+
+        self.assertEqual(counts(), [("First", 2), ("Second", 1)])
+        self.insert_deletions([dict(together, kind="delete")])
+        self.assertEqual(counts(), [("First", 1)])
 
     def test_counts_preserve_utc_days_beyond_uint32_seconds(self):
         day = 52_000
@@ -303,7 +371,7 @@ class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
         row = live_listen()
         changes.create_change_tables(self.client)
         changes.store_listens(self.client, [
-            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, None, None, "Track", None, [])
+            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track", None, [])
             for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff))
         ])
 

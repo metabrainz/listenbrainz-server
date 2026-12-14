@@ -36,7 +36,7 @@ TOP_RECORDINGS = """
     ), spellings AS (
         SELECT user_id, track_name, recording_mbid, artist_name, artist_mbids, release_name, release_mbid, listens
           FROM counts ANY LEFT JOIN (
-              SELECT *, true AS matched FROM recording_metadata
+              SELECT *, true AS matched FROM {recording_metadata:Identifier}
                WHERE recording_id IN (SELECT recording_id FROM counts)
           ) AS metadata USING (recording_id)
          WHERE NOT throwIf(matched = 0, 'Missing metadata for a counted recording')
@@ -94,5 +94,5 @@ def _recording_rows(client, users, start, end):
 
 
 def recordings(stats_ranges=None, incremental=False):
-    yield from refresh_top_entities("recordings", stats_ranges, DAILY_RECORDING_COUNTS, _recording_metadata,
-                                    _recording_rows, incremental)
+    yield from refresh_top_entities("recordings", stats_ranges, DAILY_RECORDING_COUNTS, _recording_rows, incremental,
+                                    metadata=_recording_metadata)

@@ -1,4 +1,5 @@
 """Rank per-user entities across calendar ranges using daily signed counts."""
+from contextlib import nullcontext
 from datetime import datetime, time, timedelta
 from functools import cache
 from itertools import groupby
@@ -10,7 +11,7 @@ from data.stats_range import dates_for_stats_range
 from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_stats
 
 
-def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental):
+def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, metadata=nullcontext):
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
@@ -35,7 +36,7 @@ def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental
     yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=metadata)
 
 
-def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers):
+def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers, labels):
     query = f"""
         WITH counts AS (
             SELECT user_id, {entity_id}, sum(listen_count) AS listens
@@ -51,7 +52,7 @@ def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_br
         )
         SELECT user_id, listens, total, {fields}
           FROM (SELECT * FROM ranked WHERE position <= 1000) AS top_entities
-          ANY LEFT JOIN stats_labels USING ({entity_id})
+          ANY LEFT JOIN ({labels}) AS labels USING ({entity_id})
          ORDER BY user_id, listens DESC, {tie_breakers}
          LIMIT 1000 BY user_id
     """

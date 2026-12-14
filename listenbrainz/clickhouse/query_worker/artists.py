@@ -1,21 +1,20 @@
 """Per-user top artists from daily materialized listen counts."""
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_ARTIST_COUNTS
-from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
 from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities
 
 
-def _artist_labels(client):
-    return temporary_table(client, "stats_labels", """
-        ENGINE = Join(ANY, LEFT, artist_id) AS
-        SELECT artist_id, toNullable(min(display_name)) AS artist_name, min(artist_mbid) AS mbid
-          FROM artist_metadata GROUP BY artist_id
-    """)
+LABELS = """
+    SELECT artist_id, toNullable(min(display_name)) AS artist_name, min(artist_mbid) AS mbid
+      FROM {artist_metadata:Identifier}
+     WHERE artist_id IN (SELECT artist_id FROM ranked WHERE position <= 1000)
+     GROUP BY artist_id
+"""
 
 
 def _artist_rows(client, users, start, end):
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
                                             "artist_name, nullIf(mbid, '') AS result_mbid",
-                                            "artist_name DESC, result_mbid DESC NULLS LAST"):
+                                            "artist_name DESC, result_mbid DESC NULLS LAST", LABELS):
         data = []
         invalid = 0
         for _, listens, total, name, mbid in records:
@@ -29,5 +28,4 @@ def _artist_rows(client, users, start, end):
 
 
 def artists(stats_ranges=None, incremental=False):
-    yield from refresh_top_entities("artists", stats_ranges, DAILY_ARTIST_COUNTS, _artist_labels,
-                                    _artist_rows, incremental)
+    yield from refresh_top_entities("artists", stats_ranges, DAILY_ARTIST_COUNTS, _artist_rows, incremental)

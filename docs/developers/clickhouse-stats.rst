@@ -34,9 +34,10 @@ relay publishes deletions to ``clickhouse_deletes``. The writer consumes both.
 Stop the writer to pause ingestion.
 
 Stats jobs use dump aggregates while the dump table ``listens`` exists.
-Otherwise daily activity and listening activity read live hourly counts per day.
-Artist, release group and recording stats have no live counts yet and fail
-without the dump tables.
+Otherwise they read live daily count tables with the same IDs and labels as the
+dump aggregates. A recomputation resolves the IDs with the MusicBrainz caches at
+that time. Days counted before a cache refresh keep their earlier IDs until they
+change again.
 
 Every 30 minutes, cron queues a maintenance job for the ClickHouse query worker.
 To queue one by hand, run:

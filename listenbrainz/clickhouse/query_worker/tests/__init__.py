@@ -93,6 +93,13 @@ class ClickHouseTestCase(unittest.TestCase):
                             f"ENGINE = MergeTree ORDER BY {table.order_by}")
         self.client.insert(table.name, artists)
 
+    def finished_queries(self, kind, table):
+        self.client.command("SYSTEM FLUSH LOGS query_log")
+        return self.client.command("""
+            SELECT count() FROM system.query_log WHERE type = 'QueryFinish' AND query_kind = {kind:String}
+               AND current_database = currentDatabase() AND has(tables, concat(currentDatabase(), '.', {table:String}))
+        """, parameters={"kind": kind, "table": table})
+
     def listens(self) -> list[tuple]:
         """All columns of the listens in ClickHouse, sorted."""
         result = self.client.query(f"SELECT {', '.join(LISTEN_COLUMN_NAMES)} FROM listens")
