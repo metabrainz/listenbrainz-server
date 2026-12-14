@@ -3,6 +3,7 @@
 from clickhouse_connect.driver import Client
 
 from listenbrainz.clickhouse.query_worker.listens.aggregates import ensure_aggregates
+from listenbrainz.clickhouse.query_worker.listens.import_state import CREATE_IMPORT_STATE
 
 # The columns of a listen, as in the Spark listen dumps (SPARK_LISTENS_SCHEMA).
 LISTEN_COLUMNS = """
@@ -44,15 +45,7 @@ CREATE_TABLES = [
         user_id UInt32, max_created DateTime64(6)
     ) ENGINE = ReplacingMergeTree(max_created) ORDER BY user_id
     """,
-    # High-water marks of incremental imports (see import_state.py).
-    """
-    CREATE TABLE IF NOT EXISTS import_state (
-        name LowCardinality(String),
-        last_id UInt64,
-        version UInt64
-    ) ENGINE = ReplacingMergeTree(version)
-    ORDER BY name
-    """,
+    CREATE_IMPORT_STATE,
 ]
 
 

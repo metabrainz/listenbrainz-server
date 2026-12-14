@@ -33,6 +33,31 @@ The mapper publishes mapped listens to ``clickhouse_mapped`` and the outbox
 relay publishes deletions to ``clickhouse_deletes``. The writer consumes both.
 Stop the writer to pause ingestion.
 
+Stats jobs use dump aggregates while the dump table ``listens`` exists.
+Otherwise daily activity and listening activity read live hourly counts per day.
+Artist, release group and recording stats have no live counts yet and fail
+without the dump tables.
+
+Every 30 minutes, cron queues a maintenance job for the ClickHouse query worker.
+To queue one by hand, run:
+
+.. code-block:: console
+
+   $ python manage.py clickhouse maintain_live_stats
+
+The job recomputes the counts of every user day with events stored since its
+previous run from ``listen_stat_events`` and records the day in
+``user_listen_ingestions_live`` for incremental refreshes. A recomputation
+replaces the day's counts, so a failed run is repaired by the next one. A history
+deletion hides the user's counts until the next run recomputes all of the user's
+days. The first run creates the count tables and counts the listens already
+stored. Live stats jobs fail until it has run. Run a single query worker, so that
+maintenance never runs alongside another maintenance job or a stats run.
+
+A daily ``trim_live_stats`` job removes listens deleted more than 30 days ago,
+together with their delete rows, and day notifications that no stats range still
+needs.
+
 Incremental refreshes
 ---------------------
 

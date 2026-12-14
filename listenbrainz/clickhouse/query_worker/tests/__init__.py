@@ -10,12 +10,12 @@ import tarfile
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
 from uuid import uuid4
 
 import clickhouse_connect
 import pyarrow.parquet as pq
 import requests
+from flask import Flask
 from sqlalchemy import create_engine
 
 from listenbrainz import config
@@ -76,7 +76,11 @@ class ClickHouseTestCase(unittest.TestCase):
         database = "test_listens_" + uuid4().hex
         admin.command(f"CREATE DATABASE {database}")
         self.addCleanup(admin.command, f"DROP DATABASE {database} SYNC")
-        self.connection = ClickHouseConnection(**server, database=database)
+        app = Flask(__name__)
+        app.config.update({f"CLICKHOUSE_{key.upper()}": value for key, value in server.items()},
+                          CLICKHOUSE_DATABASE=database)
+        self.enterContext(app.app_context())
+        self.connection = ClickHouseConnection.from_config()
         self.client = self.connection.connect()
         self.addCleanup(self.client.close)
         if self.mb_artists:
@@ -154,12 +158,7 @@ class DumpImportTestCase(ClickHouseTestCase):
 class ActivityTestCase(ClickHouseTestCase):
     def setUp(self):
         super().setUp()
-        couchdb.init(
-            config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOSTS, config.COUCHDB_DATABASE_PREFIX
-        )
-        prefix = patch.object(couchdb, "_database_prefix", f"test_{uuid4().hex}_")
-        prefix.start()
-        self.addCleanup(prefix.stop)
+        couchdb.init(config.COUCHDB_USER, config.COUCHDB_ADMIN_KEY, config.COUCHDB_HOSTS, f"test_{uuid4().hex}_")
         self.addCleanup(self.clean_databases)
 
     def database_for(self, message):
@@ -172,8 +171,7 @@ class ActivityTestCase(ClickHouseTestCase):
             requests.delete(couchdb._get_database_url(database)).raise_for_status()
 
     def refresh(self, ranges, *, incremental=False):
-        with patch.object(type(self.connection), "from_config", return_value=self.connection):
-            messages = list(functions[self.query_name](ranges, incremental=incremental))
+        messages = list(functions[self.query_name](ranges, incremental=incremental))
         for message in messages:
             self.assertNotIn("database", message)
             get_handler(message["type"])(message)

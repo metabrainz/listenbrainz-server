@@ -1,0 +1,185 @@
+"""Daily count tables for live listen statistics.
+
+A cron job periodically queues maintain_live_stats for the ClickHouse query worker. It recomputes, from listen_stat_events,
+the counts of every user day that the ingestion writer changed since the previous run. A
+recomputation writes the current count of every entity of the day, and a zero for each entity that
+is no longer listened to, under a newer version. Recomputing is idempotent, so a failed run is
+repaired by the next one, which starts from the same point.
+
+A single query worker runs one job at a time, so two recomputations of a day never race and a
+stats job never runs during one.
+"""
+from contextlib import closing
+
+from clickhouse_connect.driver.external import ExternalData
+
+from listenbrainz.clickhouse.ingestion import changes, storage
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, USER_INGESTIONS
+from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
+from listenbrainz.clickhouse.query_worker.listens.import_state import (
+    CREATE_IMPORT_STATE, get_import_state, set_import_state,
+)
+
+
+SCHEMA_VERSION = "live_stats_schema"
+CURRENT_VERSION = 1
+HISTORY_APPLIED = "listen_stat_history_applied"
+# The time of the previous run, in seconds on the ClickHouse server's clock.
+RECOUNTED = "live_stats_recounted"
+# Each run also rereads events stored this many seconds before the previous run. An insert in progress
+# during that run may have become visible only after it.
+OVERLAP = 60
+TOUCHED = "(user_id, day) IN (SELECT user_id, day FROM touched)"
+
+# The surviving listens of the days matching {where}.
+LISTENS = f"""
+    SELECT e.user_id AS user_id, e.day AS day, e.listened_at AS listened_at
+      FROM {changes.EVENTS} AS e FINAL
+      ANY LEFT JOIN (SELECT user_id, toNullable(toUnixTimestamp64Micro(max_created)) AS cutoff
+                       FROM deleted_user_history_live FINAL) AS h USING (user_id)
+     WHERE {{where}} AND toUnixTimestamp64Micro(e.created) > ifNull(h.cutoff, {changes.NO_CUTOFF})
+"""
+
+
+def _select(table, where):
+    """The table's dump aggregate query over the surviving listens matching ``where``."""
+    # The surviving listens as an aggregate source, with one row per listen.
+    source = f"live_listens AS (SELECT * EXCEPT (day), toInt8(1) AS delta FROM ({LISTENS.format(where=where)}))"
+    return f"WITH {source} {table.select.format(source='live_listens')}"
+
+
+# Each count table: the dump aggregate it matches and the key under which a recomputation replaces a count.
+COUNTS = {
+    "listen_stat_hours": (HOURLY_COUNTS, ("hour",)),
+}
+
+
+def _keys(dimensions):
+    return ", ".join(("user_id", "day", *dimensions))
+
+
+def _create_tables(client):
+    for name, (table, dimensions) in COUNTS.items():
+        # A zero count marks an entity the day no longer has. FINAL leaves it out.
+        client.command(f"""
+            CREATE TABLE {name}_counts ({table.columns}, version UInt64, deleted UInt8)
+            ENGINE = ReplacingMergeTree(version, deleted) {changes.PARTITION} ORDER BY ({_keys(dimensions)})
+        """)
+        client.command(f"""
+            CREATE OR REPLACE VIEW {table.name}_live AS
+            SELECT {_keys(dimensions)}, listen_count FROM {name}_counts FINAL
+             WHERE user_id NOT IN (SELECT user_id FROM listen_stat_pending_history)
+        """)
+
+
+def _recompute(client, where, parameters=None, external_data=None):
+    def run(query):
+        client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
+                       settings={"async_insert": 0})
+
+    for name, (table, dimensions) in COUNTS.items():
+        keys = _keys(dimensions)
+        run(f"""
+            INSERT INTO {name}_counts ({keys}, listen_count, version, deleted)
+            SELECT {keys}, sum(listen_count) AS listen_count, toUInt64(toUnixTimestamp64Micro(now64(6))),
+                   listen_count = 0
+              FROM (SELECT {keys}, listen_count FROM ({_select(table, where)})
+                    UNION ALL
+                    SELECT {keys}, toInt64(0) FROM {name}_counts FINAL WHERE {where})
+             GROUP BY {keys}
+        """)
+
+
+def _recount_days(client, since):
+    """Recompute and announce the user days with events stored since ``since``."""
+    days = client.query(f"""
+        SELECT DISTINCT user_id, day FROM {changes.EVENTS}
+         WHERE inserted_at >= fromUnixTimestamp({{since:Int64}}) ORDER BY user_id, day
+    """, parameters={"since": max(since, 0)}).result_rows
+    if not days:
+        return
+    data = "".join(f"{user}\t{day.isoformat()}\n" for user, day in days).encode()
+
+    def touched():
+        return ExternalData(file_name="touched", data=data, fmt="TabSeparated", structure="user_id UInt32, day Date")
+
+    _recompute(client, TOUCHED, external_data=touched)
+    changes.notify(client, TOUCHED, external_data=touched())
+
+
+def _apply_history_cutoffs(client):
+    """Recompute every user with an unapplied history cutoff, which hides the user's counts until then."""
+    pending = client.query("""
+        SELECT user_id, toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live FINAL
+         WHERE user_id IN (SELECT user_id FROM listen_stat_pending_history) ORDER BY user_id
+    """).result_rows
+    for user, cutoff in pending:
+        _recompute(client, "user_id = {user:UInt32}", parameters={"user": user})
+        # A newer cutoff stored meanwhile keeps the user hidden until the next run applies it.
+        client.insert(HISTORY_APPLIED, [(user, cutoff)], column_names=["user_id", "cutoff"],
+                      settings={"async_insert": 0})
+        # Notify after releasing the cutoff, even if a report saw the whole user hidden.
+        changes.notify(client, "user_id = {user:UInt32}", parameters={"user": user})
+
+
+def _server_time(client):
+    return client.command("SELECT toUnixTimestamp(now())")
+
+
+def maintain(client):
+    """Install the stats tables if needed and recount what changed since the previous run."""
+    ensure_stats(client)
+    started = _server_time(client)
+    _recount_days(client, get_import_state(client, RECOUNTED) - OVERLAP)
+    _apply_history_cutoffs(client)
+    set_import_state(client, RECOUNTED, started)
+
+
+def maintain_live_stats():
+    """Query worker job for maintain(). It publishes no results."""
+    with closing(ClickHouseConnection.from_config().connect()) as client:
+        maintain(client)
+
+
+def trim_live_stats():
+    """Daily query worker job that trims the live listen store and old day notifications."""
+    with closing(ClickHouseConnection.from_config().connect()) as client:
+        ensure_stats(client)
+        changes.trim(client)
+
+
+def _initialize_stats(client):
+    # An interrupted installation starts over and counts the listens already stored.
+    client.command(storage.CREATE_USER_HISTORY)
+    changes.create_change_tables(client)
+    started = _server_time(client)
+    for name in COUNTS:
+        client.command(f"DROP TABLE IF EXISTS {name}_counts SYNC SETTINGS max_table_size_to_drop = 0")
+    client.command(f"""CREATE TABLE IF NOT EXISTS {HISTORY_APPLIED} (user_id UInt32, cutoff Int64)
+                       ENGINE = ReplacingMergeTree(cutoff) ORDER BY user_id""")
+    client.command(f"""
+        CREATE VIEW IF NOT EXISTS listen_stat_pending_history AS
+        SELECT h.user_id FROM (SELECT * FROM deleted_user_history_live FINAL) AS h
+          ANY LEFT JOIN (SELECT user_id, toNullable(cutoff) AS applied FROM {HISTORY_APPLIED} FINAL) AS a
+          USING (user_id)
+         WHERE toUnixTimestamp64Micro(h.max_created) > ifNull(applied, {changes.NO_CUTOFF})
+    """)
+    # The counts leave out listens hidden by every existing cutoff, so those cutoffs are applied.
+    client.command(f"""INSERT INTO {HISTORY_APPLIED} (user_id, cutoff)
+                       SELECT user_id, toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live FINAL""",
+                   settings={"async_insert": 0})
+    _create_tables(client)
+    _recompute(client, "true")
+    client.command(f"CREATE TABLE IF NOT EXISTS {USER_INGESTIONS.name}_live ({USER_INGESTIONS.columns}) "
+                   f"ENGINE = {USER_INGESTIONS.engine}")
+    # Later runs recount only events stored from here on.
+    set_import_state(client, RECOUNTED, started)
+
+
+def ensure_stats(client):
+    """Install or upgrade the live stats tables."""
+    client.command(CREATE_IMPORT_STATE)
+    if get_import_state(client, SCHEMA_VERSION) >= CURRENT_VERSION:
+        return
+    _initialize_stats(client)
+    set_import_state(client, SCHEMA_VERSION, CURRENT_VERSION)

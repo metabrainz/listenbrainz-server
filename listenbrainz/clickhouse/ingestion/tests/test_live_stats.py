@@ -1,0 +1,301 @@
+from contextlib import contextmanager
+from datetime import date, timedelta
+from uuid import UUID, uuid4
+
+from clickhouse_connect.driver.exceptions import DatabaseError
+
+from listenbrainz.clickhouse.ingestion import changes, stats, storage
+from listenbrainz.clickhouse.ingestion.stats import CURRENT_VERSION, SCHEMA_VERSION
+from listenbrainz.clickhouse.ingestion.tests import IngestionTestCase
+from listenbrainz.clickhouse.ingestion.tests.test_listens import live_listen
+from listenbrainz.clickhouse.query_worker.listens.import_state import STATS_EPOCH, get_import_state
+from listenbrainz.clickhouse.query_worker.listens.schema import ensure_schema
+from listenbrainz.clickhouse.query_worker.query_map import functions
+from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
+
+
+COUNTS = ("hourly_listen_counts",)
+
+
+class LiveStatsTestMixin:
+    def insert_listens(self, rows):
+        """Store listens, then run the query worker's maintenance."""
+        storage.insert_listens(self.client, rows)
+        stats.maintain(self.client)
+
+    def insert_deletions(self, events):
+        storage.insert_deletions(self.client, events)
+        stats.maintain(self.client)
+
+    @contextmanager
+    def detached(self, table):
+        self.client.command(f"DETACH TABLE `{table}` SYNC")
+        try:
+            yield
+        finally:
+            self.client.command(f"ATTACH TABLE `{table}`")
+
+    def totals(self):
+        return {table: self.client.command(f"SELECT sum(listen_count) FROM {table}_live") for table in COUNTS}
+
+    def stored_totals(self):
+        """Sums of the count tables, including users hidden by a pending history deletion."""
+        return {name: self.client.command(f"SELECT sum(listen_count) FROM {name}_counts FINAL")
+                for name in stats.COUNTS}
+
+
+class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
+    def setUp(self):
+        super().setUp()
+        stats.ensure_stats(self.client)
+        self.row = live_listen()
+
+    def test_maintenance_counts_what_changed_since_its_previous_run(self):
+        storage.insert_listens(self.client, [self.row])
+        storage.insert_deletions(self.client, [dict(self.row, kind="delete_history", user_id=19)])
+        self.assertEqual(self.client.command("SELECT count() FROM hourly_listen_counts_live"), 0)
+        # The query worker runs the job that cron queues.
+        self.assertIsNone(functions["clickhouse.maintain_live_stats"]())
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+        self.assertEqual(self.client.command("SELECT count() FROM listen_stat_pending_history"), 0)
+        notified = self.client.command("SELECT count() FROM user_listen_ingestions_live")
+        # Events stored before the previous run and outside its overlap are not read again.
+        self.client.command(f"ALTER TABLE {changes.EVENTS} UPDATE inserted_at = now() - INTERVAL "
+                            f"{stats.OVERLAP + 3600} SECOND WHERE true", settings={"mutations_sync": 2})
+        stats.maintain(self.client)
+        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions_live"), notified)
+
+    def test_stats_count_the_surviving_listen_once(self):
+        self.insert_listens([self.row])
+        self.insert_listens([self.row, self.row])
+        self.assertEqual(self.client.query("SELECT artist_name, toUnixTimestamp64Micro(listened_at) "
+                                           "FROM effective_listens").result_rows, [("Artist", self.row["listened_at_us"])])
+
+        stats_names = ("daily_activity", "listening_activity")
+        for stat in stats_names:
+            with self.subTest(stat=stat):
+                _, batch, _ = functions["clickhouse." + stat](["all_time"])
+                report, = batch["data"]
+                self.assertEqual(sum(r["listen_count"] for r in report["data"]), 1)
+
+        deletion = dict(self.row, kind="delete", event_id=72)
+        self.insert_deletions([deletion])
+        self.insert_listens([self.row])
+        self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 0)
+        for stat in stats_names:
+            with self.subTest(stat=stat):
+                batch, = functions["clickhouse." + stat](["all_time"], incremental=True)
+                self.assertEqual(batch["data"], [{"user_id": 18, "removed": True}])
+
+        # PostgreSQL accepts a resubmission of a deleted listen with a new creation time.
+        newer = dict(self.row, event_id=73, created_us=self.row["created_us"] + 1)
+        self.insert_listens([newer])
+        self.insert_deletions([deletion])
+        self.assertEqual(self.client.command("SELECT toUnixTimestamp64Micro(created) FROM effective_listens"),
+                         newer["created_us"])
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+
+    def test_entity_stats_need_the_dump_tables(self):
+        self.insert_listens([self.row])
+        for stat in ("artists", "recordings", "release_groups"):
+            with self.subTest(stat=stat), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+                list(functions["clickhouse." + stat](["all_time"]))
+
+    def test_stats_republish_when_switching_between_live_and_dump_sources(self):
+        self.insert_listens([self.row])
+        activity = functions["clickhouse.daily_activity"]
+
+        def published_user():
+            _, batch, _ = activity(["all_time"], incremental=True)
+            report, = batch["data"]
+            return report["user_id"]
+
+        self.assertEqual(published_user(), self.row["user_id"])
+        ensure_schema(self.client)
+        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (19, '2024-01-01')")
+        self.assertEqual(published_user(), 19)
+        self.client.command("DROP VIEW listens_to_changes")
+        self.client.command("DROP TABLE listens")
+        self.assertEqual(published_user(), self.row["user_id"])
+
+    def test_history_cutoff_hides_counts_until_it_is_applied(self):
+        self.insert_listens([self.row, dict(self.row, event_id=74, user_id=19)])
+        cutoff = dict(self.row, kind="delete_history", event_id=72)
+        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+            self.insert_deletions([cutoff])
+        self.assertEqual(self.client.query("SELECT user_id FROM hourly_listen_counts_live").result_rows, [(19,)])
+        self.insert_listens([self.row])
+        self.insert_deletions([cutoff])
+        self.assertEqual(self.client.query("SELECT user_id FROM effective_listens").result_rows, [(19,)])
+        self.assertEqual(self.client.query("SELECT DISTINCT user_id FROM hourly_listen_counts_live").result_rows,
+                         [(19,)])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
+
+    def test_listen_redelivered_after_its_history_deletion_stays_uncounted(self):
+        self.insert_listens([self.row])
+        self.insert_deletions([dict(self.row, kind="delete_history")])
+        self.insert_listens([self.row])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 0))
+
+    def test_retry_after_a_failed_write_counts_the_listen(self):
+        with self.detached(changes.EVENTS), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+            self.insert_listens([self.row])
+        self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 0)
+        self.assertEqual(self.client.command("SELECT count() FROM hourly_listen_counts_live"), 0)
+        self.insert_listens([self.row])
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+
+    def test_next_run_repairs_a_failed_recount(self):
+        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+            self.insert_listens([self.row])
+        self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 1)
+        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions_live"), 0)
+        stats.maintain(self.client)
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
+        self.assertEqual(self.client.query("SELECT DISTINCT user_id, toUnixTimestamp64Milli(last_created) "
+                                           "FROM user_listen_ingestions_live").result_rows,
+                         [(self.row["user_id"], self.row["created_us"] // 1000)])
+        # A redelivery stores the listen again but does not count it twice.
+        self.insert_listens([self.row])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
+
+    def test_next_run_repairs_a_failed_deletion_recount(self):
+        self.insert_listens([self.row])
+        deletion = dict(self.row, kind="delete")
+        with self.detached("listen_stat_hours_counts"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+            self.insert_deletions([deletion])
+        self.assertEqual(self.client.command("SELECT sum(listen_count) FROM listen_stat_hours_counts FINAL"), 1)
+        self.insert_deletions([deletion])
+        self.insert_deletions([deletion])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+
+    def test_deletion_before_its_listen_prevents_counting(self):
+        self.insert_deletions([dict(self.row, kind="delete")])
+        self.insert_listens([self.row])
+        self.insert_deletions([dict(self.row, kind="delete")])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+        self.assertEqual(self.client.command(f"SELECT count() FROM {changes.EVENTS} FINAL"), 0)
+
+    def test_incremental_refresh_after_maintenance(self):
+        activity = functions["clickhouse.daily_activity"]
+        for kind in ("listen", "delete_history"):
+            with self.subTest(kind=kind):
+                list(activity(["all_time"]))
+                epoch = get_import_state(self.client, STATS_EPOCH)
+                if kind == "listen":
+                    self.insert_listens([self.row])
+                else:
+                    self.insert_deletions([dict(self.row, kind=kind)])
+                self.assertEqual(self.client.query("""
+                    SELECT DISTINCT epoch FROM user_listen_ingestions_live
+                     WHERE epoch >= {start:UInt64} ORDER BY epoch
+                """, parameters={"start": epoch}).result_rows, [(epoch,)])
+                batch, = activity(["all_time"], incremental=True)
+                report, = batch["data"]
+                self.assertEqual(report["user_id"], self.row["user_id"])
+                if kind == "listen":
+                    self.assertEqual(sum(r["listen_count"] for r in report["data"]), 1)
+                else:
+                    self.assertTrue(report["removed"])
+                self.assertEqual(list(activity(["all_time"], incremental=True)), [])
+
+    def test_deletion_recounts_the_day_after_the_event_store_merges(self):
+        self.insert_listens([self.row])
+        corrected = dict(self.row, created_us=self.row["created_us"] + 1, artist_name="New artist",
+                         release_name="New release", recording_name="New recording")
+        # Both instances count until the older one is deleted.
+        self.insert_listens([corrected])
+        self.client.command(f"OPTIMIZE TABLE {changes.EVENTS} FINAL")
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 2))
+        self.insert_deletions([dict(self.row, kind="delete")])
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+
+    def test_remapped_replay_replaces_the_counted_payload(self):
+        self.insert_listens([self.row])
+        self.insert_listens([dict(self.row, artist_name="Remapped")])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
+        self.insert_deletions([dict(self.row, kind="delete")])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+
+    def test_counts_preserve_utc_days_beyond_uint32_seconds(self):
+        day = 52_000
+        row = dict(self.row, listened_at_us=day * storage.MICROS_PER_DAY, created_us=-1999)
+        self.insert_listens([row])
+        for table in COUNTS:
+            with self.subTest(table=table):
+                self.assertEqual(self.client.query(f"SELECT day, listen_count FROM {table}_live").result_rows,
+                                 [(date(1970, 1, 1) + timedelta(days=day), 1)])
+        self.assertEqual(self.client.command("SELECT toUnixTimestamp64Milli(last_created) FROM user_listen_ingestions_live"), -1)
+
+    def age_events(self):
+        """Move every stored row of the event store past the redelivery window."""
+        self.client.command(f"ALTER TABLE {changes.EVENTS} UPDATE inserted_at = now() - INTERVAL "
+                            f"{changes.REDELIVERY_WINDOW + 1} DAY WHERE true", settings={"mutations_sync": 2})
+
+    def test_trim_removes_listens_deleted_before_the_redelivery_window(self):
+        deleted, kept = self.row, dict(self.row, recording_msid=str(uuid4()))
+        self.insert_listens([deleted, kept])
+        self.insert_deletions([dict(deleted, kind="delete")])
+        self.age_events()
+        recent = dict(self.row, recording_msid=str(uuid4()))
+        self.insert_listens([recent])
+        self.insert_deletions([dict(recent, kind="delete")])
+
+        # The query worker runs the job that cron queues.
+        self.assertIsNone(functions["clickhouse.trim_live_stats"]())
+        stored = self.client.query(f"SELECT DISTINCT recording_msid FROM {changes.EVENTS}").result_rows
+        self.assertCountEqual([str(msid) for (msid,) in stored], [kept["recording_msid"], recent["recording_msid"]])
+        self.assertEqual(self.client.command(f"SELECT count() FROM {changes.EVENTS} FINAL"), 1)
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+
+    def test_trim_keeps_notifications_from_the_oldest_stats_epoch(self):
+        activity = functions["clickhouse.daily_activity"]
+        self.insert_listens([self.row])
+        list(activity(["all_time"]))
+        newer = dict(self.row, recording_msid=str(uuid4()))
+        self.insert_listens([newer])
+        published = self.client.command("SELECT min(epoch) FROM stats_publications FINAL")
+
+        changes.trim(self.client)
+        self.assertEqual(self.client.query("SELECT DISTINCT epoch FROM user_listen_ingestions_live").result_rows,
+                         [(published,)])
+        batch, = activity(["all_time"], incremental=True)
+        report, = batch["data"]
+        self.assertEqual(sum(r["listen_count"] for r in report["data"]), 2)
+
+
+class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
+    def initialize_schema(self, client):
+        client.command(storage.CREATE_USER_HISTORY)
+
+    def test_failed_migration_can_be_retried(self):
+        self.client.command("CREATE TABLE listen_stat_history_applied (wrong_column UInt8) "
+                            "ENGINE = MergeTree ORDER BY tuple()")
+        with self.assertRaises(DatabaseError):
+            stats.ensure_stats(self.client)
+        self.assertEqual(get_import_state(self.client, SCHEMA_VERSION), 0)
+        self.client.command("DROP TABLE listen_stat_history_applied")
+        stats.ensure_stats(self.client)
+        self.assertEqual(get_import_state(self.client, SCHEMA_VERSION), CURRENT_VERSION)
+
+    def test_installation_counts_stored_listens_and_respects_existing_cutoffs(self):
+        self.client.command("INSERT INTO deleted_user_history_live VALUES (7, '2024-01-03')")
+        self.client.command("CREATE VIEW hourly_listen_counts_live AS SELECT 0 AS old_count")
+        cutoff = self.client.command("SELECT toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live")
+        row = live_listen()
+        changes.create_change_tables(self.client)
+        changes.store_listens(self.client, [
+            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, None, None, "Track", None, [])
+            for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff))
+        ])
+
+        stats.ensure_stats(self.client)
+        self.assertEqual(self.client.command("SELECT count() FROM listen_stat_pending_history"), 0)
+        self.assertEqual(self.client.query("SELECT user_id, sum(listen_count) FROM hourly_listen_counts_live "
+                                           "GROUP BY user_id ORDER BY user_id").result_rows, [(7, 1), (8, 1)])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 2))
+        # A later history deletion of user 7 hides the remaining listen.
+        self.insert_deletions([dict(row, user_id=7, kind="delete_history", created_us=cutoff + 1)])
+        self.assertEqual(self.client.query("SELECT DISTINCT user_id FROM hourly_listen_counts_live").result_rows,
+                         [(8,)])
