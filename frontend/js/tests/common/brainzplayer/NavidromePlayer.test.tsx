@@ -118,7 +118,7 @@ describe("NavidromePlayer", () => {
         expect(NavidromePlayer.isListenFromThisService(listen)).toBe(true);
       });
 
-      it("should return false for listen with subsonic music_service", () => {
+      it("should return true for listen with subsonic music_service", () => {
         const listen: Listen = {
           listened_at: 42,
           track_metadata: {
@@ -129,7 +129,21 @@ describe("NavidromePlayer", () => {
             track_name: "Test Track",
           },
         };
-        expect(NavidromePlayer.isListenFromThisService(listen)).toBe(false);
+        expect(NavidromePlayer.isListenFromThisService(listen)).toBe(true);
+      });
+
+      it("should return true for listen submitted by a Subsonic server", () => {
+        const listen: Listen = {
+          listened_at: 42,
+          track_metadata: {
+            additional_info: {
+              submission_client: "gonic",
+            },
+            artist_name: "Test Artist",
+            track_name: "Test Track",
+          },
+        };
+        expect(NavidromePlayer.isListenFromThisService(listen)).toBe(true);
       });
 
       it("should return false for listen without navidrome/subsonic identifiers", () => {

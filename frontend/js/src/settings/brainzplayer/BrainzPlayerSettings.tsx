@@ -510,14 +510,14 @@ function BrainzPlayerSettings() {
                       }
                     />
                   </span>
-                  <span>&nbsp;Navidrome</span>
+                  <span>&nbsp;Navidrome / Subsonic</span>
                 </span>
               }
             />
             <br />
             <small>
-              Navidrome is a self-hosted music streaming server. You will need
-              to connect a Navidrome instance.
+              Navidrome and other Subsonic-compatible servers are self-hosted
+              music streaming servers. You will need to connect your own server.
               <br />
               Sign in on the{" "}
               <Link to="/settings/music-services/details/">
