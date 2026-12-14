@@ -29,7 +29,7 @@ TOP_RECORDINGS = """
     ENGINE = Memory AS
     WITH counts AS (
         SELECT user_id, recording_id, release_group_id, sum(listen_count) AS listens
-          FROM user_recording_stats_daily
+          FROM {user_recording_stats_daily:Identifier}
          WHERE user_id IN {users:Array(UInt32)} AND day >= {start:Date} AND day < {end:Date}
          GROUP BY user_id, recording_id, release_group_id
         HAVING listens > 0

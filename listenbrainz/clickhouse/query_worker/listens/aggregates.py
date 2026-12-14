@@ -219,7 +219,20 @@ def aggregate_client():
     connection = ClickHouseConnection.from_config()
     with closing(connection.connect(session_id=uuid4().hex, settings={"session_timeout": 3600},
                                     send_receive_timeout=7200, form_encode_query_params=True)) as client:
-        recover_publication(client)
+        if client.command("EXISTS TABLE listens"):
+            # Keep publishing dump stats while its source table is present.
+            recover_publication(client)
+            suffix = ""
+        else:
+            from listenbrainz.clickhouse.ingestion.stats import CURRENT_VERSION, SCHEMA_VERSION
+            from listenbrainz.clickhouse.query_worker.listens.import_state import get_import_state
+            if not client.command("EXISTS TABLE import_state") or get_import_state(client, SCHEMA_VERSION) < CURRENT_VERSION:
+                # Only the maintenance job installs the live tables, so it never races another installer.
+                raise RuntimeError("Live stats tables are not installed yet. "
+                                   "Run `manage.py clickhouse maintain_live_stats` first.")
+            suffix = "_live"
+        # Pin every table reference, including the publication fingerprint, for this stats session.
+        client.command("SET " + ", ".join(f"param_{table.name} = '{table.name}{suffix}'" for table in LISTEN_AGGREGATES))
         yield client
 
 

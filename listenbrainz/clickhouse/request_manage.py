@@ -28,6 +28,18 @@ def update_metadata_cache():
     send_request_to_clickhouse("clickhouse.update_metadata_cache")
 
 
+@cli.command(name="maintain_live_stats")
+def maintain_live_stats():
+    """Recount the live stats from newly ingested listens."""
+    send_request_to_clickhouse("clickhouse.maintain_live_stats")
+
+
+@cli.command(name="trim_live_stats")
+def trim_live_stats():
+    """Remove deleted listens past the redelivery window and day notifications no stats range needs."""
+    send_request_to_clickhouse("clickhouse.trim_live_stats")
+
+
 @cli.command(name="import_full_dump")
 @click.option("--dump-id", type=click.IntRange(min=1), default=None, help="Import this full dump; defaults to the latest.")
 @click.option("--workers", type=int, default=4, help="Number of parallel workers for loading")

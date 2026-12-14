@@ -5,6 +5,9 @@ MAILTO=""
 # Delete pending listens and update our listen counts, timestamps hourly
 0 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py delete_listens >> /logs/listen_metadata.log 2>&1
 
+# Recount the live ClickHouse stats from newly ingested listens every 30 minutes
+*/30 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py clickhouse maintain_live_stats >> /logs/clickhouse.log 2>&1
+
 # Generating troi daily playlists runs hourly
 0 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py run-daily-jams >> /logs/troi.log 2>&1
 # Batch generate weekly playlists
@@ -35,6 +38,9 @@ MAILTO=""
 
 # Dump user feedback before we generate recommendations
 15 2 * * * root flock -x -n /var/lock/lb-feedback-dumps.lock /code/listenbrainz/admin/create-dumps.sh feedback >> /logs/feedback_dumps.log 2>&1
+
+# Trim the live ClickHouse listen store and old stats notifications daily
+30 2 * * * root /usr/local/bin/python /code/listenbrainz/manage.py clickhouse trim_live_stats >> /logs/clickhouse.log 2>&1
 
 # Request user fresh releases daily
 0 3 * * * root /usr/local/bin/python /code/listenbrainz/manage.py spark request_fresh_releases --threshold 10 >> /logs/fresh_releases.log 2>&1
