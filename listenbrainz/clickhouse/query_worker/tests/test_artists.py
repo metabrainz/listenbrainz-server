@@ -1,5 +1,3 @@
-from unittest.mock import patch
-
 from freezegun import freeze_time
 
 from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
@@ -59,10 +57,12 @@ class ArtistsTestCase(ActivityTestCase):
         with freeze_time("2024-02-10"):
             _, january, _ = self.refresh(["month"])
             self.assertEqual([row["user_id"] for row in january["data"]], [1])
+        metadata_reads = self.finished_queries("Select", "artist_metadata")
+        self.assertGreater(metadata_reads, 0)
         delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
-        with freeze_time("2024-02-11"), patch("listenbrainz.clickhouse.query_worker.artists._artist_labels") as labels:
+        with freeze_time("2024-02-11"):
             self.assertEqual(self.refresh(["month"], incremental=True), [])
-            labels.assert_not_called()
+            self.assertEqual(self.finished_queries("Select", "artist_metadata"), metadata_reads)
         with freeze_time("2024-03-01"):
             _, end = self.refresh(["month"], incremental=True)
             self.assertTrue(end["type"].endswith("_end"))

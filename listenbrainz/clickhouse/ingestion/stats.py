@@ -14,11 +14,15 @@ from contextlib import closing
 from clickhouse_connect.driver.external import ExternalData
 
 from listenbrainz.clickhouse.ingestion import changes, storage
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, USER_INGESTIONS
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
+    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RECORDING_COUNTS, DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS,
+    RECORDING_METADATA, RELEASE_GROUP_METADATA, USER_INGESTIONS,
+)
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
     CREATE_IMPORT_STATE, get_import_state, set_import_state,
 )
+from listenbrainz.clickhouse.query_worker.metadata_tables import MUSICBRAINZ_TABLES
 
 
 SCHEMA_VERSION = "live_stats_schema"
@@ -33,7 +37,8 @@ TOUCHED = "(user_id, day) IN (SELECT user_id, day FROM touched)"
 
 # The surviving listens of the days matching {where}.
 LISTENS = f"""
-    SELECT e.user_id AS user_id, e.day AS day, e.listened_at AS listened_at
+    SELECT e.user_id AS user_id, e.day AS day, e.listened_at AS listened_at, e.recording_msid AS recording_msid,
+           {", ".join(f"e.{column} AS {column}" for column in changes.METADATA_COLUMNS)}
       FROM {changes.EVENTS} AS e FINAL
       ANY LEFT JOIN (SELECT user_id, toNullable(toUnixTimestamp64Micro(max_created)) AS cutoff
                        FROM deleted_user_history_live FINAL) AS h USING (user_id)
@@ -42,16 +47,31 @@ LISTENS = f"""
 
 
 def _select(table, where):
-    """The table's dump aggregate query over the surviving listens matching ``where``."""
-    # The surviving listens as an aggregate source, with one row per listen.
+    """The table's dump aggregate query over the surviving listens matching ``where``, with the current caches."""
+    query = table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
+                                release_group_lookup="release_group_lookup_live").strip()
+    # The surviving listens as an aggregate source, with one row per listen. A named source, unlike a
+    # subquery, needs no alias in the queries that join it.
     source = f"live_listens AS (SELECT * EXCEPT (day), toInt8(1) AS delta FROM ({LISTENS.format(where=where)}))"
-    return f"WITH {source} {table.select.format(source='live_listens')}"
+    return f"WITH {source}, {query.removeprefix('WITH')}" if query.startswith("WITH") else f"WITH {source} {query}"
 
 
 # Each count table: the dump aggregate it matches and the key under which a recomputation replaces a count.
 COUNTS = {
     "listen_stat_hours": (HOURLY_COUNTS, ("hour",)),
+    "listen_stat_artists": (DAILY_ARTIST_COUNTS, ("artist_id",)),
+    "listen_stat_release_groups": (DAILY_RELEASE_GROUP_COUNTS, ("release_group_id",)),
+    "listen_stat_recordings": (DAILY_RECORDING_COUNTS, ("recording_id", "release_group_id")),
 }
+# Labels of the counted IDs, written before their counts. Labels of IDs no longer counted remain, as in
+# the dump tables. Matched release groups take their labels from the cache instead.
+LABELS = {
+    ARTIST_METADATA: f"{ARTIST_METADATA.name}_live",
+    RECORDING_METADATA: f"{RECORDING_METADATA.name}_live",
+    RELEASE_GROUP_METADATA: "listen_stat_release_group_labels",
+}
+# TODO: IDs are resolved with the caches at the time of each recomputation, so a cache refresh leaves
+# older days under their previous IDs until those days change.
 
 
 def _keys(dimensions):
@@ -70,6 +90,8 @@ def _create_tables(client):
             SELECT {_keys(dimensions)}, listen_count FROM {name}_counts FINAL
              WHERE user_id NOT IN (SELECT user_id FROM listen_stat_pending_history)
         """)
+    for table, name in LABELS.items():
+        client.command(f"CREATE TABLE {name} ({table.columns}) ENGINE = {table.engine}")
 
 
 def _recompute(client, where, parameters=None, external_data=None):
@@ -77,6 +99,10 @@ def _recompute(client, where, parameters=None, external_data=None):
         client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
                        settings={"async_insert": 0})
 
+    for table, name in LABELS.items():
+        columns = "release_group_id, release_group_name, artist_name, artist_mbids " \
+            if table == RELEASE_GROUP_METADATA else ""
+        run(f"INSERT INTO {name} {columns and f'({columns})'} {_select(table, where)}")
     for name, (table, dimensions) in COUNTS.items():
         keys = _keys(dimensions)
         run(f"""
@@ -149,13 +175,43 @@ def trim_live_stats():
         changes.trim(client)
 
 
+def _create_lookups(client):
+    for table in MUSICBRAINZ_TABLES:
+        if table.name in ("artist_metadata_cache", "release_metadata_cache", "release_group_metadata_cache"):
+            client.command(f"CREATE TABLE IF NOT EXISTS {table.name} ({table.columns}) "
+                           f"ENGINE = MergeTree ORDER BY {table.order_by}")
+    client.command("""
+        CREATE VIEW IF NOT EXISTS artist_lookup_live AS
+        SELECT toString(artist_mbid) AS mbid, toNullable(artist_id) AS mb_artist_id,
+               toNullable(artist_name) AS canonical_name FROM artist_metadata_cache
+    """)
+    client.command("""
+        CREATE VIEW IF NOT EXISTS release_group_lookup_live AS
+        SELECT release_mbid, toNullable(release_group_mbid) AS group_mbid, notEmpty(title) AS has_title
+          FROM release_metadata_cache INNER JOIN release_group_metadata_cache USING (release_group_mbid)
+    """)
+
+
+def _publish_release_group_metadata(client):
+    client.command(f"""
+        CREATE OR REPLACE VIEW {RELEASE_GROUP_METADATA.name}_live AS
+        SELECT (true, release_group_mbid) AS release_group_id, title AS release_group_name,
+               artist_credit_name AS artist_name, artist_credit_mbids AS artist_mbids,
+               artists, caa_id, caa_release_mbid FROM release_group_metadata_cache
+        UNION ALL
+        SELECT release_group_id, release_group_name, artist_name, artist_mbids, artists, caa_id, caa_release_mbid
+          FROM {LABELS[RELEASE_GROUP_METADATA]}
+    """)
+
+
 def _initialize_stats(client):
     # An interrupted installation starts over and counts the listens already stored.
     client.command(storage.CREATE_USER_HISTORY)
     changes.create_change_tables(client)
     started = _server_time(client)
-    for name in COUNTS:
-        client.command(f"DROP TABLE IF EXISTS {name}_counts SYNC SETTINGS max_table_size_to_drop = 0")
+    for name in [*(f"{name}_counts" for name in COUNTS), *LABELS.values()]:
+        client.command(f"DROP TABLE IF EXISTS {name} SYNC SETTINGS max_table_size_to_drop = 0")
+    _create_lookups(client)
     client.command(f"""CREATE TABLE IF NOT EXISTS {HISTORY_APPLIED} (user_id UInt32, cutoff Int64)
                        ENGINE = ReplacingMergeTree(cutoff) ORDER BY user_id""")
     client.command(f"""
@@ -173,6 +229,7 @@ def _initialize_stats(client):
     _recompute(client, "true")
     client.command(f"CREATE TABLE IF NOT EXISTS {USER_INGESTIONS.name}_live ({USER_INGESTIONS.columns}) "
                    f"ENGINE = {USER_INGESTIONS.engine}")
+    _publish_release_group_metadata(client)
     # Later runs recount only events stored from here on.
     set_import_state(client, RECOUNTED, started)
 
