@@ -35,6 +35,7 @@ class ListenBrainzListensImporter(ZipBaseListensImporter):
         for item in batch:
             try:
                 item.pop("inserted_at", None)
+                item.pop("recording_msid", None)
                 track_metadata = item["track_metadata"]
                 track_metadata.pop("mbid_mapping", None)
                 track_metadata.pop("recording_msid", None)
