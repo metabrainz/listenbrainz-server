@@ -70,11 +70,11 @@ COUNTS = {
     "listen_stat_recordings": (DAILY_RECORDING_COUNTS, ("recording_id", "release_group_id")),
 }
 # Labels of the counted IDs, written before their counts. Labels of IDs no longer counted remain, as in
-# the dump tables. Matched release groups take their labels from the cache instead.
+# the dump tables.
 LABELS = {
     ARTIST_METADATA: f"{ARTIST_METADATA.name}_live",
     RECORDING_METADATA: f"{RECORDING_METADATA.name}_live",
-    RELEASE_GROUP_METADATA: "listen_stat_release_group_labels",
+    RELEASE_GROUP_METADATA: f"{RELEASE_GROUP_METADATA.name}_live",
 }
 # Live recording labels also store the cache fields the recordings stat shows, looked up when a day with
 # the recording is recomputed. The dump stats look them up when they run instead.
@@ -92,6 +92,15 @@ RECORDING_LABELS = f"""
           SELECT release_mbid, caa_id, caa_release_mbid FROM release_metadata_cache
            WHERE release_mbid IN (SELECT release_mbid FROM {RECOMPUTED})
       ) AS releases USING (release_mbid)
+"""
+# The dump aggregate stores only unmatched release groups' labels. Matched groups take theirs from the cache,
+# here for the groups of the recomputed releases, as the dump does when a full dump loads.
+MATCHED_RELEASE_GROUP_LABELS = f"""
+    SELECT (true, release_group_mbid), title, artist_credit_name, artist_credit_mbids, artists, caa_id,
+           caa_release_mbid
+      FROM release_group_metadata_cache
+     WHERE release_group_mbid IN (SELECT release_group_mbid FROM release_metadata_cache
+                                   WHERE release_mbid IN (SELECT release_mbid FROM {RECOMPUTED}))
 """
 # TODO: IDs and cache fields are resolved with the caches at the time of each recomputation, so a cache
 # refresh leaves older days under their previous IDs and fields until those days change.
@@ -132,6 +141,8 @@ def _recompute(client, where, parameters=None, external_data=None):
             if table == RELEASE_GROUP_METADATA else ""
         query = RECORDING_LABELS.format(labels=_select(table)) if table == RECORDING_METADATA else _select(table)
         run(f"INSERT INTO {name} {columns and f'({columns})'} {query}")
+        if table == RELEASE_GROUP_METADATA:
+            run(f"INSERT INTO {name} {MATCHED_RELEASE_GROUP_LABELS}")
     for name, (table, dimensions) in COUNTS.items():
         keys = _keys(dimensions)
         run(f"""
@@ -224,18 +235,6 @@ def _create_lookups(client):
     """)
 
 
-def _publish_release_group_metadata(client):
-    client.command(f"""
-        CREATE OR REPLACE VIEW {RELEASE_GROUP_METADATA.name}_live AS
-        SELECT (true, release_group_mbid) AS release_group_id, title AS release_group_name,
-               artist_credit_name AS artist_name, artist_credit_mbids AS artist_mbids,
-               artists, caa_id, caa_release_mbid FROM release_group_metadata_cache
-        UNION ALL
-        SELECT release_group_id, release_group_name, artist_name, artist_mbids, artists, caa_id, caa_release_mbid
-          FROM {LABELS[RELEASE_GROUP_METADATA]}
-    """)
-
-
 def _initialize_stats(client):
     # An interrupted installation starts over and counts the listens already stored.
     client.command(storage.CREATE_USER_HISTORY)
@@ -264,7 +263,6 @@ def _initialize_stats(client):
         _recompute(client, f"{partition} = {{partition:UInt32}}", parameters={"partition": number})
     client.command(f"CREATE TABLE IF NOT EXISTS {USER_INGESTIONS.name}_live ({USER_INGESTIONS.columns}) "
                    f"ENGINE = {USER_INGESTIONS.engine}")
-    _publish_release_group_metadata(client)
     # Later runs recount only events stored from here on.
     set_import_state(client, RECOUNTED, started)
 
