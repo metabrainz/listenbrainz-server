@@ -268,6 +268,22 @@ class APITestCase(ListenAPIIntegrationTestCase):
             self.assertEqual('The payload in the JSON document should be'
                              ' a list of listens.', response.json['error'])
 
+    def test_submit_listens_rejects_top_level_recording_msid(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            data = json.load(f)
+
+        for listen_type in ('single', 'import'):
+            for recording_msid in ('03dcc65c-0e01-4f25-aa1f-0f469d10e2ad', 'not-a-uuid'):
+                with self.subTest(listen_type=listen_type, recording_msid=recording_msid):
+                    data['listen_type'] = listen_type
+                    data['payload'][0]['recording_msid'] = recording_msid
+                    response = self.send_data(data)
+                    self.assert400(response)
+                    self.assertEqual(
+                        response.json['error'],
+                        'JSON document may only contain listened_at and track_metadata top level keys',
+                    )
+
     def test_top_level_json_is_not_dict(self):
         for data in (1, False, None, [2, 3], "foobar"):
             response = self.send_data(data)
