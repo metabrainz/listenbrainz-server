@@ -370,17 +370,21 @@ class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
         cutoff = self.client.command("SELECT toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live")
         row = live_listen()
         changes.create_change_tables(self.client)
+        # User 65537 is in the second partition, which the installation counts separately.
+        other_partition = changes.USERS_PER_PARTITION + 1
         changes.store_listens(self.client, [
             (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track", None, [])
-            for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff))
+            for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff), (other_partition, cutoff))
         ])
 
         stats.ensure_stats(self.client)
         self.assertEqual(self.client.command("SELECT count() FROM listen_stat_pending_history"), 0)
         self.assertEqual(self.client.query("SELECT user_id, sum(listen_count) FROM hourly_listen_counts_live "
-                                           "GROUP BY user_id ORDER BY user_id").result_rows, [(7, 1), (8, 1)])
-        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 2))
+                                           "GROUP BY user_id ORDER BY user_id").result_rows,
+                         [(7, 1), (8, 1), (other_partition, 1)])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 3))
+        self.assertEqual(self.client.command(f"SELECT count() FROM {stats.RECOMPUTED}"), 0)
         # A later history deletion of user 7 hides the remaining listen.
         self.insert_deletions([dict(row, user_id=7, kind="delete_history", created_us=cutoff + 1)])
-        self.assertEqual(self.client.query("SELECT DISTINCT user_id FROM hourly_listen_counts_live").result_rows,
-                         [(8,)])
+        self.assertEqual(self.client.query("SELECT DISTINCT user_id FROM hourly_listen_counts_live "
+                                           "ORDER BY user_id").result_rows, [(8,), (other_partition,)])
