@@ -110,3 +110,13 @@ def get_current_navidrome_user(data):
     if not connection:
         return {}
     return NavidromeService().get_auth_params(data["user_id"], connection) or {}
+
+
+def get_current_qobuz_user(data):
+    """Returns whether the current user has connected a Qobuz account.
+    The Qobuz user auth token is deliberately not exposed to the browser: the frontend
+    goes through the ListenBrainz API to search Qobuz and to get stream URLs."""
+    token = data and data["oauth_tokens"].get(ExternalServiceType.QOBUZ.value)
+    if not token:
+        return {}
+    return {"connected": True}
