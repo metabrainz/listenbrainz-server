@@ -6,7 +6,6 @@ import GlobalAppContext from "../utils/GlobalAppContext";
 
 interface BaseUsernameProps extends React.HTMLAttributes<HTMLElement> {
   username: string;
-  hideFlair?: boolean;
   // Allow overriding the flair (for example for flair preview)
   selectedFlair?: Flair;
   // Allow ignoring global display preference (for flair picker and preview)
@@ -27,7 +26,6 @@ function Username(props: WithLinkProps | WithElementProps) {
   const {
     username,
     elementType = "div",
-    hideFlair = false,
     hideLink = false,
     selectedFlair,
     ignoreDisplayPreference = false,
@@ -39,9 +37,8 @@ function Username(props: WithLinkProps | WithElementProps) {
   } = React.useContext(GlobalAppContext);
 
   const shouldHideFlair =
-    hideFlair ||
-    (!ignoreDisplayPreference &&
-      flairDisplayPreference === FlairDisplayPreferenceEnum.Disabled);
+    !ignoreDisplayPreference &&
+    flairDisplayPreference === FlairDisplayPreferenceEnum.Disabled;
 
   const savedFlairType = useUserFlairs(username);
   const flairType = selectedFlair ?? savedFlairType;

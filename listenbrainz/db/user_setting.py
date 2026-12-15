@@ -161,7 +161,7 @@ def update_flair(db_conn, user_id: int, flair=None, display_preference=None):
     ON CONFLICT (user_id)
       DO UPDATE
             SET flair = (
-                    '{"flair": null, "display_preference": "all"}'::jsonb
+                    EXCLUDED.flair
                     || COALESCE(user_setting.flair, '{}'::jsonb)
                     || CAST(:updates AS jsonb)
                 )

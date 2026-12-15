@@ -1856,6 +1856,9 @@
       &.extruded {
         color: $listenbrainz-blue;
       }
+      &.lb-colors-sweep.flair-no-animation > span:nth-child(3n + 2) {
+        color: #7e77df;
+      }
     }
 
     // Tags are a CreatableSelect with a custom value component. Assigning a

@@ -26,7 +26,7 @@ describe("FlairsSettings", () => {
     jest.restoreAllMocks();
   });
 
-  it("renders updated display preference copy and sends both flair and preference on radio change", async () => {
+  it("renders display preference dropdown and sends both flair and preference on change", async () => {
     const apiService = new APIService("");
     const submitSpy = jest
       .spyOn(apiService, "submitFlairPreferences")
@@ -49,14 +49,16 @@ describe("FlairsSettings", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: "Flair display preferences" })
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText("Control how flairs are displayed across the site.")
+      screen.getByRole("heading", { name: "Flair display preference" })
     ).toBeInTheDocument();
 
-    const noAnimRadio = screen.getByLabelText(/Disable animations/i);
-    await user.click(noAnimRadio);
+    const displaySelect = screen.getByLabelText(
+      "Control how flairs appear across the site:"
+    );
+    await user.selectOptions(
+      displaySelect,
+      FlairDisplayPreferenceEnum.NoAnimations
+    );
 
     expect(submitSpy).toHaveBeenCalledWith(
       "never_gonna",
@@ -64,8 +66,10 @@ describe("FlairsSettings", () => {
       FlairDisplayPreferenceEnum.NoAnimations
     );
 
-    const hideAllRadio = screen.getByLabelText(/Hide all flairs/i);
-    await user.click(hideAllRadio);
+    await user.selectOptions(
+      displaySelect,
+      FlairDisplayPreferenceEnum.Disabled
+    );
 
     expect(submitSpy).toHaveBeenLastCalledWith(
       "never_gonna",
@@ -101,7 +105,7 @@ describe("FlairsSettings", () => {
       expect(global.fetch).toHaveBeenCalled();
     });
 
-    const selectInput = screen.getByRole("combobox");
+    const selectInput = screen.getByRole("combobox", { name: "Flair" });
     await user.click(selectInput);
     const noneOption = screen.getByText("None");
     await user.click(noneOption);

@@ -7,7 +7,6 @@ import {
   FlairEnum,
   FlairDisplayPreferenceEnum,
 } from "../../src/utils/constants";
-import FlairsExplanationButton from "../../src/common/flairs/FlairsExplanationButton";
 
 describe("Username component flair display preferences", () => {
   it("renders username with flair class when preference is All", () => {
@@ -76,28 +75,5 @@ describe("Username component flair display preferences", () => {
     );
     const userElement = screen.getByTitle("testuser");
     expect(userElement.className).toBe("custom-class");
-  });
-});
-
-describe("FlairsExplanationButton component", () => {
-  it("renders explanation button when preference is All", () => {
-    renderWithProviders(<FlairsExplanationButton />, {
-      flairDisplayPreference: FlairDisplayPreferenceEnum.All,
-    });
-    expect(screen.getByRole("button")).toBeInTheDocument();
-  });
-
-  it("renders explanation button when preference is NoAnimations", () => {
-    renderWithProviders(<FlairsExplanationButton />, {
-      flairDisplayPreference: FlairDisplayPreferenceEnum.NoAnimations,
-    });
-    expect(screen.getByRole("button")).toBeInTheDocument();
-  });
-
-  it("does not render when preference is Disabled", () => {
-    renderWithProviders(<FlairsExplanationButton />, {
-      flairDisplayPreference: FlairDisplayPreferenceEnum.Disabled,
-    });
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
   });
 });

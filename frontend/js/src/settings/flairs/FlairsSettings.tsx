@@ -193,6 +193,7 @@ export default function FlairsSettings() {
             <Select
               id="flairs"
               name="flairs"
+              aria-label="Flair"
               classNamePrefix="flair-select"
               isMulti={false}
               value={{
@@ -232,63 +233,29 @@ export default function FlairsSettings() {
       </div>
 
       <div className="mb-4">
-        <h4>Flair display preferences</h4>
-        <p>Control how flairs are displayed across the site.</p>
-        <div className="form-check mb-2">
-          <input
-            className="form-check-input"
-            type="radio"
-            name="flair-display-preference"
-            id="flair-display-all"
-            value={FlairDisplayPreferenceEnum.All}
-            checked={displayPreference === FlairDisplayPreferenceEnum.All}
-            onChange={() =>
-              submitDisplayPreference(FlairDisplayPreferenceEnum.All)
-            }
-          />
-          <label className="form-check-label" htmlFor="flair-display-all">
-            <b>Show all flairs</b> (Default) — display all flair animations and
-            styles.
-          </label>
-        </div>
-        <div className="form-check mb-2">
-          <input
-            className="form-check-input"
-            type="radio"
-            name="flair-display-preference"
-            id="flair-display-no-animations"
-            value={FlairDisplayPreferenceEnum.NoAnimations}
-            checked={
-              displayPreference === FlairDisplayPreferenceEnum.NoAnimations
-            }
-            onChange={() =>
-              submitDisplayPreference(FlairDisplayPreferenceEnum.NoAnimations)
-            }
-          />
-          <label
-            className="form-check-label"
-            htmlFor="flair-display-no-animations"
-          >
-            <b>Disable animations</b> — display flair styling without motion or
-            animations.
-          </label>
-        </div>
-        <div className="form-check mb-2">
-          <input
-            className="form-check-input"
-            type="radio"
-            name="flair-display-preference"
-            id="flair-display-disabled"
-            value={FlairDisplayPreferenceEnum.Disabled}
-            checked={displayPreference === FlairDisplayPreferenceEnum.Disabled}
-            onChange={() =>
-              submitDisplayPreference(FlairDisplayPreferenceEnum.Disabled)
-            }
-          />
-          <label className="form-check-label" htmlFor="flair-display-disabled">
-            <b>Hide all flairs</b> — display all usernames as normal plain text.
-          </label>
-        </div>
+        <h4>Flair display preference</h4>
+        <label className="form-label" htmlFor="flair-display-preference">
+          Control how flairs appear across the site:
+        </label>
+        <select
+          className="form-select"
+          id="flair-display-preference"
+          style={{ maxWidth: "300px" }}
+          value={displayPreference}
+          onChange={(e) =>
+            submitDisplayPreference(e.target.value as FlairDisplayPreference)
+          }
+        >
+          <option value={FlairDisplayPreferenceEnum.All}>
+            Show all flairs (Default)
+          </option>
+          <option value={FlairDisplayPreferenceEnum.NoAnimations}>
+            Disable animations
+          </option>
+          <option value={FlairDisplayPreferenceEnum.Disabled}>
+            Hide all flairs
+          </option>
+        </select>
       </div>
     </div>
   );
