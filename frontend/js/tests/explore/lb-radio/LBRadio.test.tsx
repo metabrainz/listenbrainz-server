@@ -25,8 +25,8 @@ jest.mock("react-router", () => ({
   useLoaderData: () => ({ mode: "easy", prompt: "artist:(Moondog)" }),
 }));
 
+// Like the LB Radio API response, tracks don't come with an id
 const makeTrack = (id: string, title: string): JSPFTrack => ({
-  id,
   identifier: [`https://musicbrainz.org/recording/${id}`],
   title,
   creator: "Moondog",
@@ -122,5 +122,17 @@ describe("LB Radio page", () => {
     await waitFor(() => {
       expect(getQueueTitles()).toEqual(["Stamping Ground", "Bird's Lament"]);
     });
+  });
+
+  it("gives each track a unique id, even when a recording is repeated", async () => {
+    const mbid = "aaaaaaaa-0000-0000-0000-000000000001";
+    renderLBRadio([
+      makeTrack(mbid, "Bird's Lament"),
+      makeTrack(mbid, "Bird's Lament"),
+    ]);
+    await getRemoveButtons();
+    expect(
+      (sortableProps as any).list.map((track: JSPFTrack) => track.id)
+    ).toEqual([`${mbid}-0`, `${mbid}-1`]);
   });
 });
