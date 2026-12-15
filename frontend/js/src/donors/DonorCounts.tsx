@@ -8,6 +8,7 @@ type DonorCountsProps = {
   username: string;
   listenCount?: number | null;
   playlistCount?: number | null;
+  className?: string;
 };
 
 /**
@@ -17,7 +18,7 @@ type DonorCountsProps = {
  * and in the Recent Donors widget, and follow the theme with the other pills.
  */
 function DonorCounts(props: DonorCountsProps) {
-  const { username, listenCount, playlistCount } = props;
+  const { username, listenCount, playlistCount, className } = props;
 
   if (!listenCount && !playlistCount) {
     return null;
@@ -26,7 +27,7 @@ function DonorCounts(props: DonorCountsProps) {
   const userPath = `/user/${encodeURIComponent(username)}`;
 
   return (
-    <div className="d-flex flex-wrap gap-1">
+    <div className={`d-flex flex-wrap gap-1 ${className ?? ""}`.trim()}>
       {listenCount ? (
         <Link
           className="pill"

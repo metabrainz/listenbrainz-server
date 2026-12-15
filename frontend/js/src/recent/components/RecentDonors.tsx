@@ -38,7 +38,7 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
               : null;
             return (
               <div key={donor.id} className="recent-donor-card">
-                <div>
+                <div className="recent-donor-info">
                   {donor.musicbrainz_id &&
                     (donor.is_listenbrainz_user ? (
                       <Username
@@ -62,26 +62,29 @@ function RecentDonorsCard(props: RecentDonorsCardProps) {
                     {donor.donation}
                     {donor.currency === "eur" && "€"}
                   </p>
+                </div>
+                <div className="recent-donor-extras">
                   {donor.musicbrainz_id && donor.is_listenbrainz_user ? (
                     <DonorCounts
                       username={donor.musicbrainz_id}
                       listenCount={donor.listenCount}
                       playlistCount={donor.playlistCount}
+                      className="justify-content-end"
                     />
                   ) : null}
+                  {pinnedRecordingListen && (
+                    <Link
+                      className="donor-pinned-recording btn btn-sm"
+                      to={`/track/${getRecordingMBID(pinnedRecordingListen)}`}
+                      tabIndex={0}
+                    >
+                      <FontAwesomeIcon icon={faThumbtack} />
+                      <div className="text">
+                        {getTrackName(pinnedRecordingListen)}
+                      </div>
+                    </Link>
+                  )}
                 </div>
-                {pinnedRecordingListen && (
-                  <Link
-                    className="donor-pinned-recording btn btn-sm"
-                    to={`/track/${getRecordingMBID(pinnedRecordingListen)}`}
-                    tabIndex={0}
-                  >
-                    <FontAwesomeIcon icon={faThumbtack} />
-                    <div className="text">
-                      {getTrackName(pinnedRecordingListen)}
-                    </div>
-                  </Link>
-                )}
               </div>
             );
           })}

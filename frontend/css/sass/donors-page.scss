@@ -86,8 +86,22 @@
 
 .recent-donor-card {
   gap: 1rem;
-  > div {
+  .recent-donor-info {
     width: 150px;
+    flex-shrink: 0;
+  }
+  // Counts and the pinned recording share the space right of the name,
+  // so the card does not leave that side empty.
+  .recent-donor-extras {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0.25rem;
+    margin-left: auto;
+    min-width: 0;
+    &:empty {
+      display: none;
+    }
   }
   .user-link {
     word-wrap: break-word;
