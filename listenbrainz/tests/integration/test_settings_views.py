@@ -7,8 +7,8 @@ from sqlalchemy import text
 import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 from listenbrainz.background.background_tasks import peek_task
-from listenbrainz.listenstore.timescale_listenstore import REDIS_USER_LISTEN_COUNT
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import IntegrationTestCase
 
 

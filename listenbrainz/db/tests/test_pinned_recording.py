@@ -13,15 +13,15 @@ import listenbrainz.db.pinned_recording as db_pinned_rec
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz import messybrainz as msb_db
 
 
-class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
+class PinnedRecDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.user = db_user.get_or_create(self.db_conn, 1, "test_user")
         self.followed_user_1 = db_user.get_or_create(self.db_conn, 2, "followed_user_1")
         self.followed_user_2 = db_user.get_or_create(self.db_conn, 3, "followed_user_2")
@@ -51,7 +51,7 @@ class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
 
     def tearDown(self):
         DatabaseTestCase.tearDown(self)
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
 
     def insert_test_data(self, user_id: int, limit: int = 4):
         """Inserts test data into the database.
@@ -110,7 +110,7 @@ class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
             }
         ]
 
-        msids = msb_db.insert_all_in_transaction(self.ts_conn, recordings)
+        msids = msb_db.insert_all_in_transaction(self.listens_conn, recordings)
 
         query = """
                 INSERT INTO mapping.mb_metadata_cache
@@ -160,7 +160,7 @@ class PinnedRecDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
             )
 
         pins = db_pinned_rec.get_pin_history_for_user(self.db_conn, self.user["id"], 5, 0)
-        pins_with_metadata = fetch_track_metadata_for_items(self.ts_conn, self.listens_conn, pins)
+        pins_with_metadata = fetch_track_metadata_for_items(self.listens_conn, pins)
 
         received = [x.dict() for x in pins_with_metadata]
         # pinned recs returned in reverse order of submitted because order newest to oldest

@@ -21,10 +21,9 @@ from listenbrainz.db.exceptions import DatabaseException
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
 from listenbrainz.db.pinned_recording import get_current_pin_for_users
 from listenbrainz.domain.musicbrainz import MusicBrainzService
-from listenbrainz.webserver import flash, db_conn, meb_conn, ts_conn, listens_conn
+from listenbrainz.webserver import flash, db_conn, meb_conn, listens_conn, listenstore_connection
 from listenbrainz.webserver.decorators import web_listenstore_needed
 from listenbrainz.webserver.redis_connection import _redis
-from listenbrainz.webserver.timescale_connection import _ts
 from listenbrainz.webserver.views.status_api import get_service_status
 from listenbrainz.webserver.views.user_timeline_event_api import get_feed_events_for_user
 
@@ -82,9 +81,9 @@ def favicon():
 
 @index_bp.post("/")
 def index():
-    if _ts:
+    if listenstore_connection.store:
         try:
-            listen_count = _ts.get_total_listen_count()
+            listen_count = listenstore_connection.store.get_total_listen_count()
         except Exception as e:
             current_app.logger.error('Error while trying to get total listen count: %s', str(e))
             listen_count = 0
@@ -111,7 +110,7 @@ def index():
 @web_listenstore_needed
 def current_status():
     service_status = get_service_status()
-    listen_count = _ts.get_total_listen_count()
+    listen_count = listenstore_connection.store.get_total_listen_count()
     try:
         user_count = format(int(_get_user_count()), ',d')
     except DatabaseException as e:
@@ -164,7 +163,7 @@ def recent_listens():
             "listened_at_iso": listen.timestamp.isoformat() + "Z",
         })
 
-    listen_count = _ts.get_total_listen_count()
+    listen_count = listenstore_connection.store.get_total_listen_count()
     try:
         user_count = format(int(_get_user_count()), ',d')
     except DatabaseException as e:
@@ -188,7 +187,7 @@ def recent_listens():
     if donor_ids:
         pinned_recordings = get_current_pin_for_users(db_conn, donor_ids)
         if pinned_recordings:
-            pinned_recordings_metadata = fetch_track_metadata_for_items(ts_conn, listens_conn, pinned_recordings)
+            pinned_recordings_metadata = fetch_track_metadata_for_items(listens_conn, pinned_recordings)
             # Map recordings by user_id for quick lookup
             pinned_recordings_data = {recording.user_id: dict(recording) for recording in pinned_recordings_metadata}
 
@@ -319,7 +318,6 @@ def _get_user_count():
 def _get_user_count_evolution():
     user_count_evolution_key = "{}.{}".format(STATS_PREFIX, 'user_count_evolution')
     user_count_evolution = cache.get(user_count_evolution_key, decode=True)
-    user_count_evolution = None
     if user_count_evolution:
         return user_count_evolution
     else:

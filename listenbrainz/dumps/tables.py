@@ -43,13 +43,11 @@ PUBLIC_TABLES_DUMP = DumpTablesCollection(
     ]
 )
 
-# the mapping tables live in the listens database but are still dumped in the timescale dump
-# under their old file names, to keep the dump format unchanged.
-PUBLIC_TABLES_TIMESCALE_DUMP = DumpTablesCollection(
-    engine_name=DumpEngineName.ts,
+# Keep the filenames inside the mapping archive stable for existing dump importers.
+PUBLIC_TABLES_MAPPING_DUMP = DumpTablesCollection(
+    engine_name=DumpEngineName.listens,
     tables=[
-        DumpTable(table_name=Identifier("mapping", "mbid_mapping_metadata"), filename="mbid_mapping_metadata",
-                  engine_name=DumpEngineName.listens, columns=(
+        DumpTable(table_name=Identifier("mapping", "mbid_mapping_metadata"), filename="mbid_mapping_metadata", columns=(
             "artist_credit_id",
             "recording_mbid",
             "release_mbid",
@@ -59,16 +57,14 @@ PUBLIC_TABLES_TIMESCALE_DUMP = DumpTablesCollection(
             "recording_name",
             "last_updated",
         )),
-        DumpTable(table_name=Identifier("mapping", "mbid_mapping"), filename="mbid_mapping",
-                  engine_name=DumpEngineName.listens, columns=(
+        DumpTable(table_name=Identifier("mapping", "mbid_mapping"), filename="mbid_mapping", columns=(
             "recording_msid",
             "recording_mbid",
             "match_type",
             "last_updated",
             "check_again",
         )),
-        DumpTable(table_name=Identifier("mapping", "mbid_manual_mapping"), filename="mbid_manual_mapping",
-                  engine_name=DumpEngineName.listens, columns=(
+        DumpTable(table_name=Identifier("mapping", "mbid_manual_mapping"), filename="mbid_manual_mapping", columns=(
             "id",
             "recording_msid",
             "recording_mbid",
@@ -208,6 +204,12 @@ PRIVATE_TABLES = DumpTablesCollection(
         DumpTable(table_name=Identifier("playlist", "playlist_collaborator"), columns=(
             "playlist_id",
             "collaborator_id"
+        )),
+        DumpTable(table_name=Identifier("playlist", "playlist_tag"), columns=(
+            "id",
+            "playlist_id",
+            "tag",
+            "created",
         ))
     ]
 )

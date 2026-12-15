@@ -7,10 +7,10 @@ import orjson
 
 class ListenTestCase(unittest.TestCase):
 
-    def test_from_timescale(self):
-        """ Test for the from_timescale method """
+    def test_from_db_row(self):
+        """ Test for the from_db_row method """
 
-        timescale_row = {
+        listen_row = {
             "listened_at": 1525557084,
             "created": 1525557084,
             "user_name": "iliekcomputers",
@@ -35,35 +35,35 @@ class ListenTestCase(unittest.TestCase):
             }
         }
 
-        listen = Listen.from_timescale(**timescale_row)
+        listen = Listen.from_db_row(**listen_row)
 
         # Check user name
-        self.assertEqual(listen.user_name, timescale_row['user_name'])
+        self.assertEqual(listen.user_name, listen_row['user_name'])
 
         # Check time stamp
-        ts = timescale_row['listened_at']
+        ts = listen_row['listened_at']
         self.assertEqual(listen.ts_since_epoch, ts)
 
         # Check artist mbids
-        self.assertEqual(listen.data['additional_info']['artist_mbids'], timescale_row['track_metadata']['additional_info']['artist_mbids'])
+        self.assertEqual(listen.data['additional_info']['artist_mbids'], listen_row['track_metadata']['additional_info']['artist_mbids'])
 
         # Check tags
-        self.assertEqual(listen.data['additional_info']['tags'], timescale_row['track_metadata']['additional_info']['tags'])
+        self.assertEqual(listen.data['additional_info']['tags'], listen_row['track_metadata']['additional_info']['tags'])
 
         # Check track name
-        self.assertEqual(listen.data['track_name'], timescale_row['track_metadata']['track_name'])
+        self.assertEqual(listen.data['track_name'], listen_row['track_metadata']['track_name'])
 
         # Check additional info
-        self.assertEqual(listen.data['additional_info']['best_song'], timescale_row['track_metadata']['additional_info']['best_song'])
+        self.assertEqual(listen.data['additional_info']['best_song'], listen_row['track_metadata']['additional_info']['best_song'])
 
-        self.assertEqual(listen.data['track_name'], timescale_row['track_metadata']['track_name'])
+        self.assertEqual(listen.data['track_name'], listen_row['track_metadata']['track_name'])
 
         # make sure additional info does not contain stuff like artist names, track names
         self.assertNotIn('track_name', listen.data['additional_info'])
         self.assertNotIn('artist_name', listen.data['additional_info'])
         self.assertNotIn('release_name', listen.data['additional_info'])
 
-    def test_to_timescale(self):
+    def test_to_db_row(self):
         listen = Listen(
             timestamp=int(time.time()),
             user_name='testuser',
@@ -78,7 +78,7 @@ class ListenTestCase(unittest.TestCase):
             }
         )
 
-        listened_at, user_id, recording_msid, data = listen.to_timescale()
+        listened_at, user_id, recording_msid, data = listen.to_db_row()
 
         # Check data is of type string
         self.assertIsInstance(data, str)

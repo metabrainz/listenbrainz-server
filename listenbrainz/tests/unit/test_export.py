@@ -24,7 +24,7 @@ class ExportTimeRangesTestCase(TestCase):
         ), [])
 
     @mock.patch('listenbrainz.background.export.update_export_progress')
-    @mock.patch('listenbrainz.background.export.timescale_connection._ts')
+    @mock.patch('listenbrainz.background.export.listenstore_connection.store')
     @mock.patch('listenbrainz.background.export.export_listens_for_time_range', return_value=1)
     def test_export_clamps_queries_to_user_history(self, export_range, store, update_progress):
         first = datetime(2022, 1, 15, tzinfo=timezone.utc)
@@ -42,7 +42,7 @@ class ExportTimeRangesTestCase(TestCase):
         self.assertEqual(export_range.call_args_list[-1].args[4], last)
 
     @mock.patch('listenbrainz.background.export.update_export_progress')
-    @mock.patch('listenbrainz.background.export.timescale_connection._ts')
+    @mock.patch('listenbrainz.background.export.listenstore_connection.store')
     @mock.patch('listenbrainz.background.export.export_listens_for_time_range')
     def test_export_skips_queries_when_range_does_not_overlap(self, export_range, store, update_progress):
         store.get_timestamps_for_user.return_value = (

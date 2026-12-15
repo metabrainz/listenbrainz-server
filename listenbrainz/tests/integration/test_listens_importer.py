@@ -11,6 +11,7 @@ from unittest import mock
 from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
+from listenbrainz.background.listens_importer.listenbrainz import ListenBrainzListensImporter
 from listenbrainz.background.listens_importer.storage import cleanup_import_files
 from listenbrainz.background.migrate_imports import FILE_MISSING_PROGRESS, migrate_imports
 from listenbrainz.db import background
@@ -71,8 +72,8 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         expires = now + timedelta(days=365)
 
         from listenbrainz.metadata_cache.store import insert
-        insert(self.ts_conn.connection.cursor(), "spotify_cache", album, now, expires)
-        self.ts_conn.connection.commit()
+        insert(self.listens_conn.connection.cursor(), "spotify_cache", album, now, expires)
+        self.listens_conn.connection.commit()
 
     def create_empty_zip(self):
         return self.create_zip("empty.zip", [])
@@ -509,6 +510,18 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(metadata["attempted_count"], 15)
         self.assertEqual(metadata["detailed_message"], "Discarded: 12 manually skipped or interrupted, 1 incognito mode")
 
+
+    def test_parse_listenbrainz_removes_recording_msids(self):
+        with open(self.path_to_data_file("listenbrainz_listens.jsonl")) as f:
+            batch = [json.loads(line) for line in f]
+
+        importer = ListenBrainzListensImporter(self.db_conn, self.listens_conn)
+        listens = importer.parse_listen_batch(batch)
+
+        self.assertEqual(len(listens), 2)
+        for listen in listens:
+            self.assertNotIn("recording_msid", listen)
+            self.assertNotIn("recording_msid", listen["track_metadata"])
 
     def test_import_listenbrainz(self):
         data = {

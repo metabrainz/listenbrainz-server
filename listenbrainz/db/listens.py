@@ -2,7 +2,9 @@
 
 import logging
 import time
-from typing import Optional, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Callable, Iterator, Optional, Sequence
 
 import psycopg2
 import sqlalchemy
@@ -17,13 +19,26 @@ logger = logging.getLogger(__name__)
 engine: Optional[sqlalchemy.engine.Engine] = None
 
 
+INSERT_LISTEN_TEMPLATE = "(%s::timestamptz, %s::timestamptz, %s::integer, %s::uuid, %s::jsonb, %s::text)"
 INSERT_LISTENS_QUERY = """
-    WITH inserted AS (
+    WITH batch (listened_at, created, user_id, recording_msid, data, user_name) AS (
+        VALUES %s
+    ), inserted AS (
         INSERT INTO listen (listened_at, created, user_id, recording_msid, data)
-             VALUES %s
+             SELECT listened_at, created, user_id, recording_msid, data FROM batch
         ON CONFLICT (user_id, listened_at, recording_msid)
           DO NOTHING
-          RETURNING listened_at, user_id, recording_msid
+          RETURNING listened_at, created, user_id, recording_msid, data
+    ), events AS (
+        INSERT INTO listen_event_outbox(kind, payload)
+             SELECT 'insert', jsonb_build_object(
+                        'timestamp', floor(extract(epoch FROM listened_at))::bigint,
+                        'listened_at_us', (extract(epoch FROM listened_at) * 1000000)::bigint,
+                        'created_us', (extract(epoch FROM created) * 1000000)::bigint,
+                        'user_id', user_id, 'user_name', user_name,
+                        'recording_msid', recording_msid, 'track_metadata', data)
+               FROM inserted
+               JOIN (SELECT DISTINCT user_id, user_name FROM batch) names USING (user_id)
     ), counts AS (
         INSERT INTO listen_user_metadata AS lum (user_id, count, min_listened_at, max_listened_at)
              SELECT user_id, count(*), min(listened_at), max(listened_at)
@@ -134,7 +149,7 @@ def init_db_connection(connect_str, poolclass=NullPool, **engine_kwargs):
             time.sleep(2)
 
 
-def insert(rows: Sequence[tuple]) -> list[tuple]:
+def insert(rows: Sequence[tuple], user_names: dict[int, str] | None = None) -> list[tuple]:
     """Insert listens and update their users' counts and timestamp bounds atomically.
 
     Returns (listened_at, user_id, recording_msid) of the newly inserted listens,
@@ -157,6 +172,7 @@ def insert(rows: Sequence[tuple]) -> list[tuple]:
     if engine is None:
         raise RuntimeError("Listens database is required for ingestion")
 
+    user_names = user_names or {}
     inserted = []
     connection = engine.raw_connection()
     try:
@@ -165,8 +181,11 @@ def insert(rows: Sequence[tuple]) -> list[tuple]:
                 inserted.extend(execute_values(
                     cursor,
                     INSERT_LISTENS_QUERY,
-                    chunk,
-                    template="(%s::timestamptz, %s::timestamptz, %s::integer, %s::uuid, %s::jsonb)",
+                    [
+                        (listened_at, created, user_id, recording_msid, data, user_names.get(user_id))
+                        for listened_at, created, user_id, recording_msid, data in chunk
+                    ],
+                    template=INSERT_LISTEN_TEMPLATE,
                     page_size=len(chunk),
                     fetch=True,
                 ))
@@ -225,6 +244,7 @@ def delete_pending_listens() -> list[int]:
                  WHERE l.user_id = p.user_id
                    AND l.listened_at = p.listened_at
                    AND l.recording_msid = p.recording_msid
+                   AND (p.listen_created IS NULL OR p.listen_created = l.created)
              RETURNING l.user_id, l.listened_at, l.recording_msid, l.created
             ), counts AS (
            INSERT INTO listen_user_metadata AS lum (user_id, count)
@@ -238,16 +258,27 @@ def delete_pending_listens() -> list[int]:
              RETURNING user_id
             ), marked AS (
                 UPDATE listen_delete_metadata d
-                   SET status = CASE WHEN COALESCE(l.created, p.listen_created) IS NULL
+                   SET status = CASE WHEN COALESCE(p.listen_created, l.created) IS NULL
                                      THEN 'invalid' ELSE 'complete'
                                 END::listen_delete_metadata_status_enum
-                     , listen_created = COALESCE(l.created, p.listen_created)
+                     , listen_created = COALESCE(p.listen_created, l.created)
                   FROM pending p
                   LEFT JOIN deleted l
                     ON l.user_id = p.user_id
                    AND l.listened_at = p.listened_at
                    AND l.recording_msid = p.recording_msid
                  WHERE d.id = p.id
+             RETURNING d.user_id, d.listened_at, d.recording_msid, d.listen_created
+            ), completed AS (
+                SELECT DISTINCT user_id, listened_at, recording_msid, listen_created
+                  FROM marked WHERE listen_created IS NOT NULL
+            ), events AS (
+                INSERT INTO listen_event_outbox(kind, payload)
+                     SELECT 'delete', jsonb_build_object(
+                         'user_id', user_id, 'recording_msid', recording_msid,
+                         'created_us', (extract(epoch FROM listen_created) * 1000000)::bigint,
+                         'listened_at_us', (extract(epoch FROM listened_at) * 1000000)::bigint)
+                       FROM completed
             )
             SELECT user_id FROM counts
         """)).scalars().all()
@@ -266,11 +297,11 @@ def delete_user(user_id: int, created, delete_metadata: bool = False):
     protocol of _refresh_listen_metadata and recount the remaining listens rather than
     relying on the old count, so this also repairs stale metadata. The lock waits for
     ingestion that committed during the delete, and the recount's fresh snapshot sees
-    it. Only listens created after the cutoff remain, usually making this cheaper than
-    a full-history recount. Refresh timestamp bounds in the same transaction so they
-    can shrink or become NULL when no listens remain.
+    it. Refresh timestamp bounds in the same transaction so they can shrink or become
+    NULL when no listens remain.
 
-    delete_metadata removes the metadata row instead, for account deletion.
+    For account deletion, delete all visible listens, widen the event cutoff to
+    include them, and remove the metadata row if the recount finds no listens.
     """
     if engine is None:
         raise RuntimeError("Listens database is required to record history deletions")
@@ -278,15 +309,31 @@ def delete_user(user_id: int, created, delete_metadata: bool = False):
     connection = engine.raw_connection()
     try:
         with connection.cursor() as cursor:
-            cursor.execute(DELETE_USER_LISTENS_QUERY, (user_id, created))
-            cursor.execute(
-                "INSERT INTO deleted_user_listen_history (user_id, max_created) VALUES (%s, %s)",
-                (user_id, created),
-            )
             if delete_metadata:
-                cursor.execute("DELETE FROM listen_user_metadata WHERE user_id = %s", (user_id,))
+                # Further submissions may have committed after the account deletion
+                # was requested. Include those rows in the downstream cutoff.
+                cursor.execute("""
+                    WITH removed AS (
+                        DELETE FROM listen WHERE user_id = %s RETURNING created
+                    )
+                    SELECT greatest(%s::timestamptz, max(created)) FROM removed
+                """, (user_id, created))
+                created = cursor.fetchone()[0]
             else:
-                _refresh_listen_metadata(cursor, [user_id])
+                cursor.execute(DELETE_USER_LISTENS_QUERY, (user_id, created))
+            cursor.execute("""
+                WITH history AS (
+                    INSERT INTO deleted_user_listen_history (user_id, max_created) VALUES (%s, %s)
+                    RETURNING user_id, max_created
+                )
+                INSERT INTO listen_event_outbox (kind, payload)
+                     SELECT 'delete_history', jsonb_build_object(
+                         'user_id', user_id, 'created_us', (extract(epoch FROM max_created) * 1000000)::bigint)
+                       FROM history
+            """, (user_id, created))
+            _refresh_listen_metadata(cursor, [user_id])
+            if delete_metadata:
+                cursor.execute("DELETE FROM listen_user_metadata WHERE user_id = %s AND count = 0", (user_id,))
         connection.commit()
     except Exception:
         connection.rollback()
@@ -314,6 +361,133 @@ def add_missing_to_listen_user_metadata(user_ids: Sequence[int]):
         raise
     finally:
         connection.close()
+
+
+@dataclass(frozen=True)
+class ListenKey:
+    """ The position of a listen in the order listens are paged through. created is only set when paging
+        by created. """
+    user_id: int
+    listened_at: datetime
+    recording_msid: str
+    created: Optional[datetime] = None
+
+    @classmethod
+    def from_row(cls, row) -> "ListenKey":
+        """ Get the key of a row selected by a page query, from its key_ columns. """
+        return cls(row["key_user_id"], row["key_listened_at"], str(row["key_recording_msid"]), row.get("key_created"))
+
+    def args(self) -> dict:
+        args = {
+            "after_user_id": self.user_id,
+            "after_listened_at": self.listened_at,
+            "after_recording_msid": self.recording_msid,
+        }
+        if self.created is not None:
+            args["after_created"] = self.created
+        return args
+
+
+# the key columns that page queries select in addition to the requested ones, to resume after the last row
+_PAGE_KEY_COLUMNS = "l.user_id AS key_user_id, l.listened_at AS key_listened_at, l.recording_msid AS key_recording_msid"
+
+
+def get_listen_partitions() -> list[str]:
+    """ Get the names of the partitions of the listen table, sorted, quoted where needed. """
+    query = """
+        SELECT inhrelid::regclass::TEXT AS partition
+          FROM pg_inherits
+         WHERE inhparent = 'listen'::regclass
+      ORDER BY partition
+    """
+    with engine.connect() as connection:
+        return connection.execute(sqlalchemy.text(query)).scalars().all()
+
+
+def partition_page_query(partition: str, select: str, where: str, after: Optional[ListenKey]) -> tuple[str, dict]:
+    """ Get a query for the next page of listens of a partition of the listen table and its args.
+
+    Listens are paged through in the order of the partition's (user_id, listened_at DESC, recording_msid)
+    index, so a page reads a range of the index however many listens a user has. The query selects the
+    select columns of the listen table aliased l and the key_ columns, from listens matching the where
+    condition after the after key, at most :page_size of them, in that order. The rest of the user of the
+    after key and the users after it are selected by separate branches, because the index has mixed
+    directions and a single row comparison can not express it.
+
+    Args:
+        partition: the name of the partition, as returned by get_listen_partitions
+        select: the columns to select, of the listen table aliased l
+        where: an SQL condition on l, with bind parameters for the caller's args
+        after: the key of the last listen of the previous page, None for the first page
+    """
+    order_by = "ORDER BY l.user_id, l.listened_at DESC, l.recording_msid"
+
+    def branch(condition):
+        return f"""
+            SELECT {select}, {_PAGE_KEY_COLUMNS}
+              FROM {partition} l
+             WHERE ({where})
+               AND {condition}
+                   {order_by}
+             LIMIT :page_size
+        """
+
+    if after is None:
+        return branch("TRUE"), {}
+
+    # ORDER BY sorts results but does not locate the next page. These disjoint branches express
+    # "after" for the mixed sort directions and let each range use the index instead of one OR filter.
+    branches = [
+        """l.user_id = :after_user_id
+       AND l.listened_at = :after_listened_at
+       AND l.recording_msid > CAST(:after_recording_msid AS UUID)""",
+        "l.user_id = :after_user_id AND l.listened_at < :after_listened_at",
+        "l.user_id > :after_user_id",
+    ]
+    query = " UNION ALL ".join(f"({branch(condition)})" for condition in branches) + """
+        ORDER BY key_user_id, key_listened_at DESC, key_recording_msid
+        LIMIT :page_size
+    """
+    return query, after.args()
+
+
+def created_page_query(select: str, where: str, after: Optional[ListenKey]) -> tuple[str, dict]:
+    """ Get a query for the next page of listens of the listen table in the order they were created
+    and its args. Like partition_page_query, but across all partitions and with a key_created column.
+    """
+    after_condition = "TRUE"
+    if after is not None:
+        after_condition = """(l.created, l.user_id, l.listened_at, l.recording_msid)
+                           > (:after_created, :after_user_id, :after_listened_at, CAST(:after_recording_msid AS UUID))"""
+    query = f"""
+        SELECT {select}, {_PAGE_KEY_COLUMNS}, l.created AS key_created
+          FROM listen l
+         WHERE ({where})
+           AND {after_condition}
+      ORDER BY l.created, l.user_id, l.listened_at, l.recording_msid
+         LIMIT :page_size
+    """
+    return query, after.args() if after is not None else {}
+
+
+def iter_listen_pages(page_size: int, page_query: Callable[[Optional[ListenKey]], tuple[str, dict]],
+                      args: dict) -> Iterator[list]:
+    """ Yield pages of rows, as mappings, of the query returned by page_query for the key of the last row
+    of the previous page, until a page has less than page_size rows. Each page is selected in its own
+    transaction, so neither memory nor transactions grow with the number of listens.
+    """
+    after = None
+    while True:
+        query, page_args = page_query(after)
+        with engine.connect() as connection:
+            rows = connection.execute(
+                sqlalchemy.text(query), {**args, **page_args, "page_size": page_size}
+            ).mappings().all()
+        if rows:
+            yield rows
+        if len(rows) < page_size:
+            return
+        after = ListenKey.from_row(rows[-1])
 
 
 def _refresh_listen_metadata(cursor, user_ids: Sequence[int]):

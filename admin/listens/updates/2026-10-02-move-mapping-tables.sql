@@ -1,4 +1,4 @@
--- Create the mapping tables that lived in Timescale's public schema in the mapping schema of the
+-- Create the mapping tables that lived in the source database's public schema in the mapping schema of the
 -- listens DB, without indexes so that the data can be copied in quickly. Then copy the data and run
 -- 2026-10-02-move-mapping-tables-indexes.sql.
 BEGIN;

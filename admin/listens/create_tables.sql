@@ -32,6 +32,15 @@ CREATE TABLE deleted_user_listen_history (
     max_created                 TIMESTAMP WITH TIME ZONE NOT NULL
 );
 
+-- Rows are published at least once. A broker failure never rolls back a listen.
+CREATE TABLE listen_event_outbox (
+    id              BIGINT GENERATED ALWAYS AS IDENTITY NOT NULL,
+    kind            TEXT NOT NULL CHECK (kind IN ('insert', 'delete', 'delete_history')),
+    payload         JSONB NOT NULL,
+    queued_at       TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    published_at    TIMESTAMPTZ
+);
+
 -- MBID mapping, MusicBrainz metadata caches and lookup indexes
 
 CREATE TABLE mapping.mbid_manual_mapping (
@@ -212,5 +221,272 @@ COMMENT ON TABLE mapping.background_worker_state IS 'This table is used by the m
 ALTER TABLE listen_delete_metadata
     ADD CONSTRAINT listen_delete_metadata_status_created_constraint
     CHECK ( status = 'invalid' OR status = 'pending' OR (status = 'complete' AND listen_created IS NOT NULL) );
+
+CREATE TABLE messybrainz.submissions (
+    id              INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    gid             UUID NOT NULL,
+    recording       TEXT NOT NULL,
+    artist_credit   TEXT NOT NULL,
+    release         TEXT,
+    track_number    TEXT,
+    duration        INTEGER,
+    submitted       TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE messybrainz.submissions_redirect (
+    duplicate_msid UUID NOT NULL,
+    original_msid UUID NOT NULL
+);
+
+CREATE TABLE popularity.recording (
+    recording_mbid          UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_recording (
+    recording_mbid          UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.artist (
+    artist_mbid             UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_artist (
+    artist_mbid             UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.release (
+    release_mbid            UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_release (
+    release_mbid            UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.release_group (
+    release_group_mbid      UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_release_group (
+    release_group_mbid      UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.top_recording (
+    artist_mbid             UUID NOT NULL,
+    recording_mbid          UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_top_recording (
+    artist_mbid             UUID NOT NULL,
+    recording_mbid          UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.top_release (
+    artist_mbid             UUID NOT NULL,
+    release_mbid            UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_top_release (
+    artist_mbid             UUID NOT NULL,
+    release_mbid            UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+
+CREATE TABLE popularity.top_release_group (
+    artist_mbid             UUID NOT NULL,
+    release_group_mbid      UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE popularity.mlhd_top_release_group (
+    artist_mbid             UUID NOT NULL,
+    release_group_mbid      UUID NOT NULL,
+    total_listen_count      INTEGER NOT NULL,
+    total_user_count        INTEGER NOT NULL
+);
+
+CREATE TABLE similarity.recording_dev (
+    mbid0 UUID NOT NULL,
+    mbid1 UUID NOT NULL,
+    metadata JSONB NOT NULL
+);
+
+CREATE TABLE similarity.recording (
+    mbid0 UUID NOT NULL,
+    mbid1 UUID NOT NULL,
+    score INT NOT NULL
+);
+
+CREATE TABLE similarity.artist_credit_mbids_dev (
+    mbid0 UUID NOT NULL,
+    mbid1 UUID NOT NULL,
+    metadata JSONB NOT NULL
+);
+
+
+CREATE TABLE similarity.artist_credit_mbids (
+    mbid0 UUID NOT NULL,
+    mbid1 UUID NOT NULL,
+    score INT NOT NULL
+);
+
+CREATE TABLE similarity.overhyped_artists (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    artist_mbid             UUID NOT NULL,
+    factor                  FLOAT
+);
+
+CREATE TABLE statistics.year_in_music_cover (
+    id                  INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    user_id             INTEGER NOT NULL,
+    year                SMALLINT NOT NULL,
+    caa_id              BIGINT,
+    caa_release_mbid    UUID
+);
+
+CREATE TABLE tags.lb_tag_radio (
+    tag                     TEXT NOT NULL,
+    recording_mbid          UUID NOT NULL,
+    tag_count               INTEGER NOT NULL,
+    percent                 DOUBLE PRECISION NOT NULL,
+    source                  lb_tag_radio_source_type_enum NOT NULL
+);
+
+CREATE TABLE spotify_cache.album (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    album_id                TEXT   NOT NULL,
+    name                    TEXT   NOT NULL,
+    type                    TEXT   NOT NULL,
+    release_date            TEXT   NOT NULL,
+    last_refresh            TIMESTAMP WITH TIME ZONE NOT NULL,
+    expires_at              TIMESTAMP WITH TIME ZONE NOT NULL,
+    data                    JSONB  NOT NULL
+);
+
+CREATE TABLE spotify_cache.artist (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    artist_id               TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    data                    JSONB NOT NULL
+);
+
+CREATE TABLE spotify_cache.track (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id                TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    track_number            INTEGER NOT NULL,
+    album_id                TEXT NOT NULL,
+    data                    JSONB NOT NULL
+);
+
+CREATE TABLE spotify_cache.rel_album_artist (
+    id              INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    album_id        TEXT NOT NULL,
+    artist_id       TEXT NOT NULL,
+    position        INTEGER NOT NULL
+);
+
+CREATE TABLE spotify_cache.rel_track_artist (
+    id              INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id        TEXT NOT NULL,
+    artist_id       TEXT NOT NULL,
+    position        INTEGER NOT NULL
+);
+
+CREATE TABLE apple_cache.album (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    album_id                TEXT   NOT NULL,
+    name                    TEXT   NOT NULL,
+    type                    TEXT   NOT NULL,
+    release_date            TEXT   NOT NULL,
+    last_refresh            TIMESTAMP WITH TIME ZONE NOT NULL,
+    expires_at              TIMESTAMP WITH TIME ZONE NOT NULL,
+    data                    JSONB  NOT NULL
+);
+
+CREATE TABLE apple_cache.artist (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    artist_id               TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    data                    JSONB NOT NULL
+);
+
+CREATE TABLE apple_cache.track (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id                TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    track_number            INTEGER NOT NULL,
+    album_id                TEXT NOT NULL,
+    data                    JSONB NOT NULL
+);
+
+CREATE TABLE apple_cache.rel_album_artist (
+    id              INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    album_id        TEXT NOT NULL,
+    artist_id       TEXT NOT NULL,
+    position        INTEGER NOT NULL
+);
+
+CREATE TABLE apple_cache.rel_track_artist (
+    id              INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id        TEXT NOT NULL,
+    artist_id       TEXT NOT NULL,
+    position        INTEGER NOT NULL
+);
+
+CREATE TABLE soundcloud_cache.artist (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    artist_id               TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    data                    JSONB NOT NULL
+);
+
+CREATE TABLE soundcloud_cache.track (
+    id                      INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id                TEXT NOT NULL,
+    name                    TEXT NOT NULL,
+    artist_id               TEXT NOT NULL,
+    release_year            INTEGER,
+    release_month           INTEGER,
+    release_day             INTEGER,
+    data                    JSONB NOT NULL
+);
+
+
+CREATE TABLE internetarchive_cache.track (
+    id            INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
+    track_id      TEXT UNIQUE NOT NULL,
+    name          TEXT NOT NULL,
+    artist        TEXT[] NOT NULL,
+    album         TEXT,
+    stream_urls   TEXT[] NOT NULL,
+    artwork_url   TEXT,
+    data          JSONB NOT NULL,
+    last_updated  TIMESTAMPTZ DEFAULT NOW()
+);
 
 COMMIT;

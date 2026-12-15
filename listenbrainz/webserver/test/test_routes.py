@@ -1,5 +1,28 @@
-from listenbrainz.webserver import API_PREFIX
+from unittest import TestCase
+
+from werkzeug.exceptions import NotFound
+
+from listenbrainz.webserver import API_PREFIX, create_api_app, create_web_app
 from listenbrainz.webserver.testing import ServerTestCase
+
+
+class ProductionRoutesTestCase(TestCase):
+
+    def test_web_app_route_registration(self):
+        routes = create_web_app(debug=False).url_map.bind('localhost')
+
+        endpoint, _ = routes.match('/', method='GET')
+        self.assertEqual(endpoint, 'index.index_pages')
+        with self.assertRaises(NotFound):
+            routes.match(f'{API_PREFIX}/submit-listens', method='POST')
+
+    def test_api_app_route_registration(self):
+        routes = create_api_app(debug=False).url_map.bind('localhost')
+
+        endpoint, _ = routes.match(f'{API_PREFIX}/submit-listens', method='POST')
+        self.assertEqual(endpoint, 'api_v1.submit_listen')
+        with self.assertRaises(NotFound):
+            routes.match('/', method='GET')
 
 
 class RoutesTestCase(ServerTestCase):

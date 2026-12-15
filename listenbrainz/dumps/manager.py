@@ -61,7 +61,7 @@ def create_mbcanonical(location, use_lb_conn):
     These tables are created by the mapping `canonical-data` management command.
 
     - If canonical-data is called with --use-lb-conn then the canonical metadata and recording redirect tables will
-      be in the listenbrainz timescale database connection
+      be in the listenbrainz listens database connection
     - If called with --use-mb-conn then all tables will be in the musicbrainz database connection.
     - The canonical release redirect table will always be in the musicbrainz database connection.
     """
@@ -181,11 +181,8 @@ def create_full(location: str, threads: int, dump_id: int, do_listen_dump: bool,
         with open(os.path.join(dump_path, "DUMP_ID.txt"), "w") as f:
             f.write("%s %s full\n" % (end_time.strftime('%Y%m%d-%H%M%S'), dump_id))
 
-        # TODO: reinstate the cleanup once the listens migration to the new listens database is
-        #  done. The listen_delete_metadata / deleted_user_listen_history rows are needed to replay
-        #  deletes against the new database until then.
-        # if do_spark_dump:
-        #     ls.cleanup_listen_delete_metadata()
+        if do_spark_dump:
+            ls.cleanup_listen_delete_metadata()
 
 
 @cli.command(name="create_db_dump")
@@ -199,22 +196,23 @@ def create_full(location: str, threads: int, dump_id: int, do_listen_dump: bool,
               help="the ID of the ListenBrainz data dump")
 @click.option('--postgres/--no-postgres', 'do_db_dump', type=bool, default=True,
               help="If True, make a public/private postgres dump")
-@click.option('--timescale/--no-timescale', 'do_timescale_dump', type=bool, default=True,
-              help="If True, make a public timescale dump")
+@click.option('--mapping/--no-mapping', 'do_mapping_dump', type=bool, default=True,
+              help="If True, make a public mapping dump")
 @click.option("--location-temp", "-lt", default=None,
               help="path to directory to use for creating necessary temporary files during dumps.")
 @click.option("--location-private-temp", "-lpt", default=None,
               help="path to directory to use for creating necessary temporary files during private dumps.")
 def create_db_dump(location: str, location_private: str, threads: int, dump_id: int, do_db_dump: bool,
-                   do_timescale_dump: bool, location_temp: str = None, location_private_temp: str = None):
-    """ Create a dump of the public and private data in the postgres and timescale databases.
+                   do_mapping_dump: bool, location_temp: str = None, location_private_temp: str = None):
+    """ Create public and private dumps of the main Postgres database, and a public dump of
+    mapping tables from the listens database.
 
         The listens, spark and statistics dumps are created separately by the create_full command.
     """
     app = create_app(bypass_pgbouncer=True)
     with app.app_context():
-        if not do_db_dump and not do_timescale_dump:
-            current_app.logger.error("Nothing to dump, both postgres and timescale dumps are disabled")
+        if not do_db_dump and not do_mapping_dump:
+            current_app.logger.error("Nothing to dump, both postgres and mapping dumps are disabled")
             sys.exit(-1)
         if do_db_dump:
             if not location_private:
@@ -258,8 +256,8 @@ def create_db_dump(location: str, location_private: str, threads: int, dump_id: 
         if do_db_dump:
             dump_database("postgres", locations, end_time, threads)
             expected_num_dumps += 1
-        if do_timescale_dump:
-            dump_database("timescale", locations, end_time, threads)
+        if do_mapping_dump:
+            dump_database("mapping", locations, end_time, threads)
             expected_num_dumps += 1
 
         try:
@@ -427,22 +425,22 @@ def create_sample(location, threads):
               help="the path to the ListenBrainz private dump to be imported")
 @click.option('--public-archive', '-pu', default=None, required=False,
               help="the path to the ListenBrainz public dump to be imported")
-@click.option('--public-timescale-archive', default=None, required=False,
-              help="the path to the ListenBrainz public timescale dump to be imported")
+@click.option('--public-mapping-archive', default=None, required=False,
+              help="the path to the ListenBrainz public mapping dump to be imported")
 @click.option('--listen-archive', '-l', default=None, required=False,
               help="the path to the ListenBrainz listen dump archive to be imported")
 @click.option('--sample-archive', '-s', default=None, required=False,
               help="the path to the ListenBrainz sample dump archive to be imported")
 @click.option('--threads', '-t', type=int, default=DUMP_DEFAULT_THREAD_COUNT,
               help="the number of threads to use during decompression, defaults to 1")
-def import_dump(private_archive, public_archive, public_timescale_archive,
+def import_dump(private_archive, public_archive, public_mapping_archive,
                 listen_archive, sample_archive, threads):
     """ Import a ListenBrainz dump into the database.
 
     Args:
         private_archive (str): the path to the ListenBrainz private dump to be imported
         public_archive (str): the path to the ListenBrainz public dump to be imported
-        public_timescale_archive (str): the path to the ListenBrainz public timescale dump to be imported
+        public_mapping_archive (str): the path to the ListenBrainz public mapping dump to be imported
         listen_archive (str): the path to the ListenBrainz listen dump archive to be imported
         sample_archive (str): the path to the ListenBrainz sample dump archive to be imported
         threads (int): the number of threads to use during decompression, defaults to 1
@@ -455,13 +453,13 @@ def import_dump(private_archive, public_archive, public_timescale_archive,
     """
     app = create_app(bypass_pgbouncer=True)
     with app.app_context():
-        if private_archive or public_archive or public_timescale_archive:
-            import_postgres_dump(private_archive, public_archive, public_timescale_archive,
+        if private_archive or public_archive or public_mapping_archive:
+            import_postgres_dump(private_archive, public_archive, public_mapping_archive,
                                  threads)
 
         if listen_archive:
-            from listenbrainz.webserver.timescale_connection import _ts as ls
-            ls.import_listens_dump(listen_archive, threads)
+            from listenbrainz.webserver.listenstore_connection import store
+            store.import_listens_dump(listen_archive, threads)
 
         if sample_archive:
             import_sample_data(sample_archive, threads)

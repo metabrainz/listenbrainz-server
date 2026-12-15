@@ -19,7 +19,6 @@ from sqlalchemy import text
 
 from listenbrainz import messybrainz
 from listenbrainz import db
-from listenbrainz.db import timescale
 from listenbrainz.db.model.user_timeline_event import RecordingRecommendationMetadata
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 
@@ -52,8 +51,8 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         """
         self.listens_conn.execute(text(query))
         self.listens_conn.commit()
-        msid = messybrainz.submit_recording(self.ts_conn, "Strangers", "Portishead", "Dummy", None, 291160)
-        self.ts_conn.commit()
+        msid = messybrainz.submit_recording(self.listens_conn, "Strangers", "Portishead", "Dummy", None, 291160)
+        self.listens_conn.commit()
         return msid
 
     def create_and_follow_user(self, user: int, mb_row_id: int, name: str) -> dict:
@@ -132,8 +131,7 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
-        # This sleep allows for the timescale subscriber to take its time in getting
-        # the listen submitted from redis and writing it to timescale.
+        # Wait for the listen writer to persist the submission.
         time.sleep(2)
 
         response = self.client.get(
@@ -213,8 +211,7 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
-        # This sleep allows for the timescale subscriber to take its time in getting
-        # the listen submitted from redis and writing it to timescale.
+        # Wait for the listen writer to persist the submission.
         time.sleep(2)
 
         response = self.client.get(

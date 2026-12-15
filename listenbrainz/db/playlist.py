@@ -1,6 +1,6 @@
 import collections
 import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 
 import sqlalchemy
@@ -19,6 +19,16 @@ TROI_BOT_DEBUG_USER_ID = 19055
 LISTENBRAINZ_USER_ID = 23944
 DELETED_USER_ID = 2615344
 DELETED_USER_NAME = "deleted_lb_user"
+
+SEARCH_PLAYLIST_SORTS = {
+    "relevance": "mp.name_similarity DESC, mp.description_similarity DESC",
+    "dateCreated": "pl.created DESC",
+    "dateUpdated": "pl.last_updated DESC NULLS LAST, pl.created DESC",
+    "title": "pl.name ASC",
+    "creator": "pl.creator_id ASC",
+}
+MAX_PLAYLIST_TAG_LENGTH = 40
+MAX_TAGS_PER_PLAYLIST = 50
 
 # These are the recommendation troi patches that we showcase on the recommendations page for each user
 RECOMMENDATION_PATCHES = (
@@ -94,11 +104,16 @@ def get_by_mbid(db_conn, playlist_id: str, load_recordings: bool = True) -> Opti
     collaborator_ids_list = playlist_collaborator_ids.get(obj['id'], [])
     obj['collaborator_ids'] = collaborator_ids_list
     obj['collaborators'] = get_collaborators_names_from_ids(db_conn, collaborator_ids_list)
+
+    tags_map = get_tags_for_playlists(db_conn, [obj['id']])
+    obj['tags'] = tags_map.get(obj['id'], [])
+
     return model_playlist.Playlist.parse_obj(obj)
 
 
 def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
-                           load_recordings: bool = False, count: int = 0, offset: int = 0):
+                           load_recordings: bool = False, count: int = 0, offset: int = 0,
+                           tags: Optional[List[str]] = None, include_tags: bool = False):
     """Get all playlists that a user created
 
     Arguments:
@@ -125,7 +140,9 @@ def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
     if not include_private:
         where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -139,6 +156,7 @@ def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
          WHERE pl.creator_id = :creator_id
@@ -148,7 +166,9 @@ def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
         OFFSET :offset""")
 
     result = db_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, result, load_recordings)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Now fetch the count of playlists
     params = {"creator_id": user_id}
@@ -156,10 +176,15 @@ def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
     if not include_private:
         where_public = "AND public = :public"
         params["public"] = True
-    query = text(f"""SELECT COUNT(*)
-                       FROM playlist.playlist
-                      WHERE creator_id = :creator_id
-                           {where_public}""")
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
+    query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
+        SELECT COUNT(*)
+          FROM playlist.playlist pl
+               {tag_join}
+         WHERE pl.creator_id = :creator_id
+               {where_public}
+    """)
     count = db_conn.execute(query, params).fetchone()[0]
 
     return playlists, count
@@ -203,7 +228,7 @@ def get_recommendation_playlists_for_user(db_conn, user_id: int):
     return playlists
 
 
-def _playlist_resultset_to_model(db_conn, result, load_recordings):
+def _playlist_resultset_to_model(db_conn, result, load_recordings, include_tags: bool = False):
     """Parse the result of an sql query to get playlists
 
     Fill in related data (username, created_for username) and collaborators
@@ -244,12 +269,191 @@ def _playlist_resultset_to_model(db_conn, result, load_recordings):
         for p in playlists:
             p.collaborator_ids = playlist_collaborator_ids.get(p.id, [])
             p.collaborators = get_collaborators_names_from_ids(db_conn, p.collaborator_ids)
+        if include_tags:
+            playlist_tags = get_tags_for_playlists(db_conn, playlist_ids)
+            for p in playlists:
+                p.tags = playlist_tags.get(p.id, [])
 
     return playlists
 
 
+def _metadata_for_db(metadata: Optional[dict]) -> str:
+    """Tags live in playlist.playlist_tag, so they are never stored in additional_metadata."""
+    if isinstance(metadata, dict):
+        metadata = {k: v for k, v in metadata.items() if k != "tags"}
+    return orjson.dumps(metadata or {}).decode("utf-8")
+
+
+def normalize_playlist_tag(tag: str) -> Optional[str]:
+    if tag is None:
+        return None
+    tag = " ".join(tag.strip().split()).lower()
+    if not tag:
+        return None
+    if len(tag) > MAX_PLAYLIST_TAG_LENGTH:
+        return None
+    return tag
+
+
+def _normalize_playlist_tags(tags: Optional[List[str]]) -> List[str]:
+    if not tags:
+        return []
+    normalized = []
+    for tag in tags:
+        n = normalize_playlist_tag(tag)
+        if n:
+            normalized.append(n)
+    # preserve order but remove duplicates
+    return list(dict.fromkeys(normalized))
+
+
+def _validate_playlist_tags(tags: List[str]) -> List[str]:
+    """Normalize tags for storage, raising ValueError for an empty list, empty tags or tags that are too long."""
+    if not tags:
+        raise ValueError("No valid tags submitted.")
+    normalized = []
+    for tag in tags:
+        n = normalize_playlist_tag(tag)
+        if n is None:
+            if not tag.strip():
+                raise ValueError("Tag values cannot be empty.")
+            raise ValueError("Please keep tag length to %d characters or less." % MAX_PLAYLIST_TAG_LENGTH)
+        normalized.append(n)
+    return list(dict.fromkeys(normalized))
+
+
+def _build_tag_filter(tags: Optional[List[str]], params: dict):
+    normalized = _normalize_playlist_tags(tags)
+    if not normalized:
+        return "", ""
+
+    params["tags"] = tuple(normalized)
+    params["tag_count"] = len(normalized)
+
+    cte_body = """tagged_playlists AS (
+        SELECT playlist_id
+          FROM playlist.playlist_tag
+         WHERE tag IN :tags
+      GROUP BY playlist_id
+        HAVING COUNT(DISTINCT tag) = :tag_count
+    )"""
+    join = "JOIN tagged_playlists tp ON tp.playlist_id = pl.id"
+    return cte_body, join
+
+
+def _assemble_with_clause(tag_cte_body: str = "", rest: Optional[str] = None) -> str:
+    parts = [p for p in (tag_cte_body, rest) if p]
+    if not parts:
+        return ""
+    return f"WITH {',\n'.join(parts)}\n"
+
+
+def add_tags_to_playlist(db_conn, playlist_id: int, tags: List[str]) -> int:
+    """Add tags to a playlist. Raises ValueError if a tag is invalid or the playlist would exceed
+    MAX_TAGS_PER_PLAYLIST tags."""
+    normalized = _validate_playlist_tags(tags)
+
+    # Lock the playlist row so concurrent additions see each other's tags when checking the limit.
+    # Every path below must commit or roll back to release it.
+    try:
+        db_conn.execute(
+            text("SELECT 1 FROM playlist.playlist WHERE id = :playlist_id FOR UPDATE"),
+            {"playlist_id": playlist_id},
+        )
+        existing_query = text("""
+            SELECT tag
+              FROM playlist.playlist_tag
+             WHERE playlist_id = :playlist_id
+        """)
+        existing_tags = {
+            row.tag for row in db_conn.execute(existing_query, {"playlist_id": playlist_id})
+        }
+        new_tags = [tag for tag in normalized if tag not in existing_tags]
+        if not new_tags:
+            db_conn.rollback()
+            return 0
+
+        if len(existing_tags) + len(new_tags) > MAX_TAGS_PER_PLAYLIST:
+            raise ValueError(
+                "Cannot add more than %d tags to a playlist." % MAX_TAGS_PER_PLAYLIST
+            )
+
+        query = text("""
+            INSERT INTO playlist.playlist_tag (playlist_id, tag)
+            SELECT :playlist_id, t.tag
+              FROM unnest(:tags) AS t(tag)
+            ON CONFLICT DO NOTHING
+        """)
+        result = db_conn.execute(query, {"playlist_id": playlist_id, "tags": new_tags})
+        db_conn.commit()
+        return result.rowcount or 0
+    except BaseException:
+        db_conn.rollback()
+        raise
+
+
+def remove_tag_from_playlist(db_conn, playlist_id: int, tag: str) -> int:
+    
+    tag = normalize_playlist_tag(tag)
+    if not tag:
+        return 0
+
+    query = text("""
+        DELETE FROM playlist.playlist_tag
+              WHERE playlist_id = :playlist_id
+                AND tag = :tag
+    """)
+    result = db_conn.execute(query, {"playlist_id": playlist_id, "tag": tag})
+    db_conn.commit()
+    return result.rowcount or 0
+
+
+def get_tags_for_playlists(db_conn, playlist_ids: List[int]) -> Dict[int, List[str]]:
+    if not playlist_ids:
+        return {}
+
+    query = text("""
+        SELECT playlist_id
+             , array_agg(tag ORDER BY tag) AS tags
+          FROM playlist.playlist_tag
+         WHERE playlist_id IN :playlist_ids
+      GROUP BY playlist_id
+    """)
+    result = db_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
+    ret: Dict[int, List[str]] = {}
+    for row in result.fetchall():
+        ret[row.playlist_id] = row.tags or []
+    return ret
+
+
+def get_tags_for_user(db_conn, user_id: int, include_private: bool = False,
+                      collaborated_only: bool = False):
+    """Tags on the user's own playlists, or on playlists they collaborate on, with playlist counts."""
+    if collaborated_only:
+        owner_filter = """JOIN playlist.playlist_collaborator pc
+            ON pl.id = pc.playlist_id
+         WHERE pc.collaborator_id = :user_id"""
+    else:
+        owner_filter = "WHERE pl.creator_id = :user_id"
+    where_public = "" if include_private else "AND pl.public = true"
+    query = text(f"""
+        SELECT pt.tag
+             , COUNT(DISTINCT pt.playlist_id) AS count
+          FROM playlist.playlist_tag pt
+          JOIN playlist.playlist pl
+            ON pl.id = pt.playlist_id
+          {owner_filter}
+               {where_public}
+      GROUP BY pt.tag
+      ORDER BY pt.tag
+    """)
+    rows = db_conn.execute(query, {"user_id": user_id}).mappings().all()
+    return [dict(r) for r in rows]
+
+
 def get_playlists_created_for_user(db_conn, user_id: int, load_recordings: bool = False,
-                                   count: int = 0, offset: int = 0):
+                                   count: int = 0, offset: int = 0, tags: Optional[List[str]] = None,
+                                   include_tags: bool = False):
     """Get all playlists that were created for a user by bots
 
     Arguments:
@@ -269,7 +473,9 @@ def get_playlists_created_for_user(db_conn, user_id: int, load_recordings: bool 
         count = None
 
     params = {"created_for_id": user_id, "count": count, "offset": offset}
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -283,6 +489,7 @@ def get_playlists_created_for_user(db_conn, user_id: int, load_recordings: bool 
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
          WHERE pl.created_for_id = :created_for_id
@@ -291,20 +498,28 @@ def get_playlists_created_for_user(db_conn, user_id: int, load_recordings: bool 
         OFFSET :offset""")
 
     result = db_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, result, load_recordings)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     params = {"created_for_id": user_id}
-    query = text(f"""SELECT COUNT(*)
-                       FROM playlist.playlist
-                      WHERE created_for_id = :created_for_id""")
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
+    query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
+        SELECT COUNT(*)
+          FROM playlist.playlist pl
+               {tag_join}
+         WHERE pl.created_for_id = :created_for_id
+    """)
     count = db_conn.execute(query, params).fetchone()[0]
 
     return playlists, count
 
 
 def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool = False,
-                                  load_recordings: bool = False, count: int = 0, offset: int = 0):
+                                  load_recordings: bool = False, count: int = 0, offset: int = 0,
+                                  tags: Optional[List[str]] = None, include_tags: bool = False):
     """Get playlists that this user doesn't own, but is a collaborator on.
     Playlists are ordered by creation date.
 
@@ -328,7 +543,9 @@ def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool =
     if not include_private:
         where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -342,6 +559,7 @@ def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool =
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
      LEFT JOIN playlist.playlist_collaborator
@@ -353,20 +571,25 @@ def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool =
         OFFSET :offset""")
 
     result = db_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, result, load_recordings)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     params = {"collaborator_id": user_id}
     where_public = ""
     if not include_private:
-        where_public = "AND playlist.public = :public"
+        where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = sqlalchemy.text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT COUNT(*)
-          FROM playlist.playlist
-     LEFT JOIN playlist.playlist_collaborator
-            ON playlist.playlist.id = playlist_collaborator.playlist_id
-         WHERE playlist.playlist_collaborator.collaborator_id = :collaborator_id
+          FROM playlist.playlist pl
+          {tag_join}
+          JOIN playlist.playlist_collaborator pc
+            ON pl.id = pc.playlist_id
+         WHERE pc.collaborator_id = :collaborator_id
                {where_public}
     """)
     count = db_conn.execute(query, params).fetchone()[0]
@@ -382,6 +605,10 @@ def search_playlists_for_user(
     offset: int = 0,
     viewer_id: Optional[int] = None,
     include_global: bool = False,
+    playlist_type: Optional[str] = None,
+    sort: str = "relevance",
+    tags: Optional[List[str]] = None,
+    include_tags: bool = False,
 ):
     """
     Search for playlists associated with a user by name or description.
@@ -398,12 +625,21 @@ def search_playlists_for_user(
             - If set to the same as ``user_id``, all associated playlists are visible.
         include_global: If True, also include all public playlists globally in addition to
             the user's associated playlists. Default: False.
+        playlist_type: Restrict which playlists are searched.
+            - ``None``: search playlists the user created, or collaborates on.
+            - ``"owned"``: search only playlists created by the user.
+            - ``"collaborative"``: search only playlists the user collaborates on.
+        sort: How to order search results. One of ``relevance``, ``dateCreated``,
+            ``dateUpdated``, ``title``, or ``creator``. Default: ``relevance``.
+        tags: If set, only return playlists that have all of the given tags .
 
     Returns:
         a tuple (playlists, total_playlists)
     """
     if count == 0:
         count = None
+
+    order_clause = SEARCH_PLAYLIST_SORTS.get(sort, SEARCH_PLAYLIST_SORTS["relevance"])
 
     params = {
         "query": query,
@@ -412,6 +648,7 @@ def search_playlists_for_user(
         "user_id": user_id,
         "viewer_id": viewer_id,
     }
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
 
     # When viewer_id = user_id, visibility is automatically satisfied for associated playlists
     # (if user is creator/collaborator/created_for, they can see it)
@@ -437,27 +674,39 @@ def search_playlists_for_user(
             )
         """
 
-    # Build the association condition: user's playlists OR (if include_global) all public playlists
-    global_condition = "OR pl.public = true" if include_global else ""
-    association_condition = f"""\
-        (
-            pl.creator_id = :user_id
-         OR pl.created_for_id = :user_id
-         OR EXISTS (
+    # Build the association condition based on the requested playlist type.
+    if playlist_type == "collaborative":
+        association_condition = """\
+            EXISTS (
                 SELECT 1
                   FROM playlist.playlist_collaborator pc_target
                  WHERE pc_target.playlist_id = pl.id
                    AND pc_target.collaborator_id = :user_id
-            ) {global_condition}
-        )
-    """
+            )
+        """
+    elif playlist_type == "owned":
+        association_condition = "pl.creator_id = :user_id"
+    else:
+        global_condition = "OR pl.public = true" if include_global else ""
+        association_condition = f"""\
+            (
+                pl.creator_id = :user_id
+             OR pl.created_for_id = :user_id
+             OR EXISTS (
+                    SELECT 1
+                      FROM playlist.playlist_collaborator pc_target
+                     WHERE pc_target.playlist_id = pl.id
+                       AND pc_target.collaborator_id = :user_id
+                ) {global_condition}
+            )
+        """
 
-    query = text(f"""
-    WITH candidate_playlists AS (
+    candidate_ctes = f"""candidate_playlists AS (
         SELECT pl.id
              , similarity(pl.name, :query) AS name_similarity
              , similarity(COALESCE(pl.description, ''), :query) AS description_similarity
           FROM playlist.playlist AS pl
+          {tag_join}
          WHERE {association_condition}
            AND {visibility_condition}
     ),
@@ -466,10 +715,10 @@ def search_playlists_for_user(
           FROM candidate_playlists
          WHERE name_similarity > 0.1
             OR description_similarity > 0.1
-         ORDER BY name_similarity DESC, description_similarity DESC
-         LIMIT :count
-        OFFSET :offset
-    )
+    )"""
+
+    query = text(f"""
+    {_assemble_with_clause(tag_cte_body, candidate_ctes)}
     SELECT pl.id
          , pl.mbid
          , pl.creator_id
@@ -489,21 +738,25 @@ def search_playlists_for_user(
         ON pl.id = mp.id
  LEFT JOIN playlist.playlist AS copy
         ON pl.copied_from_id = copy.id
-  ORDER BY mp.name_similarity DESC, mp.description_similarity DESC
+  ORDER BY {order_clause}
+     LIMIT :count
+    OFFSET :offset
     """)
 
     result = db_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, result, False)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, False, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     # Reuse the same visibility condition logic
     total_count = 0
-    query = text(f"""
-    WITH candidate_playlists AS (
+    candidate_count_cte = f"""candidate_playlists AS (
         SELECT pl.id
              , similarity(pl.name, :query) AS name_similarity
              , similarity(COALESCE(pl.description, ''), :query) AS description_similarity
           FROM playlist.playlist AS pl
+          {tag_join}
          WHERE {association_condition}
            AND {visibility_condition}
     )
@@ -511,7 +764,8 @@ def search_playlists_for_user(
       FROM candidate_playlists
      WHERE name_similarity > 0.1
         OR description_similarity > 0.1
-    """)
+    """
+    query = text(_assemble_with_clause(tag_cte_body, candidate_count_cte))
     result = db_conn.execute(query, params)
     row = result.fetchone()
     if row:
@@ -557,8 +811,6 @@ def search_playlist(db_conn, query: str, count: int = 0, offset: int = 0):
           FROM playlist.playlist AS pl
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
-     LEFT JOIN playlist.playlist_collaborator
-            ON pl.id = playlist_collaborator.playlist_id
         WHERE pl.public = true
     )
     SELECT *
@@ -580,10 +832,6 @@ def search_playlist(db_conn, query: str, count: int = 0, offset: int = 0):
         SELECT similarity(pl.name, :query) AS name_similarity
              , similarity(pl.description, :query) AS description_similarity
           FROM playlist.playlist AS pl
-     LEFT JOIN playlist.playlist AS copy
-            ON pl.copied_from_id = copy.id
-     LEFT JOIN playlist.playlist_collaborator
-            ON pl.id = playlist_collaborator.playlist_id
         WHERE pl.public = true
     )
     SELECT COUNT(*)
@@ -745,7 +993,7 @@ def create(db_conn, playlist: model_playlist.WritablePlaylist) -> model_playlist
     """)
     fields = playlist.dict(include={'creator_id', 'name', 'description', 'public',
                                     'copied_from_id', 'created_for_id'})
-    fields["additional_metadata"] = orjson.dumps(playlist.additional_metadata or {}).decode("utf-8")
+    fields["additional_metadata"] = _metadata_for_db(playlist.additional_metadata)
 
     # This code seems out of place for a create function, but in order to keep the deletion of
     # old collaborative playlists in the same transaction as creating new playlists, it needs to
@@ -830,7 +1078,7 @@ def update_playlist(db_conn, playlist: model_playlist.Playlist):
         'name': playlist.name,
         'description': playlist.description,
         'public': playlist.public,
-        'additional_metadata': orjson.dumps(playlist.additional_metadata or {}).decode('utf-8')
+        'additional_metadata': _metadata_for_db(playlist.additional_metadata)
     }
     db_conn.execute(query, params)
     # Unconditionally add collaborators, this allows us to delete all collaborators
@@ -867,7 +1115,10 @@ def copy_playlist(db_conn, playlist: model_playlist.Playlist, creator_id: int):
     newplaylist.collaborators = []
     # TODO: We need a copied_from_mbid (calculated) field in the playlist object so we can show the mbid in the ui
 
-    return create(db_conn, newplaylist)
+    copied = create(db_conn, newplaylist)
+    if playlist.tags:
+        add_tags_to_playlist(db_conn, copied.id, playlist.tags)
+    return copied
 
 
 def delete_playlist(db_conn, playlist: model_playlist.Playlist):

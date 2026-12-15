@@ -3,10 +3,10 @@ import sqlalchemy.exc
 import listenbrainz.db.mbid_manual_mapping as db_mbid_manual_mapping
 
 from listenbrainz.db.model.mbid_manual_mapping import MbidManualMapping
-from listenbrainz.db.testing import TimescaleTestCase
+from listenbrainz.db.testing import ListensDatabaseTestCase
 
 
-class MbidManualMappingDatabaseTestCase(TimescaleTestCase):
+class MbidManualMappingDatabaseTestCase(ListensDatabaseTestCase):
 
     def test_add_get_mapping(self):
         """Add and get a mapping"""
