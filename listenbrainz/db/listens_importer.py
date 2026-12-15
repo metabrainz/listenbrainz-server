@@ -108,12 +108,19 @@ def get_active_users_to_process(db_conn, service, exclude_error=False) -> list[d
 DEFAULT_CLAIM_TIMEOUT = timedelta(hours=12)
 
 def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
-                           claim_timeout: timedelta = DEFAULT_CLAIM_TIMEOUT) -> list[dict]:
+                           claim_timeout: timedelta = DEFAULT_CLAIM_TIMEOUT,
+                           dormant_after: Optional[timedelta] = None,
+                           dormant_delay: Optional[timedelta] = None) -> list[dict]:
     """ Claim a batch of users for import processing using SKIP LOCKED.
 
     Uses FOR UPDATE SKIP LOCKED so multiple workers safely distribute users.
     A claim expires after claim_timeout so crashed workers' users get
     auto-reclaimed.
+
+    Users are claimed least recently updated first. If dormant_after and dormant_delay
+    are given, users whose latest listen is older than dormant_after are ordered as if
+    they had been updated dormant_delay later than they were: they are still polled,
+    but users who are actively listening come around sooner.
     """
     filters = [
         "external_service_oauth.service = :service",
@@ -126,6 +133,21 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
         filters.append("(error IS NULL OR (error->>'retry')::boolean)")
     filter_str = " AND ".join(filters)
 
+    params = {
+        "service": service.value,
+        "batch_size": batch_size,
+        "claim_timeout": claim_timeout,
+    }
+    order_by = "listens_importer.last_updated"
+    if dormant_after is not None and dormant_delay is not None:
+        order_by = """listens_importer.last_updated + CASE
+                             WHEN listens_importer.latest_listened_at < now() - :dormant_after
+                             THEN :dormant_delay
+                             ELSE interval '0'
+                         END"""
+        params["dormant_after"] = dormant_after
+        params["dormant_delay"] = dormant_delay
+
     # Phase 1: claim — lock rows briefly, mark claimed_at, commit
     result = db_conn.execute(text(f"""
         WITH claimable AS (
@@ -136,7 +158,7 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
               JOIN listens_importer
                 ON listens_importer.external_service_oauth_id = external_service_oauth.id
              WHERE {filter_str}
-          ORDER BY listens_importer.last_updated ASC NULLS FIRST
+          ORDER BY {order_by} ASC NULLS FIRST
                  , listens_importer.latest_listened_at ASC NULLS FIRST
              LIMIT :batch_size
                FOR UPDATE OF listens_importer SKIP LOCKED
@@ -145,11 +167,7 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
            SET claimed_at = now()
          WHERE id IN (SELECT id FROM claimable)
      RETURNING id
-    """), {
-        "service": service.value,
-        "batch_size": batch_size,
-        "claim_timeout": claim_timeout,
-    })
+    """), params)
     claimed_ids = [row.id for row in result]
     db_conn.commit()
 
