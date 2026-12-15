@@ -167,6 +167,9 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.insert_listens([older])
         self.insert_deletions([dict(older, kind="delete")])
         self.insert_listens([first, second])
+        # Stats read the labels stored when the days were counted, not the caches.
+        for cache in ("artist_metadata_cache", "release_metadata_cache", "release_group_metadata_cache"):
+            self.client.command(f"TRUNCATE TABLE {cache}")
         for stat, field, expected in (("artists", "artist_name", "Canonical artist"),
                                       ("release_groups", "release_group_name", "Canonical album")):
             with self.subTest(stat=stat):
