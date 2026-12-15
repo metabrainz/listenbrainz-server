@@ -30,7 +30,7 @@ def get_listen_and_playlist_counts(user_ids):
     if not missing_ids:
         return counts
 
-    listen_counts = listenstore_connection._ts.get_listen_count_for_users(missing_ids)
+    listen_counts = listenstore_connection.store.get_listen_count_for_users(missing_ids)
     playlist_counts = db_playlist.get_playlist_count(db_conn, missing_ids)
     fetched = {user_id: [listen_counts.get(user_id, 0), playlist_counts.get(user_id, 0)]
                for user_id in missing_ids}
