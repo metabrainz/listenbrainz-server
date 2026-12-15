@@ -591,6 +591,19 @@
       color: var(--lb-text-muted) !important;
     }
 
+    // lobes5 gives <small> in h1-h3 a fixed dark colour (e.g. the track length on track pages)
+    h1,
+    h2,
+    h3,
+    .h1,
+    .h2,
+    .h3 {
+      small,
+      .small {
+        color: var(--lb-text-muted);
+      }
+    }
+
     // entity-pages.scss sets this link to $blue, which is unreadable on dark cards
     .review .review-card-footer .read-more-link {
       color: var(--bs-link-color);

@@ -177,7 +177,7 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
             raise ListenValidationError("JSON document must contain the key track_metadata"
                                         " at the top level.", listen)
 
-        if len(listen) > 2:
+        if set(listen) - {"listened_at", "track_metadata"}:
             raise ListenValidationError("JSON document may only contain listened_at and "
                                         "track_metadata top level keys", listen)
 
