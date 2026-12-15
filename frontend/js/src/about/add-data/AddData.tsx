@@ -83,6 +83,12 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://fooyin.org/">fooyin</a>
+          </em>
+          , a customisable music player
+        </li>
+        <li>
+          <em>
             <a href="https://github.com/Nokse22/high-tide">High Tide</a>
           </em>
           , a Linux client for the TIDAL streaming service
@@ -215,6 +221,12 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://codeberg.org/dergs/Tonearm">Tonearm</a>
+          </em>
+          , a native GTK client for the TIDAL streaming service
+        </li>
+        <li>
+          <em>
             <a href="https://www.videolan.org/vlc/">VLC</a>
           </em>
           , cross-platform multimedia player:{" "}
@@ -329,6 +341,12 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/Arthi-chaud/Meelo">Meelo</a>
+          </em>
+          , a self-hosted music server for music collectors
+        </li>
+        <li>
+          <em>
             <a href="https://mopidy.com/">Mopidy</a>
           </em>
           , an extensible music player written in Python:{" "}
@@ -388,6 +406,12 @@ export default function AddData() {
           </em>
           , a Mac menu bar utility for displaying the current track, submits
           Apple Music and Spotify listens
+        </li>
+        <li>
+          <em>
+            <a href="https://turntable.geopjr.dev/">Turntable</a>
+          </em>
+          , a Linux scrobbler for MPRIS enabled players
         </li>
         <li>
           <em>
