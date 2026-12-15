@@ -44,21 +44,28 @@ type Export = {
 };
 
 function formatFileSize(bytes: number): string {
-  const units = ["Bytes", "KB", "MB", "GB", "TB"];
-
-  if (bytes < 1024) {
-    return `${bytes} Bytes`;
-  }
+  const units: Intl.NumberFormatOptions["unit"][] = [
+    "byte",
+    "kilobyte",
+    "megabyte",
+    "gigabyte",
+    "terabyte",
+  ];
 
   let size = bytes;
   let unitIndex = 0;
 
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
+  while (size >= 1000 && unitIndex < units.length - 1) {
+    size /= 1000;
     unitIndex += 1;
   }
 
-  return `${size.toFixed(1)} ${units[unitIndex]}`;
+  return new Intl.NumberFormat(undefined, {
+    style: "unit",
+    unit: units[unitIndex],
+    unitDisplay: unitIndex === 0 ? "long" : "short",
+    maximumFractionDigits: 1,
+  }).format(size);
 }
 
 function renderExport(

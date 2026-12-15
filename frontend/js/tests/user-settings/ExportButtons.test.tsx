@@ -88,7 +88,7 @@ describe("Export date range", () => {
             created: "2026-01-01T00:00:00Z",
             start_time: null,
             end_time: null,
-            filesize: 12 * 1024 * 1024,
+            filesize: 12_500_000,
           },
         ]),
         { status: 200 }
@@ -99,7 +99,7 @@ describe("Export date range", () => {
     await userEvent.click(await screen.findByText("Details"));
 
     expect(screen.getByText("File size")).toBeVisible();
-    expect(screen.getByText("12.0 MB")).toBeVisible();
+    expect(screen.getByText("12.5 MB")).toBeVisible();
   });
   it("displays filesize in whole bytes when below 1024", async () => {
     fetchSpy.mockResolvedValueOnce(
@@ -122,7 +122,7 @@ describe("Export date range", () => {
     render(<ExportButtons />);
     await userEvent.click(await screen.findByText("Details"));
 
-    expect(screen.getByText("512 Bytes")).toBeVisible();
+    expect(screen.getByText("512 bytes")).toBeVisible();
   });
 
   it("hides filesize when it is null", async () => {
