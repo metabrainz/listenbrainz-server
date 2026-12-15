@@ -50,6 +50,9 @@ LISTENS = f"""
 # The surviving listens of the days being recomputed, read once from the event store for all the
 # recomputation's queries. The single query worker never runs two recomputations at once.
 RECOMPUTED = "listen_stat_recompute"
+# Emptied before and after each recomputation. The listens of one partition of users can exceed the
+# server's default 50 GB limit on dropping a table.
+EMPTY_RECOMPUTED = f"TRUNCATE TABLE {RECOMPUTED} SETTINGS max_table_size_to_drop = 0"
 
 
 def _select(table):
@@ -134,7 +137,7 @@ def _recompute(client, where, parameters=None, external_data=None):
         client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
                        settings={"async_insert": 0})
 
-    client.command(f"TRUNCATE TABLE {RECOMPUTED}")
+    client.command(EMPTY_RECOMPUTED)
     run(f"INSERT INTO {RECOMPUTED} {LISTENS.format(where=where)}")
     for table, name in LABELS.items():
         columns = "release_group_id, release_group_name, artist_name, artist_mbids " \
@@ -155,7 +158,7 @@ def _recompute(client, where, parameters=None, external_data=None):
              GROUP BY {keys}
         """)
     # A failed recomputation leaves its listens until the next one starts.
-    client.command(f"TRUNCATE TABLE {RECOMPUTED}")
+    client.command(EMPTY_RECOMPUTED)
 
 
 def _recount_days(client, since):
