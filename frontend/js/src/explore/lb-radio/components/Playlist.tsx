@@ -13,7 +13,7 @@ type LBRadioFeedbackProps = {
   feedback: string[];
 };
 
-type PlaylistProps = {
+type LBRadioPlaylistProps = {
   playlist?: JSPFPlaylist;
   onRemoveTrack?: (track: JSPFTrack) => void;
   onReorderTracks?: (tracks: JSPFTrack[]) => void;
@@ -38,10 +38,10 @@ export function LBRadioFeedback(props: LBRadioFeedbackProps) {
   );
 }
 
-export function Playlist(props: PlaylistProps) {
+export function Playlist(props: LBRadioPlaylistProps) {
   const { playlist, onRemoveTrack, onReorderTracks } = props;
   // The generated playlist behaves like a playlist the user can edit locally
-  const canEdit = Boolean(onRemoveTrack && onReorderTracks);
+  const canEdit = Boolean(onReorderTracks);
 
   if (!playlist?.track?.length) {
     if (playlist !== undefined) {
