@@ -49,6 +49,14 @@
     }
   }
 
+  &.flair-no-animation,
+  &.flair-no-animation::after,
+  &.flair-no-animation::before,
+  &.flair-no-animation > span {
+    animation: none !important;
+    transition: none !important;
+  }
+
   /* 
     Glitchy shaking animation
     Requires passing the parent element a data-text attribute with the username
@@ -64,6 +72,18 @@
       height: 100%;
       animation: shake-text-effect 3s infinite;
       color: inherit;
+    }
+    &.flair-no-animation {
+      &::before {
+        left: -2px;
+        top: -1px;
+        opacity: 0.4;
+      }
+      &::after {
+        left: 2px;
+        top: 1px;
+        opacity: 0.4;
+      }
     }
   }
   @keyframes shake-text-effect {
@@ -122,6 +142,14 @@
       }
     }
   }
+  &.lb-colors-sweep.flair-no-animation > span {
+    &:nth-child(3n + 1) {
+      color: $orange;
+    }
+    &:nth-child(3n + 2) {
+      color: $blue;
+    }
+  }
   &.lb-colors-sweep > span {
     animation-name: lb-colors-sweep;
   }
@@ -141,6 +169,12 @@
 
   &.light-sweep > span {
     animation-name: light-sweep;
+  }
+  &.light-sweep.flair-no-animation > span {
+    &:nth-child(4n + 2),
+    &:nth-child(4n + 3) {
+      opacity: 0.55;
+    }
   }
   @keyframes light-sweep {
     0%,
@@ -169,6 +203,17 @@
       &:nth-child(#{$value}) {
         animation-delay: $value * 0.05s;
       }
+    }
+  }
+  &.wave.flair-no-animation > span {
+    &:nth-child(4n + 2) {
+      transform: translateY(-2px);
+    }
+    &:nth-child(4n + 3) {
+      transform: translateY(-3px);
+    }
+    &:nth-child(4n) {
+      transform: translateY(-1px);
     }
   }
   @keyframes wave {
@@ -204,12 +249,36 @@
   &.flip-horizontal > span {
     animation-name: flip-horizontal;
   }
+  &.flip-horizontal.flair-no-animation > span {
+    &:nth-child(3n + 2) {
+      transform: perspective(60px) rotateY(60deg);
+    }
+    &:nth-child(3n) {
+      transform: perspective(60px) rotateY(-60deg);
+    }
+  }
   &.flip-vertical > span {
     animation-name: flip-vertical;
+  }
+  &.flip-vertical.flair-no-animation > span {
+    &:nth-child(3n + 2) {
+      transform: perspective(60px) rotateX(60deg);
+    }
+    &:nth-child(3n) {
+      transform: perspective(60px) rotateX(-60deg);
+    }
   }
   &.flip-3d > span {
     animation-name: flip-3d;
     transform-origin: 50% 50% -0.3em;
+  }
+  &.flip-3d.flair-no-animation > span {
+    &:nth-child(3n + 2) {
+      transform: perspective(70px) rotateX(-45deg);
+    }
+    &:nth-child(3n) {
+      transform: perspective(70px) rotateX(45deg);
+    }
   }
 
   @keyframes flip-horizontal {
@@ -280,6 +349,9 @@
       transform-origin: bottom right;
       animation: underline 4s infinite;
     }
+    &.flair-no-animation::after {
+      transform: scaleX(1);
+    }
   }
 
   @keyframes underline {
@@ -315,6 +387,17 @@
       &:nth-child(#{$value}) {
         animation-delay: $value * 0.1s;
       }
+    }
+  }
+  &.tornado.flair-no-animation > span {
+    &:nth-child(4n + 2) {
+      transform: perspective(70px) rotateX(35deg) rotateZ(-8deg);
+    }
+    &:nth-child(4n + 3) {
+      transform: perspective(70px) rotateX(-45deg) rotateZ(8deg);
+    }
+    &:nth-child(4n) {
+      transform: perspective(70px) rotateX(20deg) rotateZ(-4deg);
     }
   }
   @keyframes tornado {

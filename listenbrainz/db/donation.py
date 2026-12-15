@@ -41,7 +41,7 @@ def get_flairs_for_donors(db_conn, donors):
     query = """
             SELECT u.musicbrainz_row_id
                  , u.musicbrainz_id
-                 , us.flair
+                 , us.flair->>'flair' AS flair
               FROM "user" u
          LEFT JOIN user_setting us
                 ON us.user_id = u.id
