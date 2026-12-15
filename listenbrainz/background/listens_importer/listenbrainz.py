@@ -35,6 +35,7 @@ class ListenBrainzListensImporter(ZipBaseListensImporter):
         for item in batch:
             try:
                 item.pop("inserted_at", None)
+                # LB history exports contain a top-level recording_msid key, which fails validation, remove it here
                 item.pop("recording_msid", None)
                 track_metadata = item["track_metadata"]
                 track_metadata.pop("mbid_mapping", None)
