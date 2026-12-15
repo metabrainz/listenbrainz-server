@@ -40,7 +40,7 @@ def get_listens(username, min_ts=None, max_ts=None, count=None):
             "max_ts": max_ts,
             "count": count,
         },
-        # Note that an authorization header isn't compulsary for requests to get listens
+        # Note that an authorization header isn't compulsory for requests to get listens
         # BUT requests with authorization headers are given relaxed rate limits by ListenBrainz
         headers=AUTH_HEADER,
     )
