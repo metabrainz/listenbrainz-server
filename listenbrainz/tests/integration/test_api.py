@@ -18,7 +18,7 @@ from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver import redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import _get_listens_cache_key
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET, MAX_STRING_SIZE
 import listenbrainz.db.external_service_oauth as db_oauth
 from listenbrainz.webserver.views.playlist_api import PLAYLIST_EXTENSION_URI, PlaylistAPIXMLError
 
@@ -660,6 +660,88 @@ class APITestCase(ListenAPIIntegrationTestCase):
         response = self.send_data(payload)
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
+
+    def test_metadata_field_within_max_length(self):
+        """ Test for valid submission in which track_name, artist_name and release_name are
+            just under or exactly MAX_STRING_SIZE bytes long
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        response = self.send_data(payload)
+        self.assert200(response)
+
+        for size in (MAX_STRING_SIZE - 1, MAX_STRING_SIZE):
+            for key in ('track_name', 'artist_name', 'release_name'):
+                payload['payload'][0]['track_metadata'][key] = 'a' * size
+            response = self.send_data(payload)
+            self.assert200(response)
+            self.assertEqual(response.json['status'], 'ok')
+
+    def test_too_long_metadata_field(self):
+        """ Test for invalid submission in which track_name, artist_name or release_name is
+            longer than MAX_STRING_SIZE bytes
+        """
+        for key in ('track_name', 'artist_name', 'release_name'):
+            with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+                payload = json.load(f)
+            payload['payload'][0]['track_metadata'][key] = 'a' * (MAX_STRING_SIZE + 1)
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual(response.json['code'], 400)
+            self.assertEqual(response.json['error'], f"field track_metadata.{key} is too long, must be at most "
+                                                     f"{MAX_STRING_SIZE} bytes.")
+
+    def test_too_long_metadata_field_multibyte(self):
+        """ Test for invalid submission in which a metadata field has fewer than MAX_STRING_SIZE
+            characters but is longer than MAX_STRING_SIZE bytes when encoded as UTF-8
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        # U+266B is 3 bytes in UTF-8
+        track_name = '\u266b' * (MAX_STRING_SIZE // 3 + 1)
+        self.assertLess(len(track_name), MAX_STRING_SIZE)
+        self.assertGreater(len(track_name.encode('utf-8')), MAX_STRING_SIZE)
+        payload['payload'][0]['track_metadata']['track_name'] = track_name
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual(response.json['error'], f"field track_metadata.track_name is too long, must be at most "
+                                                 f"{MAX_STRING_SIZE} bytes.")
+
+    def test_track_number_within_max_length(self):
+        """ Test for valid submission in which additional_info.track_number is exactly MAX_STRING_SIZE bytes
+            long when stored
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        track_number = '1' * MAX_STRING_SIZE
+        payload['payload'][0]['listened_at'] = int(time.time())
+        payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+        response = self.send_data(payload, wait_for_writer=True)
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
+        response = self.wait_for_query_to_have_items(url, 1, query_string={'count': '1'})
+        listen = response.json['payload']['listens'][0]
+        self.assertEqual(listen['track_metadata']['additional_info']['track_number'], track_number)
+        self.assertTrue(is_valid_uuid(listen['recording_msid']))
+
+    def test_too_long_track_number(self):
+        """ Test for invalid submission in which additional_info.track_number is longer than MAX_STRING_SIZE
+            bytes when stored
+        """
+        error = f"field track_metadata.additional_info.track_number is too long, must be at most " \
+                f"{MAX_STRING_SIZE} bytes."
+        # a non-string track_number is stored as str(track_number), so its length is checked in that form
+        for track_number in ('1' * (MAX_STRING_SIZE + 1), ['1' * (MAX_STRING_SIZE - 2)]):
+            with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+                payload = json.load(f)
+            payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual(response.json['code'], 400)
+            self.assertEqual(response.json['error'], error)
 
     def test_invalid_tags_shape(self):
         with open(self.path_to_data_file('valid_playing_now.json'), 'r') as f:
