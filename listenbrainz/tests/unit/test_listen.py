@@ -83,8 +83,8 @@ class ListenTestCase(unittest.TestCase):
             (None, [None, None]),
         ]:
             with self.subTest(sort_names=sort_names):
-                listen = Listen.from_db_row(track_metadata={"track_name": "t", "artist_name": "a"},
-                                            ac_sort_names=sort_names, **row)
+                track_metadata = {"track_name": "t", "artist_name": "a", "additional_info": {}}
+                listen = Listen.from_db_row(track_metadata=track_metadata, ac_sort_names=sort_names, **row)
                 artists = listen.data["mbid_mapping"]["artists"]
                 self.assertEqual([artist.get("sort_name") for artist in artists], expected)
                 self.assertEqual([artist["artist_credit_name"] for artist in artists], row["ac_names"])
