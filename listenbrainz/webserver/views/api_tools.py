@@ -147,16 +147,21 @@ def _raise_error_if_has_unicode_null(value, listen):
 
 
 def check_for_unicode_null_recursively(listen: Dict):
-    """ Checks for unicode null in all items in the dict, including inside
-    nested dicts and lists."""
-    for key, value in listen.items():
+    """ Checks for unicode null in all keys and values of the dict, including
+    inside arbitrarily nested dicts and lists."""
+
+    def _check(value):
         if isinstance(value, dict):
-            check_for_unicode_null_recursively(value)
+            for key, item in value.items():
+                _raise_error_if_has_unicode_null(key, listen)
+                _check(item)
         elif isinstance(value, list):
             for item in value:
-                _raise_error_if_has_unicode_null(item, listen)
+                _check(item)
         else:
             _raise_error_if_has_unicode_null(value, listen)
+
+    _check(listen)
 
 
 def validate_listen(listen: Dict, listen_type) -> Dict:
