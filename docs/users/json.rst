@@ -226,6 +226,9 @@ The following fields may be present in the ``mbid_mapping`` element:
        - ``artist_mbid`` (string): The MusicBrainz Artist ID.
        - ``artist_credit_name`` (string): The name of the artist as credited on the recording.
        - ``join_phrase`` (string): The phrase used to join multiple artists (e.g. " feat. ", " & ").
+       - ``sort_name`` (string, optional): The artist's MusicBrainz sort name (e.g. "Fujii, Shiho"
+         for 藤井志帆). Useful for showing a readable name for artists written in an unfamiliar
+         script. Absent for listens whose cached metadata predates this field.
    * - ``caa_id``
      - integer
      - The Cover Art Archive image ID for the release's cover art. Can be used to construct
@@ -284,7 +287,8 @@ user-submitted data in ``additional_info`` and the server-resolved data in ``mbi
             {
               "artist_mbid": "1c70a3fc-fa3c-4be1-8b55-c3192db8a884",
               "artist_credit_name": "Röyksopp",
-              "join_phrase": ""
+              "join_phrase": "",
+              "sort_name": "Röyksopp"
             }
           ],
           "caa_id": 32916450708,

@@ -20,7 +20,10 @@ import { Helmet } from "react-helmet";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { faCalendar } from "@fortawesome/free-regular-svg-icons";
 import { useSetAtom } from "jotai";
-import { getReviewEventContent } from "../utils/utils";
+import {
+  getArtistSortNameIfDifferent,
+  getReviewEventContent,
+} from "../utils/utils";
 import TagsComponent from "../tags/TagsComponent";
 import ListenCard from "../common/listens/ListenCard";
 import OpenInMusicBrainzButton from "../components/OpenInMusicBrainz";
@@ -306,6 +309,10 @@ export default function ArtistPage(): JSX.Element {
     ) > 4;
 
   const hasSimilarArtists = similarArtists && similarArtists.artists.length > 0;
+  const sortName = getArtistSortNameIfDifferent(
+    artist?.name,
+    artist?.sort_name
+  );
 
   return (
     <div id="entity-page" className="artist-page" role="main">
@@ -326,11 +333,15 @@ export default function ArtistPage(): JSX.Element {
           <EntityCoverArtPlaceholder alt={`Album art for ${artist?.name}`} />
         )}
         <div className="artist-info">
-          <h1 title={artist?.sort_name}>{artist?.name}</h1>
-          <div className="details">
-            {artist?.sort_name && artist.sort_name !== artist.name && (
-              <small className="form-text sort-name">{artist.sort_name}</small>
+          <h1>
+            {artist?.name}
+            {sortName && (
+              <small className="artist-sort-name text-muted" title="Sort name">
+                {sortName}
+              </small>
             )}
+          </h1>
+          <div className="details">
             <small className="form-text">
               {artist?.begin_year}
               {Boolean(artist?.end_year) && ` — ${artist?.end_year}`}

@@ -63,6 +63,33 @@ class ListenTestCase(unittest.TestCase):
         self.assertNotIn('artist_name', listen.data['additional_info'])
         self.assertNotIn('release_name', listen.data['additional_info'])
 
+
+    def test_from_db_row_artist_sort_names(self):
+        """ Artist sort names from the metadata cache are added to the mbid mapping when present """
+        row = {
+            "listened_at": 1525557084,
+            "created": 1525557084,
+            "user_id": 1,
+            "recording_msid": "db9a7483-a8f4-4a2c-99af-c8ab58850200",
+            "recording_mbid": "2cfad207-3f55-4aec-8120-86cf66e34d59",
+            "artist_mbids": ["4c5ab0b4-0a8a-4e5b-9d2b-3b1c4b46b4a1", "5b24fbab-c58f-4c37-a59d-ab232e2d98c4"],
+            "ac_names": ["藤井志帆", "Danny Elfman"],
+            "ac_join_phrases": [" & ", ""],
+        }
+        for sort_names, expected in [
+            (["Fujii, Shiho", "Elfman, Danny"], ["Fujii, Shiho", "Elfman, Danny"]),
+            # cache rows written before sort names were added
+            ([None, None], [None, None]),
+            (None, [None, None]),
+        ]:
+            with self.subTest(sort_names=sort_names):
+                listen = Listen.from_db_row(track_metadata={"track_name": "t", "artist_name": "a"},
+                                            ac_sort_names=sort_names, **row)
+                artists = listen.data["mbid_mapping"]["artists"]
+                self.assertEqual([artist.get("sort_name") for artist in artists], expected)
+                self.assertEqual([artist["artist_credit_name"] for artist in artists], row["ac_names"])
+                if expected[0] is None:
+                    self.assertNotIn("sort_name", artists[0])
     def test_to_db_row(self):
         listen = Listen(
             timestamp=int(time.time()),
