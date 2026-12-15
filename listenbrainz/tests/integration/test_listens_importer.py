@@ -353,38 +353,39 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual([object_name], self.list_import_files())
 
     def test_same_name_file_does_not_override(self):
+        create_import_task = background.create_import_task
+
+        def create_deferred_import_task(conn, **kwargs):
+            result = create_import_task(conn, **kwargs)
+            # The live background worker deletes files after importing them. Defer these
+            # tasks before the API commits, so it cannot consume either file mid-test.
+            conn.execute(text("""
+                UPDATE background_tasks SET due_at = 'infinity'
+                 WHERE task = 'import_listens' AND (metadata->>'import_id')::int = :import_id
+            """), {"import_id": result["import_id"]})
+            return result
+
         from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
         to_date = datetime.now(tz=timezone.utc)
-        data = {
-            "service": "spotify",
-            "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
+        object_names = []
+        with mock.patch.object(background, "create_import_task", side_effect=create_deferred_import_task):
+            for user in (self.user, self.user2):
+                response = self.client.post(
+                    self.custom_url_for("import_listens_api_v1.create_import_task"),
+                    data={
+                        "service": "spotify",
+                        "file": self.create_empty_zip(),
+                        "from_date": from_date.isoformat(),
+                        "to_date": to_date.isoformat(),
+                    },
+                    headers={"Authorization": f"Token {user['auth_token']}"},
+                    content_type="multipart/form-data"
+                )
+                self.assert200(response)
+                object_names.append(response.json["file_path"])
 
-        user2 = db_user.get_or_create(self.db_conn, 1851, "listens-import2")
-        data = {
-            "service": "spotify",
-            "file": self.create_empty_zip(),
-            "from_date": from_date.isoformat(),
-            "to_date": to_date.isoformat(),
-        }
-        response = self.client.post(
-            self.custom_url_for("import_listens_api_v1.create_import_task"),
-            data=data,
-            headers={"Authorization": f"Token {self.user2['auth_token']}"},
-            content_type="multipart/form-data"
-        )
-        self.assert200(response)
-
-        self.assertEqual(2, len(self.list_import_files()))
+        self.assertNotEqual(object_names[0], object_names[1])
+        self.assertCountEqual(object_names, self.list_import_files())
 
     def test_import_task_auth(self):
         from_date = datetime(2024, 1, 1, tzinfo=timezone.utc)
