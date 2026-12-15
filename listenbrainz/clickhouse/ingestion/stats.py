@@ -22,6 +22,7 @@ from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
     CREATE_IMPORT_STATE, get_import_state, set_import_state,
 )
+from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS
 from listenbrainz.clickhouse.query_worker.metadata_tables import MUSICBRAINZ_TABLES
 
 
@@ -75,8 +76,25 @@ LABELS = {
     RECORDING_METADATA: f"{RECORDING_METADATA.name}_live",
     RELEASE_GROUP_METADATA: "listen_stat_release_group_labels",
 }
-# TODO: IDs are resolved with the caches at the time of each recomputation, so a cache refresh leaves
-# older days under their previous IDs until those days change.
+# Live recording labels also store the cache fields the recordings stat shows, looked up when a day with
+# the recording is recomputed. The dump stats look them up when they run instead.
+RECORDING_CACHE_COLUMNS = (f"matched_credit Bool, artists {ARTISTS}, caa_id Nullable(Int64), "
+                           "caa_release_mbid Nullable(UUID)")
+RECORDING_LABELS = f"""
+    SELECT recording_id, track_name, recording_mbid, artist_name, artist_mbids, release_name, release_mbid,
+           matched_credit, artists, caa_id, caa_release_mbid
+      FROM ({{labels}}) AS labels
+      ANY LEFT JOIN (
+          SELECT recording_mbid, true AS matched_credit, artists FROM recording_artist_cache
+           WHERE recording_mbid IN (SELECT recording_mbid FROM {RECOMPUTED})
+      ) AS recording_artists USING (recording_mbid)
+      ANY LEFT JOIN (
+          SELECT release_mbid, caa_id, caa_release_mbid FROM release_metadata_cache
+           WHERE release_mbid IN (SELECT release_mbid FROM {RECOMPUTED})
+      ) AS releases USING (release_mbid)
+"""
+# TODO: IDs and cache fields are resolved with the caches at the time of each recomputation, so a cache
+# refresh leaves older days under their previous IDs and fields until those days change.
 
 
 def _keys(dimensions):
@@ -96,7 +114,8 @@ def _create_tables(client):
              WHERE user_id NOT IN (SELECT user_id FROM listen_stat_pending_history)
         """)
     for table, name in LABELS.items():
-        client.command(f"CREATE TABLE {name} ({table.columns}) ENGINE = {table.engine}")
+        columns = f"{table.columns}, {RECORDING_CACHE_COLUMNS}" if table == RECORDING_METADATA else table.columns
+        client.command(f"CREATE TABLE {name} ({columns}) ENGINE = {table.engine}")
     client.command(f"CREATE TABLE {RECOMPUTED} ENGINE = MergeTree ORDER BY (user_id, day) "
                    f"AS {LISTENS.format(where='false')}")
 
@@ -111,7 +130,8 @@ def _recompute(client, where, parameters=None, external_data=None):
     for table, name in LABELS.items():
         columns = "release_group_id, release_group_name, artist_name, artist_mbids " \
             if table == RELEASE_GROUP_METADATA else ""
-        run(f"INSERT INTO {name} {columns and f'({columns})'} {_select(table)}")
+        query = RECORDING_LABELS.format(labels=_select(table)) if table == RECORDING_METADATA else _select(table)
+        run(f"INSERT INTO {name} {columns and f'({columns})'} {query}")
     for name, (table, dimensions) in COUNTS.items():
         keys = _keys(dimensions)
         run(f"""
@@ -188,7 +208,8 @@ def trim_live_stats():
 
 def _create_lookups(client):
     for table in MUSICBRAINZ_TABLES:
-        if table.name in ("artist_metadata_cache", "release_metadata_cache", "release_group_metadata_cache"):
+        if table.name in ("artist_metadata_cache", "recording_artist_cache", "release_metadata_cache",
+                          "release_group_metadata_cache"):
             client.command(f"CREATE TABLE IF NOT EXISTS {table.name} ({table.columns}) "
                            f"ENGINE = MergeTree ORDER BY {table.order_by}")
     client.command("""

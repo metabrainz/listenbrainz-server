@@ -178,6 +178,24 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
                                       entity["caa_release_mbid"]), (str(group), [str(artist)], 12345, str(reissue)))
                     self.assertEqual(entity["artists"][0]["artist_credit_name"], "Canonical artist")
 
+    def test_recordings_store_cache_fields_when_counted(self):
+        recording, release, artist = uuid4(), uuid4(), uuid4()
+        credits = [("Canonical artist", "", artist)]
+        self.client.insert("recording_artist_cache", [(recording, [artist], credits)])
+        self.client.insert("release_metadata_cache", [(release, uuid4(), 12345, release)],
+                           column_names=["release_mbid", "release_group_mbid", "caa_id", "caa_release_mbid"])
+        matched = dict(self.row, recording_mbid=str(recording), release_mbid=str(release))
+        unmatched = dict(self.row, recording_msid=str(uuid4()), recording_name="Other track")
+        self.insert_listens([matched, unmatched])
+        _, batch, _ = functions["clickhouse.recordings"](["all_time"])
+        fields = {entity["track_name"]: (entity["artists"], entity["caa_id"], entity["caa_release_mbid"])
+                  for entity in batch["data"][0]["data"]}
+        self.assertEqual(fields, {
+            "Track": ([{"artist_credit_name": "Canonical artist", "join_phrase": "", "artist_mbid": str(artist)}],
+                      12345, str(release)),
+            "Other track": (None, None, None),
+        })
+
     def test_rankings_use_counted_listen_labels_after_a_concurrent_correction(self):
         self.insert_listens([self.row])
         artists = functions["clickhouse.artists"](["all_time"])
