@@ -96,6 +96,9 @@ means it was omitted and determined automatically when the worker ran; these
 fields do not report the calculated bounds. Exports created before bounds were
 stored also have ``null`` values.
 
+``filesize`` is the size of the completed ZIP archive in bytes. It is ``null``
+until the export completes, and for exports created before this field was added.
+
 The response, also used by the status endpoint, has this shape:
 
 .. code-block:: json
@@ -108,6 +111,7 @@ The response, also used by the status endpoint, has this shape:
      "progress": "Your data export will start soon.",
      "status": "waiting",
      "filename": null,
+     "filesize": null,
      "start_time": null,
      "end_time": null
    }
