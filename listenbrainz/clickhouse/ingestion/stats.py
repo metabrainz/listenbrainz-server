@@ -46,13 +46,18 @@ LISTENS = f"""
 """
 
 
-def _select(table, where):
-    """The table's dump aggregate query over the surviving listens matching ``where``, with the current caches."""
+# The surviving listens of the days being recomputed, read once from the event store for all the
+# recomputation's queries. The single query worker never runs two recomputations at once.
+RECOMPUTED = "listen_stat_recompute"
+
+
+def _select(table):
+    """The table's dump aggregate query over the listens being recomputed, with the current caches."""
     query = table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
                                 release_group_lookup="release_group_lookup_live").strip()
-    # The surviving listens as an aggregate source, with one row per listen. A named source, unlike a
-    # subquery, needs no alias in the queries that join it.
-    source = f"live_listens AS (SELECT * EXCEPT (day), toInt8(1) AS delta FROM ({LISTENS.format(where=where)}))"
+    # The listens as an aggregate source, with one row per listen. A named source, unlike a subquery,
+    # needs no alias in the queries that join it.
+    source = f"live_listens AS (SELECT * EXCEPT (day), toInt8(1) AS delta FROM {RECOMPUTED})"
     return f"WITH {source}, {query.removeprefix('WITH')}" if query.startswith("WITH") else f"WITH {source} {query}"
 
 
@@ -92,6 +97,8 @@ def _create_tables(client):
         """)
     for table, name in LABELS.items():
         client.command(f"CREATE TABLE {name} ({table.columns}) ENGINE = {table.engine}")
+    client.command(f"CREATE TABLE {RECOMPUTED} ENGINE = MergeTree ORDER BY (user_id, day) "
+                   f"AS {LISTENS.format(where='false')}")
 
 
 def _recompute(client, where, parameters=None, external_data=None):
@@ -99,21 +106,25 @@ def _recompute(client, where, parameters=None, external_data=None):
         client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
                        settings={"async_insert": 0})
 
+    client.command(f"TRUNCATE TABLE {RECOMPUTED}")
+    run(f"INSERT INTO {RECOMPUTED} {LISTENS.format(where=where)}")
     for table, name in LABELS.items():
         columns = "release_group_id, release_group_name, artist_name, artist_mbids " \
             if table == RELEASE_GROUP_METADATA else ""
-        run(f"INSERT INTO {name} {columns and f'({columns})'} {_select(table, where)}")
+        run(f"INSERT INTO {name} {columns and f'({columns})'} {_select(table)}")
     for name, (table, dimensions) in COUNTS.items():
         keys = _keys(dimensions)
         run(f"""
             INSERT INTO {name}_counts ({keys}, listen_count, version, deleted)
             SELECT {keys}, sum(listen_count) AS listen_count, toUInt64(toUnixTimestamp64Micro(now64(6))),
                    listen_count = 0
-              FROM (SELECT {keys}, listen_count FROM ({_select(table, where)})
+              FROM (SELECT {keys}, listen_count FROM ({_select(table)})
                     UNION ALL
                     SELECT {keys}, toInt64(0) FROM {name}_counts FINAL WHERE {where})
              GROUP BY {keys}
         """)
+    # A failed recomputation leaves its listens until the next one starts.
+    client.command(f"TRUNCATE TABLE {RECOMPUTED}")
 
 
 def _recount_days(client, since):
@@ -209,7 +220,7 @@ def _initialize_stats(client):
     client.command(storage.CREATE_USER_HISTORY)
     changes.create_change_tables(client)
     started = _server_time(client)
-    for name in [*(f"{name}_counts" for name in COUNTS), *LABELS.values()]:
+    for name in [*(f"{name}_counts" for name in COUNTS), *LABELS.values(), RECOMPUTED]:
         client.command(f"DROP TABLE IF EXISTS {name} SYNC SETTINGS max_table_size_to_drop = 0")
     _create_lookups(client)
     client.command(f"""CREATE TABLE IF NOT EXISTS {HISTORY_APPLIED} (user_id UInt32, cutoff Int64)
@@ -226,7 +237,10 @@ def _initialize_stats(client):
                        SELECT user_id, toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live FINAL""",
                    settings={"async_insert": 0})
     _create_tables(client)
-    _recompute(client, "true")
+    # Count one partition of users at a time, so a recomputation holds only that partition's listens.
+    partition = f"intDiv(user_id, {changes.USERS_PER_PARTITION})"
+    for (number,) in client.query(f"SELECT DISTINCT {partition} FROM {changes.EVENTS} ORDER BY 1").result_rows:
+        _recompute(client, f"{partition} = {{partition:UInt32}}", parameters={"partition": number})
     client.command(f"CREATE TABLE IF NOT EXISTS {USER_INGESTIONS.name}_live ({USER_INGESTIONS.columns}) "
                    f"ENGINE = {USER_INGESTIONS.engine}")
     _publish_release_group_metadata(client)
