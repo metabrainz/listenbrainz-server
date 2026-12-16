@@ -146,22 +146,21 @@ def _raise_error_if_has_unicode_null(value, listen):
         raise APIBadRequest("{} contains a unicode null".format(value), listen)
 
 
-def check_for_unicode_null_recursively(listen: Dict):
+def check_for_unicode_null_recursively(value, listen=None):
     """ Checks for unicode null in all keys and values of the dict, including
-    inside arbitrarily nested dicts and lists."""
-
-    def _check(value):
-        if isinstance(value, dict):
-            for key, item in value.items():
-                _raise_error_if_has_unicode_null(key, listen)
-                _check(item)
-        elif isinstance(value, list):
-            for item in value:
-                _check(item)
-        else:
-            _raise_error_if_has_unicode_null(value, listen)
-
-    _check(listen)
+    inside arbitrarily nested dicts and lists. `listen` is the top level
+    listen, attached to the error; it defaults to `value`."""
+    if listen is None:
+        listen = value
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _raise_error_if_has_unicode_null(key, listen)
+            check_for_unicode_null_recursively(item, listen)
+    elif isinstance(value, list):
+        for item in value:
+            check_for_unicode_null_recursively(item, listen)
+    else:
+        _raise_error_if_has_unicode_null(value, listen)
 
 
 def validate_listen(listen: Dict, listen_type) -> Dict:
