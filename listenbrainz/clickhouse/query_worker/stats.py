@@ -24,6 +24,9 @@ class StatsRange:
     end: datetime
     end_day: date  # Exclusive upper bound on the counts query.
     rows: Callable[[list[int] | None], Iterable[dict]]
+    # Whether a user's rows depend only on their counts, so a publication of the same start that ends
+    # earlier can be extended. The unchanged users then keep the earlier to_ts.
+    extendable: bool = True
 
 
 def _changed_users(client, previous_epoch, epoch, window):
@@ -79,12 +82,13 @@ def _pending_ranges(client, stat, counts, ranges, plan, source, epoch, generatio
         users = None
         if incremental:
             # An ongoing range ends after its last counted day, so its publication can be extended by the
-            # days since. The period itself, from_ts to to_ts, must be the same.
-            previous = client.query("""
+            # days since. all_time also moves its to_ts each day.
+            end = "to_ts <= {to_ts:Int64}" if window.extendable else "to_ts = {to_ts:Int64}"
+            previous = client.query(f"""
                 SELECT epoch, run_id, end_day FROM stats_publications FINAL
-                 WHERE stat = {stat:String} AND stats_range = {range:String} AND published
-                   AND source = {source:Array(String)} AND from_ts = {from_ts:Int64}
-                   AND to_ts = {to_ts:Int64} AND end_day <= {end_day:Date}
+                 WHERE stat = {{stat:String}} AND stats_range = {{range:String}} AND published
+                   AND source = {{source:Array(String)}} AND from_ts = {{from_ts:Int64}}
+                   AND {end} AND end_day <= {{end_day:Date}}
             """, parameters=progress).result_rows
             if previous:
                 previous_epoch, progress["run_id"], previous_end = previous[0]

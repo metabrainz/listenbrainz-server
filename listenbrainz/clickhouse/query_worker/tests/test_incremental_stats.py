@@ -105,7 +105,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
                 (1, '2024-01-01'), (2, '2024-01-03'), (3, '2023-12-01')
         """)
         with freeze_time("2024-01-02"):
-            self.refresh(["all_time", "this_month", "month"])
+            all_time_database = self.database_for(self.refresh(["all_time", "this_month", "month"])[2])
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (3, '2023-12-15')")
         with freeze_time("2024-01-03"):
             # The ongoing month now ends after January 3, so only the users with listens that day are added.
@@ -115,9 +115,15 @@ class IncrementalStatsTestCase(ActivityTestCase):
             for user in (1, 2):
                 self.assertIsNotNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", user))
             self.assertEqual(self.refresh(["this_month"], incremental=True), [])
-            _, lifetime, end = self.refresh(["all_time"], incremental=True)
-            self.assertEqual({row["user_id"] for row in lifetime["data"]}, {1, 2, 3})
-            self.assertTrue(end["type"].endswith("_end"))
+            # all_time is extended the same way. User 3's backdated listen is a change.
+            lifetime, = self.refresh(["all_time"], incremental=True)
+            self.assertTrue(lifetime["incremental"])
+            self.assertEqual({row["user_id"] for row in lifetime["data"]}, {2, 3})
+            self.assertEqual(self.database_for(lifetime), all_time_database)
+            to_ts = {user: couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", user)["to_ts"]
+                     for user in (1, 2)}
+            self.assertLess(to_ts[1], to_ts[2])
+            self.assertEqual(self.refresh(["all_time"], incremental=True), [])
             december, = self.refresh(["month"], incremental=True)
             self.assertEqual([row["user_id"] for row in december["data"]], [3])
             self.assertTrue(december["incremental"])
@@ -125,6 +131,54 @@ class IncrementalStatsTestCase(ActivityTestCase):
             empty = self.refresh(["this_month"], incremental=True)
             self.assertEqual([m["type"] for m in empty], ["clk_daily_activity_start", "clk_daily_activity_end"])
             self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", 2))
+
+    def test_all_time_top_entities_extend_only_for_users_with_new_counts(self):
+        # The January listen is already counted before the first publication. It falls on a day
+        # between refreshes, so the worker must check every day added to the range.
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name, release_name, recording_name) VALUES
+            (1, '2023-12-31', 'Artist', 'Album', 'Song'), (2, '2023-12-31', 'Artist', 'Album', 'Song'),
+            (2, '2024-01-01', 'Artist', 'Album', 'Song')
+        """)
+        for stat in ("artists", "release_groups", "recordings"):
+            with self.subTest(stat=stat):
+                self.query_name = f"clickhouse.{stat}"
+                with freeze_time("2023-12-31"):
+                    _, baseline, _ = self.refresh(["all_time"])
+                    database = self.database_for(baseline)
+                    unchanged = couchdb.fetch_exact_data(database, "1")
+                    self.assertEqual(couchdb.fetch_exact_data(database, "2")["data"][0]["listen_count"], 1)
+
+                with freeze_time("2024-01-02"):
+                    messages = self.refresh(["all_time"], incremental=True)
+                    self.assertEqual([m["type"] for m in messages], [f"clk_{stat}"])
+                    batch, = messages
+                    self.assertTrue(batch["incremental"])
+                    self.assertEqual([row["user_id"] for row in batch["data"]], [2])
+                    self.assertEqual(self.database_for(batch), database)
+                    self.assertEqual(couchdb.fetch_exact_data(database, "1"), unchanged)
+                    updated = couchdb.fetch_exact_data(database, "2")
+                    self.assertEqual(updated["data"][0]["listen_count"], 2)
+                    self.assertGreater(updated["to_ts"], unchanged["to_ts"])
+                    self.assertEqual(self.refresh(["all_time"], incremental=True), [])
+
+    def test_all_time_listening_activity_rebuilds_for_an_empty_new_year(self):
+        self.query_name = "clickhouse.listening_activity"
+        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2023-12-31')")
+        with freeze_time("2023-12-31"):
+            _, baseline, _ = self.refresh(["all_time"])
+            database = self.database_for(baseline)
+        with freeze_time("2024-01-01"):
+            messages = self.refresh(["all_time"], incremental=True)
+            self.assertEqual([m["type"] for m in messages], [
+                "clk_listening_activity_start", "clk_listening_activity", "clk_listening_activity_end"
+            ])
+            replacement = self.database_for(messages[-1])
+            self.assertNotEqual(replacement, database)
+            doc = couchdb.fetch_exact_data(replacement, "1")
+            self.assertEqual([(row["time_range"], row["listen_count"]) for row in doc["data"][-2:]],
+                             [("2023", 1), ("2024", 0)])
+            self.assertEqual(self.refresh(["all_time"], incremental=True), [])
 
     def test_rejected_incremental_batch_preserves_published_cursor(self):
         self.refresh(["all_time"])
