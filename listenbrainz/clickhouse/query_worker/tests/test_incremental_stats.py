@@ -52,6 +52,53 @@ class IncrementalStatsTestCase(ActivityTestCase):
                     self.assertEqual(sum(row["listen_count"] for row in fetch(4)["data"]), 1)
                     self.assertEqual(self.refresh(["all_time"], incremental=True), [])
 
+    def test_extension_clears_pending_history_before_maintenance(self):
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, created) VALUES
+                (1, '2024-01-01', '2024-01-01'), (1, '2024-01-01', '2024-01-02'),
+                (2, '2024-01-01', '2024-01-01')
+        """)
+        with freeze_time("2024-01-02"):
+            _, baseline, _ = self.refresh(["this_month"])
+        database = self.database_for(baseline)
+        self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 2)
+        unchanged = couchdb.fetch_exact_data(database, "2")
+
+        # The writer has stored the cutoff. Run the stats job directly because refresh() runs maintenance.
+        self.client.command("INSERT INTO deleted_user_history_live VALUES (1, '2024-01-01')")
+        with freeze_time("2024-01-03"):
+            messages = list(functions[self.query_name](["this_month"], incremental=True))
+            self.assertEqual([m["type"] for m in messages], ["clk_daily_activity"])
+            batch, = messages
+            self.assertEqual(batch["data"], [{"user_id": 1, "removed": True}])
+            get_handler(batch["type"])(batch)
+            self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", 1))
+            self.assertEqual(couchdb.fetch_exact_data(database, "2"), unchanged)
+
+            # Maintenance makes the listen created after the cutoff visible again.
+            self.refresh(["this_month"], incremental=True)
+            self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 1)
+
+    def test_extension_ignores_counts_deleted_before_publication(self):
+        self.query_name = "clickhouse.artists"
+        # Keep the older positive versions on disk when January 3 enters the range.
+        self.client.command("SYSTEM STOP MERGES listen_stat_artists_counts")
+        self.addCleanup(self.client.command, "SYSTEM START MERGES listen_stat_artists_counts")
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name) VALUES
+                (1, '2024-01-01', 'Kept'), (1, '2024-01-03', 'Deleted'), (2, '2024-01-03', 'Deleted')
+        """)
+        self.store_listens()
+        self.delete_listens("artist_name = 'Deleted'")
+        with freeze_time("2024-01-02"):
+            _, baseline, _ = self.refresh(["this_month"])
+        database = self.database_for(baseline)
+        unchanged = couchdb.fetch_exact_data(database, "1")
+        with freeze_time("2024-01-03"):
+            self.assertEqual(self.refresh(["this_month"], incremental=True), [])
+        self.assertEqual(couchdb.fetch_exact_data(database, "1"), unchanged)
+        self.assertIsNone(couchdb.fetch_exact_data(database, "2"))
+
     def test_calendar_changes_and_independent_range_checkpoints(self):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at) VALUES
@@ -61,9 +108,13 @@ class IncrementalStatsTestCase(ActivityTestCase):
             self.refresh(["all_time", "this_month", "month"])
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (3, '2023-12-15')")
         with freeze_time("2024-01-03"):
-            _, month, end = self.refresh(["this_month"], incremental=True)
-            self.assertEqual({row["user_id"] for row in month["data"]}, {1, 2})
-            self.assertTrue(end["type"].endswith("_end"))
+            # The ongoing month now ends after January 3, so only the users with listens that day are added.
+            month, = self.refresh(["this_month"], incremental=True)
+            self.assertTrue(month["incremental"])
+            self.assertEqual([row["user_id"] for row in month["data"]], [2])
+            for user in (1, 2):
+                self.assertIsNotNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", user))
+            self.assertEqual(self.refresh(["this_month"], incremental=True), [])
             _, lifetime, end = self.refresh(["all_time"], incremental=True)
             self.assertEqual({row["user_id"] for row in lifetime["data"]}, {1, 2, 3})
             self.assertTrue(end["type"].endswith("_end"))
