@@ -199,20 +199,7 @@ services:
       - rabbitmq
       - lb_db
 
-  clickhouse_writer:
-    profiles: [clickhouse]
-    restart: on-failure
-    image: web
-    command: python3 -m listenbrainz.clickhouse.ingestion.writer
-    volumes:
-      - ..:/code/listenbrainz:z
-    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
-    depends_on:
-      - clickhouse
-      - rabbitmq
-      - lb_db
-
-  clickhouse_query_worker:
+  clickhouse_query_worker: &clickhouse-worker
     image: web
     profiles: [clickhouse]
     command: python3 -m "listenbrainz.clickhouse.query_worker"
@@ -224,13 +211,14 @@ services:
       - rabbitmq
       - lb_db
 
+  clickhouse_writer:
+    <<: *clickhouse-worker
+    restart: on-failure
+    command: python3 -m listenbrainz.clickhouse.ingestion.writer
+
   clickhouse_result_consumer:
-    image: web
-    profiles: [clickhouse]
+    <<: *clickhouse-worker
     command: python3 -m "listenbrainz.clickhouse.result_consumer"
-    volumes:
-      - ..:/code/listenbrainz:z
-    user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
     depends_on:
       - redis
       - lb_db

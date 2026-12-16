@@ -18,8 +18,9 @@ CREATE_USER_HISTORY = f"""
         user_id UInt32, max_created DateTime64(6, 'UTC')
     ) ENGINE = ReplacingMergeTree(max_created) ORDER BY user_id
 """
-# The surviving live listens. A history deletion sets one cutoff for the whole user,
-# which hides older listens without writing a delete per listen.
+# FINAL applies pending replacements and excludes deleted listens even before a merge.
+# A history deletion sets one cutoff for the whole user, hiding older listens without
+# writing a delete per listen.
 CREATE_EFFECTIVE = f"""
     CREATE OR REPLACE VIEW {EFFECTIVE} AS
     SELECT listened_at, created, user_id, recording_msid, {", ".join(changes.METADATA_COLUMNS)}
