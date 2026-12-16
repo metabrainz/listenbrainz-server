@@ -21,6 +21,9 @@ from listenbrainz.webserver import create_app, db_conn
 
 
 PUBLISH_TIMEOUT = 60
+# A stats batch of 25 users can be several MB of JSON. kombu records the codec in a header and the
+# consumer's kombu decompresses the body before handing it over.
+RESULT_COMPRESSION = "zstd"
 PUBLISH_RETRY_POLICY = {
     "max_retries": 10,
     "interval_start": 1,
@@ -64,6 +67,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
                 body=body,
                 declare=[queues.CLICKHOUSE_RESULT_QUEUE],
                 delivery_mode=PERSISTENT_DELIVERY_MODE,
+                compression=RESULT_COMPRESSION,
                 timeout=PUBLISH_TIMEOUT,
                 retry=True,
                 retry_policy=self.publish_retry_policy,
