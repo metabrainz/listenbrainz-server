@@ -13,6 +13,9 @@ from listenbrainz.clickhouse.query_worker.listens.import_state import start_stat
 
 
 BATCH_SIZE = 25
+# Users whose stats one query computes. Each query pays a fixed cost to read the counts, so fewer, larger
+# queries finish sooner.
+USERS_PER_QUERY = 5000
 
 
 @dataclass
@@ -34,7 +37,7 @@ def _changed_users(client, previous_epoch, epoch, window):
 
 
 def _incremental_rows(window, users):
-    for batch in chunked(users, 1000):
+    for batch in chunked(users, USERS_PER_QUERY):
         missing = set(batch)
         for row in window.rows(batch):
             missing.remove(row["user_id"])
