@@ -8,6 +8,7 @@ from more_itertools import chunked
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RECORDING_COUNTS, RECORDING_METADATA
 from listenbrainz.clickhouse.query_worker.metadata_tables import RECORDING_ARTIST_CACHE, RELEASE_METADATA_CACHE
 from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
+from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY
 from listenbrainz.clickhouse.query_worker.top_entities import refresh_top_entities
 
 
@@ -100,7 +101,7 @@ RECORDING_ROWS = """
 
 def _recording_rows(client, users, start, end):
     top, rows_query = (LIVE_TOP_RECORDINGS, LIVE_RECORDING_ROWS) if _live(client) else (TOP_RECORDINGS, RECORDING_ROWS)
-    for batch in chunked(users, 100):
+    for batch in chunked(users, USERS_PER_QUERY):
         params = {"users": batch, "start": start.date(), "end": end.date()}
         with temporary_table(client, "top_recordings", top, params), \
                 client.query_rows_stream(rows_query, query_formats={"UUID": "string"}) as rows:

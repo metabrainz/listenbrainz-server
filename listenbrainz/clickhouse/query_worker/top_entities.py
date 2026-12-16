@@ -8,7 +8,7 @@ from operator import itemgetter
 from more_itertools import chunked
 
 from data.stats_range import dates_for_stats_range
-from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_stats
+from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRange, refresh_stats
 
 
 def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, metadata=nullcontext):
@@ -56,7 +56,7 @@ def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_br
          ORDER BY user_id, listens DESC, {tie_breakers}
          LIMIT 1000 BY user_id
     """
-    for batch in chunked(users, 1000):
+    for batch in chunked(users, USERS_PER_QUERY):
         params = {"start": start.date(), "end": end.date(), "users": batch}
         with client.query_rows_stream(query, parameters=params, query_formats={"UUID": "string"}) as rows:
             yield from groupby(rows, itemgetter(0))
