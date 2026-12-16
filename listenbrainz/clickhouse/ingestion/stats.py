@@ -68,6 +68,8 @@ COUNTS = {
     "listen_stat_release_groups": (DAILY_RELEASE_GROUP_COUNTS, ("release_group_id",)),
     "listen_stat_recordings": (DAILY_RECORDING_COUNTS, ("recording_id", "release_group_id")),
 }
+# The stored count table behind each table that the stats read.
+STORED_COUNTS = {table.name: f"{name}_counts" for name, (table, _) in COUNTS.items()}
 # Labels of the counted IDs, written before their counts. Labels of IDs no longer counted remain.
 LABELS = {
     ARTIST_METADATA: f"{ARTIST_METADATA.name}_live",
