@@ -80,8 +80,10 @@ generation, as does a request after the count tables are reinstalled or a change
 period. A completed month can refresh incrementally while the job still covers
 that same month. An ongoing range, such as ``this_week``, that now includes
 another UTC day refreshes incrementally too: it adds the users with listens on
-the new days to those with changes. ``all_time`` and the ongoing ranges of
-listening activity end at the job's date, so they are rebuilt each day.
+the new days to those with changes. ``all_time`` is extended the same way, although its end moves
+each day: a user without changes keeps the ``to_ts`` of their last update. Listening activity lists
+every bucket of the range for each user, so its ranges are rebuilt when a bucket is added, which is
+each day for its ongoing ranges.
 An incremental run with no relevant changes produces no result messages. Omit ``--incremental`` for a complete refresh, including
 changes to shared metadata for users who have no new listen activity.
 
