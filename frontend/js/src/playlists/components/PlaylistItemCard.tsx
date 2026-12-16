@@ -1,6 +1,10 @@
 import * as React from "react";
 import { get as _get, isFunction, isUndefined } from "lodash";
-import { faGripLines, faMinusCircle } from "@fortawesome/free-solid-svg-icons";
+import {
+  faArrowsUpDown,
+  faGripLines,
+  faMinusCircle,
+} from "@fortawesome/free-solid-svg-icons";
 import { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 
@@ -13,6 +17,7 @@ export type PlaylistItemCardProps = {
   canEdit: Boolean;
   dragEnabled?: boolean;
   removeTrackFromPlaylist?: (track: JSPFTrack) => void;
+  moveTrackToPosition?: (track: JSPFTrack) => void;
   showTimestamp?: boolean;
   showUsername?: boolean;
 };
@@ -27,6 +32,13 @@ export default class PlaylistItemCard extends React.Component<
     }
   };
 
+  moveTrack = () => {
+    const { track, moveTrackToPosition } = this.props;
+    if (moveTrackToPosition) {
+      moveTrackToPosition(track);
+    }
+  };
+
   render() {
     const {
       track,
@@ -35,6 +47,7 @@ export default class PlaylistItemCard extends React.Component<
       showUsername,
       showTimestamp,
       removeTrackFromPlaylist,
+      moveTrackToPosition,
     } = this.props;
     // const customFields = getTrackExtension(track);
     // const trackDuration = track.duration
@@ -55,16 +68,28 @@ export default class PlaylistItemCard extends React.Component<
         <FontAwesomeIcon icon={faGripLines as IconProp} />
       </div>
     ) : undefined;
-    let additionalMenuItems;
-    if (canEdit && isFunction(removeTrackFromPlaylist)) {
-      additionalMenuItems = [
+    const additionalMenuItems = [];
+    if (canEdit && isDragEnabled && isFunction(moveTrackToPosition)) {
+      additionalMenuItems.push(
         <ListenControl
+          key="move-to-position"
+          title="Move to position"
+          text="Move to position"
+          icon={faArrowsUpDown}
+          action={this.moveTrack}
+        />
+      );
+    }
+    if (canEdit && isFunction(removeTrackFromPlaylist)) {
+      additionalMenuItems.push(
+        <ListenControl
+          key="remove-from-playlist"
           title="Remove from playlist"
           text="Remove from playlist"
           icon={faMinusCircle}
           action={this.removeTrack}
-        />,
-      ];
+        />
+      );
     }
     const listen = JSPFTrackToListen(track);
     return (
