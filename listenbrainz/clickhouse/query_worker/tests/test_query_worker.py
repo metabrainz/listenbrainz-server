@@ -116,6 +116,13 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
 
         self.assertEqual(self.get_results(), [{"type": "a"}, {"type": "b"}])
 
+    def test_results_are_compressed(self):
+        self.assertEqual(self.consumer.push_to_result_queue([{"type": "a", "data": ["x" * 100_000]}]), 1)
+        queue = queues.CLICKHOUSE_RESULT_QUEUE(self.consumer.connection.default_channel)
+        message = queue.get(no_ack=True)
+        self.assertEqual(message.headers["compression"], "application/zstd")
+        self.assertEqual(orjson.loads(message.body), {"type": "a", "data": ["x" * 100_000]})
+
     def test_results_are_kept_until_the_reader_consumes_them(self):
         queues.CLICKHOUSE_RESULT_QUEUE(self.consumer.connection.default_channel).delete()
         self.send_requests({"query": "emit", "params": {"types": ["a"]}}, {"query": "stop"})
