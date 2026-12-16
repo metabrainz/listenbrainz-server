@@ -69,14 +69,20 @@ changes arriving between stats runs, including backdated listens and submissions
 with the same timestamp. The worker recomputes each selected user's complete
 result for the range.
 
+When a range grows, the worker checks the latest counts on the added days.
+A listen deleted before the previous refresh cannot trigger an update on its
+own. The worker also clears reports for users with pending history deletions,
+even if maintenance has yet to record the affected days.
+
 The worker tracks each stat and range in ClickHouse's ``stats_publications``
 table. The first request builds a complete
-generation, as does a request after the count tables are reinstalled or any change to
-the date window. For example, an ongoing report that now includes another UTC
-day is recomputed for everyone. A completed month can refresh incrementally
-while the job still covers that same month.
-An incremental run with no relevant changes and identical range bounds produces
-no result messages. Omit ``--incremental`` for a complete refresh, including
+generation, as does a request after the count tables are reinstalled or a change of
+period. A completed month can refresh incrementally while the job still covers
+that same month. An ongoing range, such as ``this_week``, that now includes
+another UTC day refreshes incrementally too: it adds the users with listens on
+the new days to those with changes. ``all_time`` and the ongoing ranges of
+listening activity end at the job's date, so they are rebuilt each day.
+An incremental run with no relevant changes produces no result messages. Omit ``--incremental`` for a complete refresh, including
 changes to shared metadata for users who have no new listen activity.
 
 CouchDB delivery
