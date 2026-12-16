@@ -1,12 +1,12 @@
 """Rank per-user entities across calendar ranges using the live daily counts."""
 from datetime import datetime, time, timedelta
-from functools import cache
 from itertools import groupby
 from operator import itemgetter
 
 from more_itertools import chunked
 
 from data.stats_range import dates_for_stats_range
+from listenbrainz.clickhouse.ingestion.stats import STORED_COUNTS
 from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRange, refresh_stats
 
 
@@ -14,9 +14,13 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
-        @cache
-        def all_users():
-            users = client.query(f"SELECT DISTINCT user_id FROM {{{counts.name}:Identifier}} ORDER BY user_id").result_rows
+        def users_with_counts(start, end_day):
+            # The stored rows, without merging their versions: a user whose latest count is zero only
+            # costs a query that returns nothing for them.
+            users = client.query(f"""
+                SELECT DISTINCT user_id FROM {STORED_COUNTS[counts.name]}
+                 WHERE day >= {{start:Date}} AND day < {{end:Date}} AND listen_count > 0 ORDER BY user_id
+            """, parameters={"start": start.date(), "end": end_day}).result_rows
             return [user_id for (user_id,) in users]
 
         def plan(stats_range):
@@ -26,7 +30,9 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
             query_end = min(end, tomorrow)
 
             def range_rows(users):
-                return rows(client, all_users() if users is None else users, start, query_end)
+                if users is None:
+                    users = users_with_counts(start, query_end.date())
+                return rows(client, users, start, query_end)
 
             return StatsRange(start, end, query_end.date(), range_rows)
 
