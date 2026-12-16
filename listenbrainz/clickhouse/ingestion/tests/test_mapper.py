@@ -1,8 +1,12 @@
 from unittest import TestCase
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
+
+from flask import Flask
 
 from listenbrainz.clickhouse.ingestion.enrichment import InvalidListenBatch
 from listenbrainz.clickhouse.ingestion.mapper import LiveListenMapper
+from listenbrainz.clickhouse.ingestion.queues import dead_letter_queue, publish_confirmed
 
 
 MODULE = "listenbrainz.clickhouse.ingestion.mapper"
@@ -11,10 +15,15 @@ MODULE = "listenbrainz.clickhouse.ingestion.mapper"
 class TestLiveListenMapper(TestCase):
 
     def setUp(self):
-        self.worker = LiveListenMapper.__new__(LiveListenMapper)
-        self.worker.app = MagicMock()
-        self.worker.fuzzy_mapper = None
-        self.worker.target = MagicMock()
+        app = Flask(__name__)
+        app.config.from_object("listenbrainz.config")
+        name = f"test_clickhouse_mapper_{uuid4().hex}"
+        app.config.update(
+            UNIQUE_EXCHANGE=name, CLICKHOUSE_MAPPER_QUEUE=name, CLICKHOUSE_MAPPED_QUEUE=f"{name}_mapped",
+            CLICKHOUSE_MAPPER_FUZZY=False,
+        )
+        self.worker = LiveListenMapper(app)
+        self.addCleanup(self.worker.connection.release)
         self.message = MagicMock(body=b'[{"created_us": 123}]')
         self.enrich = self.enterContext(patch(MODULE + ".enrich_listens"))
         self.publish = self.enterContext(patch(MODULE + ".publish_confirmed"))
@@ -44,13 +53,24 @@ class TestLiveListenMapper(TestCase):
         self.message.ack.assert_not_called()
         self.message.reject.assert_not_called()
 
-    def test_publish_timeout_forces_redelivery_instead_of_an_idle_poll(self):
+    def test_rabbitmq_redelivers_original_batch_after_publish_timeout(self):
+        connection = self.worker.connection
+        queue = self.worker.queue.bind(connection.default_channel)
+        publish_confirmed(connection.Producer(), queue, self.message.body)
+        self.addCleanup(queue.exchange.delete)
+        self.addCleanup(dead_letter_queue(queue).bind(connection.default_channel).delete)
+        self.addCleanup(queue.delete)
+
         self.enrich.return_value = [{}]
         self.publish.side_effect = TimeoutError("confirm timeout")
         with self.assertRaisesRegex(RuntimeError, "timed out"):
-            self.worker.process(self.message)
-        self.message.ack.assert_not_called()
-        self.message.reject.assert_not_called()
+            next(self.worker.consume(timeout=5))
+
+        with connection.SimpleQueue(queue) as source:
+            redelivered = source.get(timeout=5)
+            self.assertTrue(redelivered.delivery_info["redelivered"])
+            self.assertEqual(redelivered.body, self.message.body)
+            redelivered.ack()
 
     def test_invalid_wire_json_is_dead_lettered_before_database_access(self):
         self.message.body = b"invalid JSON"
