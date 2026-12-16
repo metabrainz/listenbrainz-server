@@ -16,11 +16,11 @@ PARTITION = f"PARTITION BY intDiv(user_id, {USERS_PER_PARTITION})"
 EVENTS = "listen_stat_events"
 INSTANCE = "user_id, day, listened_at, recording_msid, created"
 INSTANCE_COLUMNS = ("user_id", "listened_at", "recording_msid", "created")
-PAYLOAD_COLUMNS = (*INSTANCE_COLUMNS, "artist_name", "artist_credit_id", "release_name", "release_mbid",
-                   "recording_name", "recording_mbid", "artist_credit_mbids")
-METADATA_COLUMNS = PAYLOAD_COLUMNS[4:]
-# A delete row has the higher version, so it replaces its listen. FINAL leaves out deleted
-# instances, and merges keep the delete row, so a listen that arrives later stays hidden.
+METADATA_COLUMNS = ("artist_name", "artist_credit_id", "release_name", "release_mbid",
+                    "recording_name", "recording_mbid", "artist_credit_mbids")
+PAYLOAD_COLUMNS = INSTANCE_COLUMNS + METADATA_COLUMNS
+
+# A delete row has the higher version, so merges keep it even if the listen arrives later.
 CREATE_EVENTS = f"""
     CREATE TABLE IF NOT EXISTS {EVENTS} (
         user_id UInt32, listened_at DateTime64(6, 'UTC'), day Date MATERIALIZED toDate(listened_at),
@@ -39,8 +39,12 @@ def create_change_tables(client):
 
 def _insert(client, rows, columns, deleted):
     # One block per partition: ClickHouse rejects a block spanning more than 100 partitions by default.
+    user_id_index = columns.index("user_id")
+
     def partition(row):
-        return row[0] // USERS_PER_PARTITION
+        user_id = row[user_id_index]
+        return user_id // USERS_PER_PARTITION
+
     for _, block in groupby(sorted(rows, key=partition), key=partition):
         client.insert(EVENTS, [(deleted, *row) for row in block], column_names=["deleted", *columns],
                       settings={"async_insert": 0})
