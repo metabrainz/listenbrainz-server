@@ -13,6 +13,9 @@ import InboxHeader from "./InboxHeader";
 import InboxFilters from "./InboxFilters";
 import NotificationRow from "./NotificationRow";
 
+// How close the pointer gets to the bell before its list starts loading.
+const PREFETCH_RADIUS_PX = 120;
+
 function describeFilter(unreadOnly: boolean, typeName?: string) {
   if (typeName) return unreadOnly ? `unread ${typeName}` : typeName;
   return unreadOnly ? "unread notifications" : undefined;
@@ -29,9 +32,38 @@ export default function NotificationBell() {
   const [unreadOnly, setUnreadOnly] = React.useState(false);
   const [eventType, setEventType] = React.useState<EventType>();
   const inbox = useInbox(open, { unreadOnly, eventType });
-  const { list, markRead, markAllRead, dismiss, dismissAll } = inbox;
+  const {
+    list,
+    prefetchList,
+    markRead,
+    markAllRead,
+    dismiss,
+    dismissAll,
+  } = inbox;
   const count = inbox.unreadCount.data;
-  useInboxLiveUpdates(inbox.api, count !== undefined);
+  const shown = count !== undefined;
+  useInboxLiveUpdates(inbox.api, shown);
+
+  const bellRef = React.useRef<HTMLDivElement>(null);
+  // A listener instead of a bigger hit area, which would cover the tabs and
+  // page under the bell.
+  React.useEffect(() => {
+    if (!shown) return undefined;
+    const onMove = (event: PointerEvent) => {
+      const rect = bellRef.current?.getBoundingClientRect();
+      if (
+        rect &&
+        Math.hypot(
+          event.clientX - (rect.left + rect.width / 2),
+          event.clientY - (rect.top + rect.height / 2)
+        ) < PREFETCH_RADIUS_PX
+      ) {
+        prefetchList();
+      }
+    };
+    document.addEventListener("pointermove", onMove, { passive: true });
+    return () => document.removeEventListener("pointermove", onMove);
+  }, [shown, prefetchList]);
 
   const rows = (list.data ?? []).flatMap((notification) => {
     const view = viewNotification(notification);
@@ -59,23 +91,25 @@ export default function NotificationBell() {
   let status: React.ReactNode = null;
   if (list.isError) {
     status = (
-      <Dropdown.ItemText className="text-danger">
+      <Dropdown.ItemText className="notification-status text-danger">
         Couldn&apos;t load notifications, try again later.
       </Dropdown.ItemText>
     );
   } else if (mutations.some((m) => m.isError)) {
     status = (
-      <Dropdown.ItemText className="text-danger">
+      <Dropdown.ItemText className="notification-status text-danger">
         Couldn&apos;t update notifications, try again later.
       </Dropdown.ItemText>
     );
   } else if (list.isPending) {
     status = (
-      <Dropdown.ItemText className="text-muted">Loading…</Dropdown.ItemText>
+      <Dropdown.ItemText className="notification-status text-muted">
+        Loading…
+      </Dropdown.ItemText>
     );
   } else if (rows.length === 0) {
     status = (
-      <Dropdown.ItemText className="text-muted">
+      <Dropdown.ItemText className="notification-status text-muted">
         {emptyMessage(unreadOnly, typeName)}
       </Dropdown.ItemText>
     );
@@ -89,9 +123,12 @@ export default function NotificationBell() {
       // The filters live inside the menu, so only a click outside closes it.
       autoClose="outside"
       className="notification-bell"
+      ref={bellRef}
     >
       <Dropdown.Toggle
         variant="link"
+        onFocus={prefetchList}
+        onPointerDown={prefetchList}
         aria-label={`Notifications, ${count} unread`}
         title="Notifications"
       >

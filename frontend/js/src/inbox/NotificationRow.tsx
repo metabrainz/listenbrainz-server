@@ -105,12 +105,6 @@ export default function NotificationRow({
     <div className={`notification-row ${notification.read_at ? "" : "unread"}`}>
       {main}
       <div className="notification-meta">
-        <small
-          className="text-muted"
-          title={new Date(notification.created_at).toLocaleString()}
-        >
-          {shortTime(notification.created_at)}
-        </small>
         <button
           type="button"
           className="btn btn-link btn-sm p-0 text-muted"
@@ -121,6 +115,12 @@ export default function NotificationRow({
         >
           <FontAwesomeIcon icon={faXmark} />
         </button>
+        <small
+          className="text-muted"
+          title={new Date(notification.created_at).toLocaleString()}
+        >
+          {shortTime(notification.created_at)}
+        </small>
       </div>
     </div>
   );

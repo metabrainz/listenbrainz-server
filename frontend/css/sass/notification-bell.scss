@@ -1,7 +1,7 @@
 @use "sass:color";
 
 .notification-bell {
-  position: fixed;
+  position: absolute;
   top: 0.5rem;
   right: 1rem;
   z-index: 113; // under the open mobile drawer and its overlay
@@ -106,19 +106,34 @@
   .notification-list {
     max-height: 60vh;
     overflow-y: auto;
+    .dropdown-header {
+      padding: 0.6rem 1rem 0.3rem;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--lb-text-muted);
+    }
+  }
+  .notification-status {
+    padding: 2rem 1rem;
+    text-align: center;
   }
   .notification-row {
     position: relative;
     display: flex;
     align-items: flex-start;
     border-bottom: 1px solid var(--lb-border);
+    &:hover,
+    &.unread:hover {
+      background-color: color-mix(in srgb, var(--lb-accent) 14%, transparent);
+    }
     &.unread {
       background-color: color-mix(in srgb, var(--lb-accent) 8%, transparent);
       &::before {
         content: "";
         position: absolute;
         left: 0.45rem;
-        top: 1.55rem;
+        top: 50%;
+        transform: translateY(-50%);
         width: 0.45rem;
         height: 0.45rem;
         border-radius: 50%;
@@ -128,7 +143,7 @@
   }
   .notification-main {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 0.75rem;
     flex: 1;
     padding: 0.6rem 0.5rem 0.6rem 1.25rem;

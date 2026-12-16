@@ -96,6 +96,60 @@ describe("NotificationBell", () => {
     expect(read).toHaveBeenCalledTimes(1);
   });
 
+  it("loads the list when the pointer nears the bell, so it opens without loading", async () => {
+    const listed = jest.fn();
+    server.use(
+      http.get(`${ROOT}/unread-count`, () => HttpResponse.json({ count: 1 })),
+      http.get(ROOT, () => {
+        listed();
+        return HttpResponse.json({
+          unread_count: 1,
+          notifications: [notification(1, "follow", { actor })],
+        });
+      })
+    );
+    renderBell();
+    const bell = await screen.findByRole("button", {
+      name: "Notifications, 1 unread",
+    });
+    expect(listed).not.toHaveBeenCalled();
+
+    // jsdom has no PointerEvent and lays nothing out, so the bell's centre is
+    // at 0,0. A second move nearby doesn't ask again.
+    const move = (clientX: number, clientY: number) =>
+      document.dispatchEvent(
+        new MouseEvent("pointermove", { clientX, clientY })
+      );
+    move(50, 50);
+    move(60, 40);
+    await waitFor(() => expect(listed).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(bell);
+    expect(screen.queryByText("Loading…")).not.toBeInTheDocument();
+    expect(screen.getByText(/started following you/)).toBeInTheDocument();
+  });
+
+  it("doesn't load the list for a pointer far from the bell", async () => {
+    const listed = jest.fn();
+    server.use(
+      http.get(`${ROOT}/unread-count`, () => HttpResponse.json({ count: 0 })),
+      http.get(ROOT, () => {
+        listed();
+        return HttpResponse.json({ unread_count: 0, notifications: [] });
+      })
+    );
+    renderBell();
+    await screen.findByRole("button", { name: "Notifications, 0 unread" });
+
+    document.dispatchEvent(
+      new MouseEvent("pointermove", { clientX: 500, clientY: 400 })
+    );
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+    expect(listed).not.toHaveBeenCalled();
+  });
+
   it("is hidden when logged out", async () => {
     const count = jest.fn();
     server.use(
@@ -303,7 +357,9 @@ describe("NotificationBell", () => {
     );
 
     expect(await screen.findByText("No unread follows")).toBeInTheDocument();
+    // The click's pointerdown loads the default list, and opening refreshes it.
     expect(queries).toEqual([
+      "?limit=20",
       "?limit=20",
       "?limit=20&unread=true",
       "?limit=20&unread=true&event_type=follow",

@@ -35,7 +35,7 @@ export default function InboxFilters({
         {tab(<>Unread {unreadCount > 0 && unreadCount}</>, unreadOnly, true)}
       </div>
       <select
-        className="form-select w-auto"
+        className="form-select form-select-sm w-auto"
         aria-label="Filter by type"
         value={eventType ?? ""}
         onChange={(e) =>

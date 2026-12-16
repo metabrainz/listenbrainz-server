@@ -1,10 +1,21 @@
 import * as React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import GlobalAppContext from "../utils/GlobalAppContext";
 import createSynapseApi, { ListFilters, SynapseApi } from "./synapseApi";
 import createSynapseAuth from "./synapseAuth";
 
 const LIST_LIMIT = 20;
+// So moving the pointer back and forth by the bell doesn't ask Synapse again.
+const PREFETCH_FRESH_MS = 30_000;
+const DEFAULT_FILTERS: ListFilters = {
+  unreadOnly: false,
+  eventType: undefined,
+};
 
 export const inboxKeys = {
   all: ["synapse-inbox"] as const,
@@ -44,6 +55,21 @@ export function useSynapseApi(): SynapseApi | null {
     : null;
 }
 
+function listQuery(
+  api: SynapseApi,
+  queryClient: QueryClient,
+  filters: ListFilters
+) {
+  return {
+    queryKey: inboxKeys.list(filters),
+    queryFn: async () => {
+      const page = await api.list(LIST_LIMIT, filters);
+      queryClient.setQueryData(inboxKeys.unreadCount(), page.unreadCount);
+      return page.notifications;
+    },
+  };
+}
+
 // unreadCount.data stays undefined until the inbox has been read once, e.g.
 // never when Synapse is down or refuses the token.
 export default function useInbox(listOpen = false, filters: ListFilters = {}) {
@@ -56,15 +82,18 @@ export default function useInbox(listOpen = false, filters: ListFilters = {}) {
     enabled: api !== null,
   });
   const list = useQuery({
-    queryKey: inboxKeys.list(filters),
-    queryFn: async () => {
-      const page = await api!.list(LIST_LIMIT, filters);
-      queryClient.setQueryData(inboxKeys.unreadCount(), page.unreadCount);
-      return page.notifications;
-    },
+    ...listQuery(api!, queryClient, filters),
     enabled: api !== null && listOpen,
     staleTime: 0,
   });
+  // Loads the list the bell opens on before it's opened.
+  const prefetchList = React.useCallback(() => {
+    if (api)
+      queryClient.prefetchQuery({
+        ...listQuery(api, queryClient, DEFAULT_FILTERS),
+        staleTime: PREFETCH_FRESH_MS,
+      });
+  }, [api, queryClient]);
 
   // Each change refetches once Synapse has it, rather than guessing locally.
   const useChange = <T = void>(change: (arg: T) => Promise<void>) =>
@@ -78,5 +107,14 @@ export default function useInbox(listOpen = false, filters: ListFilters = {}) {
   const dismiss = useChange((id: number) => api!.dismiss(id));
   const dismissAll = useChange(() => api!.dismissAll());
 
-  return { api, unreadCount, list, markRead, markAllRead, dismiss, dismissAll };
+  return {
+    api,
+    unreadCount,
+    list,
+    prefetchList,
+    markRead,
+    markAllRead,
+    dismiss,
+    dismissAll,
+  };
 }

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheckDouble } from "@fortawesome/free-solid-svg-icons";
+import { faCheckDouble, faTrashCan } from "@fortawesome/free-solid-svg-icons";
 
 type InboxHeaderProps = {
   unreadCount: number;
@@ -42,10 +42,11 @@ export default function InboxHeader({
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-link notification-action danger"
+            className="btn btn-sm btn-link notification-action danger d-inline-flex align-items-center gap-1"
             onClick={() => setConfirming(true)}
             disabled={!canClear || clearing}
           >
+            <FontAwesomeIcon icon={faTrashCan} />
             Clear all
           </button>
         </div>
