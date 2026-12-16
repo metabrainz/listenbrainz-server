@@ -370,3 +370,27 @@ class ArtViewsTestCase(IntegrationTestCase):
         self.assertIn("0 0 0 0.2 0", resp.text)
         self.assertIn("0 0 0 0.4 0", resp.text)
         self.assertIn("0 0 0 0.6 0", resp.text)
+
+    @patch.object(CoverArtGenerator, "load_release_group_caa_ids")
+    @patch.object(CoverArtGenerator, "load_release_caa_ids")
+    @patch.object(CoverArtGenerator, "download_user_stats")
+    def test_cover_art_lps_on_the_floor_vignette_layer(self, mock_download_user_stats,
+                                                       mock_get_release_caa_ids,
+                                                       mock_get_release_group_caa_ids):
+        """ All scenes and wear states include the radialGradient vignette as the last drawn layer. """
+        expected_images = {"wood": 8, "close": 12, "vinyl": 8, "many": 15}
+        for scene, image_count in expected_images.items():
+            for wear_tear in ("new", "used", "loved"):
+                resp = self._get_lps_on_the_floor(mock_download_user_stats, mock_get_release_caa_ids,
+                                                  mock_get_release_group_caa_ids,
+                                                  scene=scene, wear_tear=wear_tear)
+                self.assert200(resp)
+                self.assertIn('<radialGradient id="vignette"', resp.text)
+                self.assertIn('fill="url(#vignette)"', resp.text)
+                self.assertIn('pointer-events="none"', resp.text)
+                player_idx = resp.text.find('filter="url(#colorizePlayer)"')
+                rect_idx = resp.text.find('id="vignette-overlay"')
+                self.assertGreater(player_idx, -1)
+                self.assertGreater(rect_idx, player_idx)
+                expected = image_count - (1 if wear_tear == "new" else 0)
+                self.assertEqual(resp.text.count("<image"), expected)
