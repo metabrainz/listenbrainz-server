@@ -894,6 +894,37 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertIn("media_player_version", additional_info)
         self.assertEqual(additional_info["duration_ms"], 216000)
 
+    def _import_panoscrobbler_file(self, contents):
+        """ Import the given PanoScrobbler file contents and return the timestamps of the imported listens. """
+        data = {
+            "service": "panoscrobbler",
+            "file": (io.BytesIO(contents), "panoscrobbler.jsonl"),
+        }
+        response = self.client.post(
+            self.custom_url_for("import_listens_api_v1.create_import_task"),
+            data=data,
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="multipart/form-data"
+        )
+        self.assert200(response)
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
+        return [listen["listened_at"] for listen in response.json["payload"]["listens"]]
+
+    def test_import_panoscrobbler_skips_malformed_lines(self):
+        with open(self.path_to_data_file("panoscrobbler.jsonl"), "rb") as f:
+            valid_lines = f.read()
+        # a malformed first line and a line that is not an object
+        contents = b'{"timeMs": 17000\n' + b"[1, 2]\n" + valid_lines
+        self.assertEqual(self._import_panoscrobbler_file(contents), [1762957898, 1762874400])
+
+    def test_import_panoscrobbler_byte_order_mark(self):
+        with open(self.path_to_data_file("panoscrobbler.jsonl"), "rb") as f:
+            valid_lines = f.read()
+        # the first listen directly follows the byte order mark and should still be imported
+        contents = b"\xef\xbb\xbf" + valid_lines
+        self.assertEqual(self._import_panoscrobbler_file(contents), [1762957898, 1762874400])
+
     def test_import_maloja(self):
         data = {
             "service": "maloja",
