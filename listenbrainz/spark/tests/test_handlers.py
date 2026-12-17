@@ -893,4 +893,3 @@ class HandlersTestCase(DatabaseTestCase):
         self.assertEqual(published[0]["entity_name"], "Test Artist")
         self.assertEqual(published[0]["listen_count"], 600)
         self.assertEqual(published[0]["generation"], 1)
-

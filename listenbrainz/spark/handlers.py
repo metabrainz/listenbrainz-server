@@ -417,4 +417,3 @@ def handle_excessive_listens_end(message):
         stats_range=message["stats_range"],
         total_records=message.get("total_records", 0),
     )
-

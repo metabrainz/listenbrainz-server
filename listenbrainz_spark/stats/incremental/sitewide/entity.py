@@ -159,4 +159,3 @@ def create_excessive_listens_messages(
         "stats_range": stats_range,
         "total_records": total_records,
     }
-

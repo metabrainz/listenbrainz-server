@@ -47,4 +47,3 @@ def get_entity_stats(entity: str, stats_range: str) -> Iterator[Dict]:
     excessive_query = entity_obj.get_excessive_listens_query(engine._final_table)
     excessive_results = run_query(excessive_query)
     yield from create_excessive_listens_messages(entity, stats_range, excessive_results)
-

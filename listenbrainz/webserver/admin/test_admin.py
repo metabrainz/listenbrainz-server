@@ -128,4 +128,3 @@ class AdminTestCase(IntegrationTestCase):
         self.assertIn('9999', html)
         self.assertIn('iliekcomputers', html)
         self.assertIn('Statistics Freshness', html)
-
