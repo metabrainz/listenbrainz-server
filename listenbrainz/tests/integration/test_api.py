@@ -21,6 +21,7 @@ from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
 from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET
 import listenbrainz.db.external_service_oauth as db_oauth
 from listenbrainz.webserver.views.playlist_api import PLAYLIST_EXTENSION_URI, PlaylistAPIXMLError
+from listenbrainz.webserver.views.metadata_api import make_acrr_input
 
 
 class APITestCase(ListenAPIIntegrationTestCase):
@@ -1680,6 +1681,83 @@ class APITestCase(ListenAPIIntegrationTestCase):
         keys = list(r.json.keys())
         self.assertGreater(len(keys), 0)
         self.assertEqual(len(r.json[keys[0]][0]), 4)
+
+    def test_metadata_recording_post_null_body(self):
+        """ Test that POST /1/metadata/recording/ returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("metadata.metadata_recording_post"),
+            data=json.dumps(None),
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
+    def test_metadata_recording_post_null_mbids(self):
+        """ Test that POST /1/metadata/recording/ returns 400 when recording_mbids is null."""
+        response = self.client.post(
+            self.custom_url_for("metadata.metadata_recording_post"),
+            data=json.dumps({"recording_mbids": None}),
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(
+            response.json["error"],
+            "recording_mbids JSON element must be present and contain a list of recording_mbids",
+        )
+
+    def test_metadata_lookup_post_null_body(self):
+        """ Test that POST /1/metadata/lookup/ returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("metadata.get_mbid_mapping_post"),
+            data=json.dumps(None),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
+    def test_metadata_lookup_post_invalid_recordings(self):
+        """ Test that POST /1/metadata/lookup/ returns 400 when recordings has the wrong shape. """
+        invalid_recordings = (
+            {"a": 1},
+            [None],
+            [{"artist_name": 1, "recording_name": "x"}],
+            [{"artist_name": "x", "recording_name": 1}],
+            [{"artist_name": "x", "recording_name": "y", "release_name": 1}],
+        )
+        for recordings in invalid_recordings:
+            with self.subTest(recordings=recordings):
+                response = self.client.post(
+                    self.custom_url_for("metadata.get_mbid_mapping_post"),
+                    data=json.dumps({"recordings": recordings}),
+                    headers={"Authorization": f"Token {self.user['auth_token']}"},
+                    content_type="application/json",
+                )
+                self.assert400(response)
+
+    def test_submit_manual_mapping_null_body(self):
+        """ Test that POST /1/metadata/submit_manual_mapping/ returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("metadata.submit_manual_mapping"),
+            data=json.dumps(None),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
+    def test_make_acrr_input_null_release_name(self):
+        """ Test that make_acrr_input returns None when release_name is None or empty. """
+        recording = {
+            "artist_name": "Arijit Singh",
+            "recording_name": "Tum Hi Ho",
+            "release_name": None,
+        }
+        self.assertIsNone(make_acrr_input(recording))
+        recording["release_name"] = ""
+        self.assertIsNone(make_acrr_input(recording))
+        recording["release_name"] = "Aashiqui 2"
+        self.assertIsNotNone(make_acrr_input(recording))
 
 
 class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
