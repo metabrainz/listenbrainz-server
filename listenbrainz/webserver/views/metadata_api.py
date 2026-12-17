@@ -177,6 +177,8 @@ def metadata_recording_post():
     :statuscode 400: invalid recording_mbid arguments
     """
     data = request.json
+    if not isinstance(data, dict):
+        raise APIBadRequest("Request body must be a JSON object.")
 
     incs = parse_incs(data.get("inc"))
 
@@ -185,7 +187,8 @@ def metadata_recording_post():
     except KeyError:
         raise APIBadRequest(
             "recording_mbids JSON element must be present and contain a list of recording_mbids")
-
+    if not isinstance(recording_mbids, list):
+        raise APIBadRequest("recording_mbids must be a list of recording_mbids.")
     for mbid in recording_mbids:
         if not is_valid_uuid(mbid):
             raise APIBadRequest(f"recording_mbid {mbid} is not valid.")
@@ -444,6 +447,8 @@ def get_mbid_mapping_post():
     _ = validate_auth_header()
 
     data = request.json
+    if not isinstance(data, dict):
+        raise APIBadRequest("Request body must be a JSON object.")
     recordings = data.get("recordings", [])
     if not recordings:
         raise APIBadRequest("recordings is invalid or not present in body")
@@ -516,13 +521,16 @@ def submit_manual_mapping():
     """
     user = validate_auth_header()
 
-    recording_msid = request.json.get("recording_msid")
-    recording_mbid = request.json.get("recording_mbid")
+    data = request.json
+    if not isinstance(data, dict):
+        raise APIBadRequest("Request body must be a JSON object.")
+
+    recording_msid = data.get("recording_msid")
+    recording_mbid = data.get("recording_mbid")
     if not recording_msid or not is_valid_uuid(recording_msid):
         raise APIBadRequest("recording_msid is invalid or not present in arguments")
     if not recording_mbid or not is_valid_uuid(recording_mbid):
         raise APIBadRequest("recording_mbid is invalid or not present in arguments")
-
     mapping = MbidManualMapping(
         recording_msid=recording_msid,
         recording_mbid=recording_mbid,

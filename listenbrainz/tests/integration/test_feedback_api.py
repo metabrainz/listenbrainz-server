@@ -1281,6 +1281,16 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "No valid recording msid or recording mbid found.")
 
+    def test_get_feedback_for_recordings_for_user_post_invalid_json_shape(self):
+        """ Test that null body or null recording lists return 400 instead of 500. """
+        url = self.custom_url_for(
+            "feedback_api_v1.get_feedback_for_recordings_for_user_post",
+            user_name=self.user["musicbrainz_id"],
+        )
+        for payload in ("null", '{"recording_msids": null}', '{"recording_mbids": null}'):
+            response = self.client.post(url, data=payload, content_type="application/json")
+            self.assert400(response)
+
     def test_get_feedback_for_recordings_for_post_method_for_user_invalid_recording(self):
         """ Test to make sure that the API sends 400 if body data recording_msids has invalid recording_msid. """
         inserted_rows = self.insert_test_data(self.user["id"])

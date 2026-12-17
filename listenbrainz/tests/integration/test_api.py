@@ -1862,3 +1862,28 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
             response.json["payload"]["listens"][0]["track_metadata"]["mbid_mapping"]["recording_mbid"],
             recording_mbid
         )
+
+    def test_metadata_post_endpoints_invalid_json_shape(self):
+        """ Test that null body or null recording_mbids return 400 instead of 500. """
+        auth_headers = {"Authorization": f"Token {self.user['auth_token']}"}
+
+        recording_url = self.custom_url_for("metadata.metadata_recording_post")
+        for payload in ('{"recording_mbids": null}', "null"):
+            response = self.client.post(recording_url, data=payload, content_type="application/json")
+            self.assert400(response)
+
+        response = self.client.post(
+            self.custom_url_for("metadata.submit_manual_mapping"),
+            headers=auth_headers,
+            data="null",
+            content_type="application/json",
+        )
+        self.assert400(response)
+
+        response = self.client.post(
+            self.custom_url_for("metadata.get_mbid_mapping_post"),
+            headers=auth_headers,
+            data="null",
+            content_type="application/json",
+        )
+        self.assert400(response)

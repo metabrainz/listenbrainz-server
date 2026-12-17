@@ -255,8 +255,16 @@ def get_feedback_for_recordings_for_user_post(user_name):
     :statuscode 200: Yay, you have data!
     :resheader Content-Type: *application/json*
     """
-    recording_msids = request.json.get("recording_msids", [])
-    recording_mbids = request.json.get("recording_mbids", [])
+    data = request.json
+    if not isinstance(data, dict):
+        log_raise_400("Request body must be a JSON object.")
+
+    recording_msids = data.get("recording_msids", [])
+    recording_mbids = data.get("recording_mbids", [])
+    if not isinstance(recording_msids, list):
+        log_raise_400("recording_msids must be a list.")
+    if not isinstance(recording_mbids, list):
+        log_raise_400("recording_mbids must be a list.")
     return _get_feedback_for_recordings_for_user_helper(user_name, recording_msids, recording_mbids)
 
 
