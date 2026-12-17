@@ -70,6 +70,10 @@ uncompressed ``.tar`` containing Zstandard-compressed Parquet files, for example
 
 ``listenbrainz-spark-dump-183-20200727-001004-full/0.parquet``.
 
+Each listen has a ``listen_source`` column with the first of its ``music_service``,
+``music_service_name``, ``listening_from``, ``media_player`` and ``submission_client``
+fields that is set, or null if none is. Older dumps do not have this column.
+
 
 Structure of the listens dump
 =============================

@@ -4,6 +4,7 @@ from typing import Optional
 from pyspark.sql import DataFrame
 
 from listenbrainz_spark.listens.metadata import get_listens_metadata
+from listenbrainz_spark.schema import listens_new_schema
 from listenbrainz_spark.utils import read_files_from_HDFS
 
 _incremental_listens_df: Optional[DataFrame] = None
@@ -41,7 +42,10 @@ def get_incremental_listens_df() -> DataFrame:
     if _incremental_listens_df is None:
         listens_location = get_listens_metadata().location
         inc_listens_location = os.path.join(listens_location, "incremental")
-        _incremental_listens_df = read_files_from_HDFS(inc_listens_location)
+        # Spark stats use only these columns. Selecting them keeps positional unions with the base
+        # listens working when newer dumps add columns (e.g. listen_source, which only ClickHouse uses).
+        _incremental_listens_df = read_files_from_HDFS(inc_listens_location) \
+            .select(*listens_new_schema.fieldNames())
         _incremental_listens_df.persist()
     return _incremental_listens_df
 

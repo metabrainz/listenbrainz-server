@@ -23,6 +23,16 @@ LISTEN_DUMP_COLUMNS = "extract(epoch from l.listened_at) AS listened_at, l.user_
 # reduce the created timestamp resolution to ms for spark
 SPARK_PAGE_COLUMNS = "l.listened_at, l.created::timestamp(3) with time zone AS created, l.user_id, l.recording_msid, l.data"
 
+# Fields of additional_info naming where a listen was played, most specific first. A music service
+# says more than the program that played it, which says more than the client that submitted it.
+# Clients should send the service's canonical domain in music_service and fall back to a free-text
+# music_service_name; listening_from is the deprecated predecessor of both.
+LISTEN_SOURCE_FIELDS = ("music_service", "music_service_name", "listening_from", "media_player", "submission_client")
+LISTEN_SOURCE_MAX_LENGTH = 100
+LISTEN_SOURCE_COLUMN = "left(COALESCE({}), {})".format(
+    ", ".join(f"NULLIF(btrim(data->'additional_info'->>'{field}'), '')" for field in LISTEN_SOURCE_FIELDS),
+    LISTEN_SOURCE_MAX_LENGTH,
+)
 
 SPARK_LISTENS_SCHEMA = pa.schema([
     pa.field("listened_at", pa.timestamp("ms"), False),
@@ -36,6 +46,7 @@ SPARK_LISTENS_SCHEMA = pa.schema([
     pa.field("recording_name", pa.string(), False),
     pa.field("recording_mbid", pa.string(), True),
     pa.field("artist_credit_mbids", pa.list_(pa.string()), True),
+    pa.field("listen_source", pa.string(), True),
 ])
 
 
@@ -206,6 +217,9 @@ class DumpListenStore:
                           , data->'additional_info'->>'release_mbid' AS l_release_mbid
                           , data->>'track_name' AS l_recording_name
                           , data->'additional_info'->>'recording_mbid' AS l_recording_mbid
+                          -- the service or program the user listened with, in the order of the most
+                          -- specific of the fields that clients fill in (see LISTEN_SOURCE_FIELDS)
+                          , {LISTEN_SOURCE_COLUMN} AS listen_source
                           -- prefer to use user specified mapping, then mbid mapper's mapping, finally other user's specified mappings
                           , COALESCE(user_mm.recording_mbid, mm.recording_mbid, other_mm.recording_mbid) AS m_recording_mbid
                        FROM page p
@@ -227,6 +241,7 @@ class DumpListenStore:
                           , l_release_mbid
                           , l_recording_name
                           , l_recording_mbid
+                          , listen_source
                           , m_recording_mbid::TEXT
                           , (artist_data->'artist_credit_id')::INT AS artist_credit_id
                           , mbc.artist_mbids::TEXT[] AS m_artist_credit_mbids
@@ -257,7 +272,8 @@ class DumpListenStore:
                     for column in ("artist_name", "release_name", "recording_name", "artist_credit_mbids",
                                    "release_mbid", "recording_mbid"):
                         data[column].append(result[prefix + column])
-                    for column in ("artist_credit_id", "listened_at", "created", "user_id", "recording_msid"):
+                    for column in ("artist_credit_id", "listened_at", "created", "user_id", "recording_msid",
+                                   "listen_source"):
                         data[column].append(result[column])
                 writer.write_table(pa.Table.from_pydict(data, schema=SPARK_LISTENS_SCHEMA))
                 listen_count += len(page)

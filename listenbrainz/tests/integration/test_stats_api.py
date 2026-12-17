@@ -34,6 +34,9 @@ class StatsAPITestCase(IntegrationTestCase):
         for stat in stats:
             for range_ in ranges:
                 couchdb.create_database(f"{stat}_{range_}_20220718")
+        # only ClickHouse computes listen sources
+        for range_ in ranges:
+            couchdb.create_database(f"clickhouse_listen_sources_{range_}_20260101000000000000")
 
         # we do not clear the couchdb databases after each test. user stats keep working because
         # the user id changes for each test. for sitewide stats this is not the case as the user id
@@ -126,6 +129,18 @@ class StatsAPITestCase(IntegrationTestCase):
         database = 'artist_map_all_time_20220718'
         db_stats.insert(database, 0, 5, self.artist_map_payload)
 
+        # Insert listen sources data
+        self.listen_sources_payload = [{
+            "user_id": self.user["id"],
+            "data": [
+                {"source": "Spotify", "listen_count": 10},
+                {"source": "foobar2000", "listen_count": 4},
+                {"source": "Unknown", "listen_count": 1},
+            ],
+        }]
+        db_stats.insert("clickhouse_listen_sources_all_time_20260101000000000000", 0, 5,
+                        self.listen_sources_payload)
+
         self.create_user_with_id(db_stats.SITEWIDE_STATS_USER_ID, 2, "listenbrainz-stats-user")
 
         self.entity_endpoints = {
@@ -175,6 +190,10 @@ class StatsAPITestCase(IntegrationTestCase):
             "artist_map": {
                 "endpoint": "stats_api_v1.get_artist_map",
                 "payload": self.artist_map_payload
+            },
+            "listen_sources": {
+                "endpoint": "stats_api_v1.get_listen_sources",
+                "payload": self.listen_sources_payload
             }
         }
 
@@ -422,6 +441,42 @@ class StatsAPITestCase(IntegrationTestCase):
                 couchdb.create_database(database)
                 db_stats.insert(database, 0, 5, stat["payload"])
                 self.assertEqual(self.client.get(url).json["payload"]["source"], "clickhouse")
+
+    def test_listen_sources_stat(self):
+        url = self.custom_url_for("stats_api_v1.get_listen_sources", user_name=self.user["musicbrainz_id"])
+        for prefer_clickhouse in (False, True):
+            # Spark has no listen sources, so they are served from ClickHouse either way.
+            with self.subTest(prefer_clickhouse=prefer_clickhouse):
+                self.enterContext(patch.dict(self.app.config, PREFER_CLICKHOUSE_STATS=prefer_clickhouse))
+                response = self.client.get(url)
+                self.assert200(response)
+                self.assertEqual(response.json["payload"], {
+                    "user_id": self.user["musicbrainz_id"],
+                    "listen_sources": self.listen_sources_payload[0]["data"],
+                    "total_listen_count": 15,
+                    "from_ts": 0,
+                    "to_ts": 5,
+                    "range": "all_time",
+                    "last_updated": response.json["payload"]["last_updated"],
+                })
+
+        with self.subTest("other ranges are read from their own database"):
+            response = self.client.get(url, query_string={"range": "week"})
+            self.assertEqual(response.status_code, 204)
+            data = [{"source": "Bandcamp", "listen_count": 2}]
+            db_stats.insert("clickhouse_listen_sources_week_20260101000000000000", 100, 200,
+                            [{"user_id": self.user["id"], "data": data}])
+            response = self.client.get(url, query_string={"range": "week"})
+            self.assert200(response)
+            self.assertEqual(response.json["payload"]["listen_sources"], data)
+            self.assertEqual(response.json["payload"]["total_listen_count"], 2)
+            self.assertEqual((response.json["payload"]["from_ts"], response.json["payload"]["to_ts"]), (100, 200))
+
+        with self.subTest("a removed report has no content"):
+            db_stats.insert("clickhouse_listen_sources_month_20260101000000000000", 0, 5,
+                            [{"user_id": self.user["id"], "removed": True}])
+            response = self.client.get(url, query_string={"range": "month"})
+            self.assertEqual(response.status_code, 204)
 
     def test_listening_activity_stat(self):
         endpoint = self.non_entity_endpoints["listening_activity"]["endpoint"]

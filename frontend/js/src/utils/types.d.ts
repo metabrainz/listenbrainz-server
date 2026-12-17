@@ -379,6 +379,23 @@ declare type UserGenreActivityResponse = {
   };
 };
 
+declare type ListenSourceData = {
+  source: string;
+  listen_count: number;
+};
+
+declare type UserListenSourcesResponse = {
+  payload: {
+    listen_sources: Array<ListenSourceData>;
+    total_listen_count: number;
+    from_ts: number;
+    to_ts: number;
+    last_updated: number;
+    user_id: string;
+    range: UserStatsAPIRange;
+  };
+};
+
 declare type UserArtistMapArtist = {
   artist_name: string;
   artist_mbid: string;

@@ -40,7 +40,10 @@ from listenbrainz.db.user import get_users_by_id
 # Note: this is the id from LB's "user" table and *not musicbrainz_row_id*.
 SITEWIDE_STATS_USER_ID = 15753
 SITEWIDE_STATS_DB = "sitewide_stats_current"
-CLICKHOUSE_USER_STATS = {"artists", "release_groups", "recordings", "daily_activity", "listening_activity"}
+CLICKHOUSE_USER_STATS = {"artists", "release_groups", "recordings", "daily_activity", "listening_activity",
+                         "listen_sources"}
+# Stats that only ClickHouse computes. They have no Spark stats to prefer or fall back to.
+CLICKHOUSE_ONLY_USER_STATS = {"listen_sources"}
 
 
 def insert(database: str, from_ts: int, to_ts: int, values: list[dict], key="user_id"):
@@ -74,12 +77,15 @@ def get(user_id, stats_type, stats_range, stats_model) -> Optional[StatApi]:
             stats_model: the pydantic model for the stats
     """
     prefix = f"{stats_type}_{stats_range}"
-    if stats_type in CLICKHOUSE_USER_STATS and current_app.config.get("PREFER_CLICKHOUSE_STATS"):
+    clickhouse_only = stats_type in CLICKHOUSE_ONLY_USER_STATS
+    if clickhouse_only or (stats_type in CLICKHOUSE_USER_STATS and current_app.config.get("PREFER_CLICKHOUSE_STATS")):
         stats = _get_user_stat(f"clickhouse_{prefix}_", user_id, stats_range, stats_model,
                                couchdb.fetch_clickhouse_stats)
         if stats is not None:
             stats.source = "clickhouse"
             return stats
+        if clickhouse_only:
+            return None
     return _get_user_stat(prefix, user_id, stats_range, stats_model, couchdb.fetch_data)
 
 

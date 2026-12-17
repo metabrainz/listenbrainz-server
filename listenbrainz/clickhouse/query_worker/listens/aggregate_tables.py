@@ -165,5 +165,20 @@ RECORDING_METADATA = ListenAggregate(
     """,
 )
 
+# Sources are counted as submitted. The stats job normalizes them, so a new or corrected name
+# applies to the next refresh without rebuilding this table.
+DAILY_LISTEN_SOURCE_COUNTS = ListenAggregate(
+    name="user_listen_source_stats_daily",
+    source_columns=("user_id", "listened_at", "listen_source"),
+    columns="user_id UInt32, day Date, listen_source LowCardinality(String), listen_count Int64",
+    engine="SummingMergeTree PARTITION BY toYear(day) ORDER BY (user_id, day, listen_source)",
+    select="""
+        SELECT user_id, toDate(listened_at, 'UTC') AS day, listen_source, sum(delta) AS listen_count
+          FROM {source}
+         GROUP BY user_id, day, listen_source
+    """,
+)
+
 LISTEN_AGGREGATES = (USER_INGESTIONS, HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
-                     DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA, DAILY_RECORDING_COUNTS, RECORDING_METADATA)
+                     DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA, DAILY_RECORDING_COUNTS, RECORDING_METADATA,
+                     DAILY_LISTEN_SOURCE_COUNTS)
