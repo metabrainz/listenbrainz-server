@@ -290,4 +290,77 @@ describe("YoutubePlayer", () => {
 
     expect(mockPlayer.loadVideoById).toHaveBeenCalledWith("dQw4w9WgXcQ");
   });
+
+  describe("When a listen is played before the player is ready", () => {
+    const createListen = (videoId: string): Listen => ({
+      listened_at: 0,
+      track_metadata: {
+        artist_name: "Rick Astley",
+        track_name: "Never Gonna Give You Up",
+        additional_info: {
+          origin_url: `https://www.youtube.com/watch?v=${videoId}`,
+        },
+      },
+    });
+    const playerReady = async () => {
+      await act(async () => {
+        mockYoutubeProps.onReady?.({ target: mockPlayer });
+      });
+    };
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it("plays the last requested listen once the player is ready", async () => {
+      const playerRef = await setupComponent();
+      playerRef.playListen(createListen("firstvideo1"));
+      playerRef.playListen(createListen("dQw4w9WgXcQ"));
+      jest.advanceTimersByTime(6000);
+      await playerReady();
+      jest.advanceTimersByTime(20000);
+
+      expect(mockPlayer.loadVideoById).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.loadVideoById).toHaveBeenCalledWith("dQw4w9WgXcQ");
+      expect(props.onTrackNotFound).not.toHaveBeenCalled();
+    });
+
+    it("reports the track as not found if the player does not load", async () => {
+      const playerRef = await setupComponent();
+      playerRef.playListen(createListen("dQw4w9WgXcQ"));
+      jest.advanceTimersByTime(9900);
+      expect(props.onTrackNotFound).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(200);
+      expect(props.onTrackNotFound).toHaveBeenCalledTimes(1);
+
+      await playerReady();
+      expect(mockPlayer.loadVideoById).not.toHaveBeenCalled();
+    });
+
+    it("does not play the listen after it was stopped", async () => {
+      const playerRef = await setupComponent();
+      playerRef.playListen(createListen("dQw4w9WgXcQ"));
+      playerRef.stop();
+      await playerReady();
+      jest.advanceTimersByTime(20000);
+
+      expect(mockPlayer.loadVideoById).not.toHaveBeenCalled();
+      expect(props.onTrackNotFound).not.toHaveBeenCalled();
+    });
+
+    it("does not play the listen if another music service was selected", async () => {
+      const playerRef = await setupComponent();
+      playerRef.playListen(createListen("dQw4w9WgXcQ"));
+      store.set(currentDataSourceNameAtom, "spotify");
+      await playerReady();
+      jest.advanceTimersByTime(20000);
+
+      expect(mockPlayer.loadVideoById).not.toHaveBeenCalled();
+      expect(props.onTrackNotFound).not.toHaveBeenCalled();
+    });
+  });
 });
