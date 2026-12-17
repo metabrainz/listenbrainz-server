@@ -39,17 +39,30 @@ status_api_bp = Blueprint("status_api_v1", __name__)
 def get_dump_info():
     """
     Get information about ListenBrainz data dumps.
-    You need to pass the `id` parameter in a GET request to get data about that particular
-    dump.
+
+    Provide the ``id`` parameter to retrieve a specific dump.
+    If omitted, information about the latest dump is returned.
 
     .. code-block:: json
 
         {
             "id": 1,
-            "timestamp": "20190625-165900"
+            "timestamp": "20190625-165900",
+            "ts": 1561481940,
+            "dump_type": "full"
         }
 
-    :query id: Integer specifying the ID of the dump, if not provided, the endpoint returns information about the latest data dump.
+    The ``timestamp`` field contains the dump creation time in
+    YYYYMMDD-HHMMSS format. The ``ts`` field contains the dump
+    creation time as a Unix timestamp in seconds.
+
+    The ``dump_type`` field indicates whether the dump is full
+    or incremental.
+
+    Dump IDs are generated automatically and may contain gaps.
+    Not every integer corresponds to an existing dump.
+
+    :query id: Integer specifying the ID of the dump. If omitted, the latest dump is returned.
     :statuscode 200: You have data.
     :statuscode 400: You did not provide a valid dump ID. See error message for details.
     :statuscode 404: Dump with given ID does not exist.
@@ -74,6 +87,7 @@ def get_dump_info():
     return jsonify({
         "id": dump["id"],
         "timestamp": _convert_timestamp_to_string_dump_format(dump["created"]),
+        "ts": int(dump["created"].timestamp()),
         "dump_type": dump["dump_type"],
     })
 
