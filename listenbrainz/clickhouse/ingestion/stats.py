@@ -115,11 +115,12 @@ def _apply_history_cutoffs(client):
     """).result_rows
     for user, cutoff in pending:
         _recompute(client, "user_id = {user:UInt32}", parameters={"user": user})
+        # Keep the cutoff pending until notification succeeds, even if the user never listens again.
+        # The single query worker cannot consume the notification during maintenance.
+        changes.notify(client, "user_id = {user:UInt32}", parameters={"user": user})
         # A newer cutoff stored meanwhile keeps the user hidden until the next run applies it.
         client.insert(HISTORY_APPLIED, [(user, cutoff)], column_names=["user_id", "cutoff"],
                       settings={"async_insert": 0})
-        # Notify after releasing the cutoff, even if a report saw the whole user hidden.
-        changes.notify(client, "user_id = {user:UInt32}", parameters={"user": user})
 
 
 def _server_time(client):

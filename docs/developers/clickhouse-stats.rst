@@ -48,9 +48,14 @@ To queue one by hand, run:
 The job recomputes the counts of every user day with events stored since its
 previous run from ``listen_stat_events`` and records the day in
 ``user_listen_ingestions_live`` for incremental refreshes. A recomputation
-replaces the day's counts, so a failed run is repaired by the next one. A history
-deletion hides the user's counts until the next run recomputes all of the user's
-days. The first run creates the count tables and counts the listens already
+replaces the day's counts, so a failed run is repaired by the next one.
+
+A history deletion hides the user's counts until maintenance recomputes all
+their days and records them for incremental refresh. If recording the days
+fails, the deletion stays pending and the next run retries it even if the
+user never submits another listen.
+
+The first run creates the count tables and counts the listens already
 stored. Live stats jobs fail until it has run. Run a single query worker, so that
 maintenance never runs alongside another maintenance job or a stats run.
 
