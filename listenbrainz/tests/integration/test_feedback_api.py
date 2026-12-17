@@ -1281,6 +1281,80 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "No valid recording msid or recording mbid found.")
 
+    def test_get_feedback_for_recordings_for_user_for_post_method_null_body(self):
+        """ Test to make sure that the API sends 400 if the request body is null. """
+        response = self.client.post(self.custom_url_for("feedback_api_v1.get_feedback_for_recordings_for_user_post",
+                                                        user_name=self.user["musicbrainz_id"]),
+                                    data=json.dumps(None),
+                                    content_type="application/json")
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
+    def test_get_feedback_for_recordings_for_user_for_post_method_null_msids(self):
+        """ Test that a null recording_msids list with a valid recording_mbids list still returns 200. """
+        inserted_rows = self.insert_test_data_with_mbid(self.user["id"])
+
+        recording_mbids = [inserted_rows[2]["recording_mbid"], inserted_rows[3]["recording_mbid"]]
+        non_existing_rec_mbid = "6a221fda-2200-11ec-ac7d-dfa16a57158f"
+        recording_mbids.append(non_existing_rec_mbid)
+
+        response = self.client.post(
+            self.custom_url_for("feedback_api_v1.get_feedback_for_recordings_for_user_post",
+                                user_name=self.user["musicbrainz_id"]),
+            data=json.dumps({"recording_msids": None, "recording_mbids": recording_mbids}),
+            content_type="application/json"
+        )
+        self.assert200(response)
+        feedback = response.json["feedback"]
+        self.assertEqual(len(feedback), 3)
+
+        expected = [
+            {
+                "user_id": self.user["musicbrainz_id"],
+                "recording_msid": None,
+                "recording_mbid": inserted_rows[3]["recording_mbid"],
+                "score": inserted_rows[3]["score"],
+                "created": None,
+                "track_metadata": None
+            },
+            {
+                "user_id": self.user["musicbrainz_id"],
+                "recording_msid": None,
+                "recording_mbid": inserted_rows[2]["recording_mbid"],
+                "score": inserted_rows[2]["score"],
+                "created": None,
+                "track_metadata": None
+            },
+            {
+                "user_id": self.user["musicbrainz_id"],
+                "recording_msid": None,
+                "recording_mbid": non_existing_rec_mbid,
+                "score": 0,
+                "created": None,
+                "track_metadata": None
+            }
+        ]
+        self.assertCountEqual(feedback, expected)
+
+    def test_get_feedback_for_recordings_for_user_for_post_method_null_mbids(self):
+        """ Test that a null recording_mbids list with a valid recording_msids list still returns 200. """
+        inserted_rows = self.insert_test_data(self.user["id"])
+
+        response = self.client.post(
+            self.custom_url_for("feedback_api_v1.get_feedback_for_recordings_for_user_post",
+                                user_name=self.user["musicbrainz_id"]),
+            data=json.dumps({
+                "recording_msids": [inserted_rows[0]["recording_msid"]],
+                "recording_mbids": None,
+            }),
+            content_type="application/json"
+        )
+        self.assert200(response)
+        feedback = response.json["feedback"]
+        self.assertEqual(len(feedback), 1)
+        self.assertEqual(feedback[0]["recording_msid"], inserted_rows[0]["recording_msid"])
+        self.assertEqual(feedback[0]["score"], inserted_rows[0]["score"])
+
     def test_get_feedback_for_recordings_for_post_method_for_user_invalid_recording(self):
         """ Test to make sure that the API sends 400 if body data recording_msids has invalid recording_msid. """
         inserted_rows = self.insert_test_data(self.user["id"])
