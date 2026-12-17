@@ -2516,4 +2516,47 @@ export default class APIService {
     await this.checkStatus(response);
     return response.json();
   }
+
+  searchQobuzTrack = async (
+    userToken: string,
+    trackName?: string,
+    artistName?: string,
+    isrc?: string,
+    signal?: AbortSignal
+  ): Promise<QobuzTrack | null> => {
+    const params = new URLSearchParams();
+    if (trackName) params.set("track", trackName);
+    if (artistName) params.set("artist", artistName);
+    if (isrc) params.set("isrc", isrc);
+    const response = await fetch(
+      `${this.APIBaseURI}/qobuz/search?${params.toString()}`,
+      {
+        method: "GET",
+        headers: { Authorization: `Token ${userToken}` },
+        signal,
+      }
+    );
+    await this.checkStatus(response);
+    const data = await response.json();
+    return data.track ?? null;
+  };
+
+  getQobuzStreamUrl = async (
+    userToken: string,
+    trackId: number | string,
+    signal?: AbortSignal
+  ): Promise<QobuzStream> => {
+    const response = await fetch(
+      `${this.APIBaseURI}/qobuz/track/${encodeURIComponent(
+        String(trackId)
+      )}/stream`,
+      {
+        method: "GET",
+        headers: { Authorization: `Token ${userToken}` },
+        signal,
+      }
+    );
+    await this.checkStatus(response);
+    return response.json();
+  };
 }
