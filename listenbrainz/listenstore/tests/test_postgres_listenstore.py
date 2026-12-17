@@ -72,7 +72,7 @@ class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
                       , '93ac1812-d38d-4125-88e8-8440e3e89072'
                       , 2
                       , '{"name": "Immigrant Song", "rels": [], "length": 145426}'
-                      , '{"name": "Led Zeppelin", "artists": [{"area": "United Kingdom", "name": "Led Zeppelin", "rels": {"lyrics": "https://genius.com/artists/Led-zeppelin", "youtube": "https://www.youtube.com/@ledzeppelin", "wikidata": "https://www.wikidata.org/wiki/Q2331", "streaming": "https://tidal.com/artist/67522", "free streaming": "https://www.deezer.com/artist/848", "social network": "https://www.facebook.com/ledzeppelin", "official homepage": "http://www.ledzeppelin.com/", "purchase for download": "https://www.7digital.com/artist/led-zeppelin"}, "type": "Group", "end_year": 1980, "begin_year": 1968, "join_phrase": ""}], "artist_credit_id": 388}'
+                      , '{"name": "Led Zeppelin", "artists": [{"area": "United Kingdom", "name": "Led Zeppelin", "rels": {"lyrics": "https://genius.com/artists/Led-zeppelin", "youtube": "https://www.youtube.com/@ledzeppelin", "wikidata": "https://www.wikidata.org/wiki/Q2331", "streaming": "https://tidal.com/artist/67522", "free streaming": "https://www.deezer.com/artist/848", "social network": "https://www.facebook.com/ledzeppelin", "official homepage": "http://www.ledzeppelin.com/", "purchase for download": "https://www.7digital.com/artist/led-zeppelin"}, "type": "Group", "end_year": 1980, "begin_year": 1968, "join_phrase": "", "sort_name": "Led Zeppelin"}], "artist_credit_id": 388}'
                       , '{"artist": [], "recording": [], "release_group": []}'
                       , '{"mbid": "93ac1812-d38d-4125-88e8-8440e3e89072", "name": "Led Zeppelin III", "year": 1987, "caa_id": 1287533205, "caa_release_mbid": "7aadcfa2-df82-480e-8d2d-7ec4d0b41172", "album_artist_name": "Led Zeppelin", "release_group_mbid": "53f80f76-f8af-3558-bfd5-e7221e055c75"}'
                       , 'f' )
@@ -209,6 +209,9 @@ class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
         self.assertEqual(mapped[1400000050]["recording_mbid"], "2cfad207-3f55-4aec-8120-86cf66e34d59")
         self.assertEqual(mapped[1400000050]["artist_mbids"], ["678d88b2-87b0-403b-b63d-5da7465aecc3"])
         self.assertEqual(mapped[1400000050]["artists"][0]["artist_credit_name"], "Led Zeppelin")
+        self.assertEqual(mapped[1400000050]["artists"][0]["sort_name"], "Led Zeppelin")
+        # cache rows written before sort names were added have none
+        self.assertNotIn("sort_name", mapped[1400000300]["artists"][0])
         self.assertEqual(mapped[1400000050]["caa_id"], 1287533205)
 
         # submitted mbid without cached metadata

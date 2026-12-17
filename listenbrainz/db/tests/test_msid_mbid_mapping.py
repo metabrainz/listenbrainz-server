@@ -33,7 +33,8 @@ class MappingTestCase(ListensDatabaseTestCase):
                 release_data["caa_release_mbid"] = recording["caa_release_mbid"]
 
             artists = [
-                {"name": a["artist_credit_name"], "join_phrase": a["join_phrase"]}
+                {"name": a["artist_credit_name"], "join_phrase": a["join_phrase"],
+                 **({"sort_name": a["sort_name"]} if "sort_name" in a else {})}
                 for a in recording["artists"]
             ]
             artist_data = {"name": recording["artist"], "artists": artists}
@@ -79,7 +80,8 @@ class MappingTestCase(ListensDatabaseTestCase):
                     {
                         "artist_credit_name": "Danny Elfman",
                         "join_phrase": "",
-                        "artist_mbid": "5b24fbab-c58f-4c37-a59d-ab232e2d98c4"
+                        "artist_mbid": "5b24fbab-c58f-4c37-a59d-ab232e2d98c4",
+                        "sort_name": "Elfman, Danny"
                     }
                 ],
                 "title": "The Final Confrontation, Part 1",

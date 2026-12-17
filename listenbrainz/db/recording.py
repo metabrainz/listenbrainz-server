@@ -84,6 +84,7 @@ def load_recordings_from_mbids(listens_curs, mbids: Iterable[str]) -> dict:
              , release_data->>'caa_release_mbid' AS caa_release_mbid
              , array_agg(artist->>'name' ORDER BY position) AS ac_names
              , array_agg(artist->>'join_phrase' ORDER BY position) AS ac_join_phrases
+             , array_agg(artist->>'sort_name' ORDER BY position) AS ac_sort_names
              , tag_data->'recording' AS tags
           FROM (VALUES %s) AS m (recording_mbid)
           JOIN mapping.mb_metadata_cache mbc
@@ -110,14 +111,19 @@ def load_recordings_from_mbids(listens_curs, mbids: Iterable[str]) -> dict:
 
         ac_names = data.pop("ac_names")
         ac_join_phrases = data.pop("ac_join_phrases")
+        ac_sort_names = data.pop("ac_sort_names")
 
         artists = []
-        for (mbid, name, join_phrase) in zip(data["artist_mbids"], ac_names, ac_join_phrases):
-            artists.append({
+        for (mbid, name, join_phrase, sort_name) in zip(data["artist_mbids"], ac_names, ac_join_phrases, ac_sort_names):
+            artist = {
                 "artist_mbid": mbid,
                 "artist_credit_name": name,
                 "join_phrase": join_phrase
-            })
+            }
+            # cache rows written before sort names were added don't have them
+            if sort_name is not None:
+                artist["sort_name"] = sort_name
+            artists.append(artist)
         data["artists"] = artists
         rows[recording_mbid] = data
 
