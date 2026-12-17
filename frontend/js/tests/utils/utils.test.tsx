@@ -2,6 +2,7 @@ import * as timeago from "time-ago";
 import {
   formatWSMessageToListen,
   preciseTimestamp,
+  removeFeaturingArtists,
   searchForSoundcloudTrack,
   searchForSpotifyTrack,
 } from "../../src/utils/utils";
@@ -250,4 +251,25 @@ describe("searchForSoundcloudTrack", () => {
       searchForSoundcloudTrack("foobar", "import", "vs", "star")
     ).resolves.toEqual(null);
   });
+});
+
+describe("removeFeaturingArtists", () => {
+  it.each([
+    ["Artist feat. Guest", "Artist"],
+    ["Artist, ft. Guest", "Artist"],
+    ["Artist featuring Guest", "Artist"],
+    ["Bon Iver (feat. Bruce Springsteen)", "Bon Iver"],
+    ["Artist [ft. Someone]", "Artist"],
+    ["Artist (featuring Guest)", "Artist"],
+    ["Artist （ｆｅａｔ． Guest）", "Artist"],
+  ])("removes the featured artists from %p", (input, expected) => {
+    expect(removeFeaturingArtists(input)).toEqual(expected);
+  });
+
+  it.each(["Daft Punk", "Artist (Craft. Remix)", "Artist (Live)"])(
+    "keeps %p unchanged",
+    (input) => {
+      expect(removeFeaturingArtists(input)).toEqual(input);
+    }
+  );
 });

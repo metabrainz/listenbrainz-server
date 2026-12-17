@@ -342,9 +342,11 @@ const removeFeaturingArtists = (artistName: string): string => {
   let cleaned = artistName.replace(featRegex, "");
 
   // Also handle featuring artists in brackets/parentheses at the end
-  // e.g., "Artist (feat. Guest)" or "Artist [ft. Someone]"
+  // e.g., "Artist (feat. Guest)" or "Artist [ft. Someone]".
+  // The bracket must open with the featuring word and be removed whole,
+  // so "(Craft. Remix)" is kept and no stray bracket is left behind.
   cleaned = cleaned.replace(
-    /\s*[[（(].*?(?:ft|feat|ｆｔ|ｆｅａｔ)(?:[.．]|(?=\s))|(?:featuring|ｆｅａｔｕｒｉｎｇ).*?[\]）)\s]*$/i,
+    /\s*[[（(]\s*(?:(?:ft|feat|ｆｔ|ｆｅａｔ)[.．]?|featuring|ｆｅａｔｕｒｉｎｇ)\s+[^\]）)]*[\]）)]\s*$/i,
     ""
   );
 
@@ -1460,6 +1462,7 @@ export function getBaseUrl(): string {
 }
 
 export {
+  removeFeaturingArtists,
   searchForSpotifyTrack,
   searchForSoundcloudTrack,
   searchForFunkwhaleTrack,
