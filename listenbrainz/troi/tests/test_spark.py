@@ -1,18 +1,18 @@
 from datetime import datetime
 
 from data.model.external_service import ExternalServiceType
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.db import user as db_user
 from listenbrainz.db import user_setting as db_user_setting
 from listenbrainz.db import external_service_oauth as db_external_service_oauth
 from listenbrainz.troi.spark import get_user_details
 
 
-class TestSparkPlaylists(DatabaseTestCase, TimescaleTestCase):
+class TestSparkPlaylists(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
 
     def test_get_user_details(self):
         self.maxDiff = None

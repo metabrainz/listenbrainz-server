@@ -58,6 +58,9 @@ RABBITMQ_PASSWORD = "guest"
 RABBITMQ_VHOST = "/"
 MAXIMUM_RABBITMQ_CONNECTIONS = 20
 
+# Synapse's vhost on the RabbitMQ above. Leave empty to not publish notifications.
+SYNAPSE_RABBITMQ_VHOST = ""
+
 # RabbitMQ exchanges and queues
 INCOMING_EXCHANGE = "incoming"
 INCOMING_QUEUE = "incoming"
@@ -92,12 +95,13 @@ TYPESENSE_PORT = 8108
 TYPESENSE_API_KEY = "API_KEY"
 
 # Couchdb instance config
-COUCHDB_HOST = "couchdb"
-COUCHDB_PORT = 5984
+# List of (host, port) pairs belonging to the same writable cluster.
+COUCHDB_HOSTS = [("couchdb", 5984)]
 COUCHDB_USER = "listenbrainz"
 COUCHDB_ADMIN_KEY = "listenbrainz"
 # Prefix is used verbatim; include the trailing separator, e.g. "test_".
 COUCHDB_DATABASE_PREFIX = ""
+PREFER_CLICKHOUSE_STATS = False
 
 # MetaBrainz OAuth
 OAUTH_BASE_URL = "https://metabrainz.org"
@@ -263,6 +267,8 @@ CLICKHOUSE_PORT = 8123
 CLICKHOUSE_DATABASE = "default"
 CLICKHOUSE_USERNAME = "listenbrainz"
 CLICKHOUSE_PASSWORD = "listenbrainz"
+CLICKHOUSE_MAPPER_QUEUE = "clickhouse_mapper"
+CLICKHOUSE_DELETE_QUEUE = "clickhouse_deletes"
 
 # FTP settings for dump download
 FTP_SERVER_URI = "ftp.eu.metabrainz.org"

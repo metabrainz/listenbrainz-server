@@ -111,29 +111,36 @@ describe("ListenCountCard", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("displays join date when user has created timestamp and listens", () => {
+  it("displays oldest listen date and member since when user has listens", () => {
     render(
-      <ListenCountCard user={userWithCreated} listenCount={100} />
+      <ListenCountCard
+        user={userWithCreated}
+        listenCount={100}
+        oldestListenTs={1262304000} // Jan 1, 2010 00:00:00 UTC
+      />
     );
 
     expect(screen.getByText(/songs so far/i)).toBeInTheDocument();
-    expect(screen.getByText(/since/i)).toBeInTheDocument();
-    expect(screen.getByText(/2020/)).toBeInTheDocument();
+    expect(screen.getByText(/^since .*2010/i)).toBeInTheDocument();
+    expect(screen.getByText(/member since .*2020/i)).toBeInTheDocument();
+  });
+
+  it("does not display oldest listen date when oldestListenTs is not provided", () => {
+    render(<ListenCountCard user={userWithCreated} listenCount={100} />);
+
+    expect(screen.queryByText(/^since/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/member since .*2020/i)).toBeInTheDocument();
   });
 
   it("displays 'Member since' when user has created timestamp but no listens", () => {
-    render(
-      <ListenCountCard user={userWithCreated} />
-    );
+    render(<ListenCountCard user={userWithCreated} />);
 
     expect(screen.getByText(/Member since/i)).toBeInTheDocument();
     expect(screen.getByText(/2020/)).toBeInTheDocument();
   });
 
   it("does not display join date when created is not provided", () => {
-    render(
-      <ListenCountCard user={user} listenCount={100} />
-    );
+    render(<ListenCountCard user={user} listenCount={100} />);
 
     expect(screen.getByText(/songs so far/i)).toBeInTheDocument();
     expect(screen.queryByText(/since/i)).not.toBeInTheDocument();

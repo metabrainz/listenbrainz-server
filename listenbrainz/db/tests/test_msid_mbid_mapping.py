@@ -6,10 +6,10 @@ from sqlalchemy import text
 
 from listenbrainz import messybrainz
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items, MsidMbidModel, load_recordings_from_mbids
-from listenbrainz.db.testing import TimescaleTestCase
+from listenbrainz.db.testing import ListensDatabaseTestCase
 
 
-class MappingTestCase(TimescaleTestCase):
+class MappingTestCase(ListensDatabaseTestCase):
 
     def test_msid_mbid_model(self):
         with self.assertRaisesRegex(ValueError, 'at least one of recording_msid or recording_mbid should be specified'):

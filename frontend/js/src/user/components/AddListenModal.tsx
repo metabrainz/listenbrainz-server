@@ -131,8 +131,13 @@ export default NiceModal.create(() => {
         let payload: Listen[] = [];
         const listenType: ListenType =
           selectedListens?.length <= 1 ? "single" : "import";
-        // Use the user-selected date, or "now" if useNow is true
-        const date = useNow ? new Date() : selectedDate;
+        const now = new Date();
+        const date = useNow ? now : selectedDate;
+        // The picker's maxDate can incorrectly exclude 12 AM or 12 PM.
+        if (date > now) {
+          handleError("Choose a timestamp that is not in the future.");
+          return;
+        }
         if (selectedListens?.length) {
           let orderedSelectedListens = [...selectedListens];
           if (invertOrder) {
@@ -334,7 +339,6 @@ export default NiceModal.create(() => {
                   setUseNow(false);
                 }}
                 calendarIcon={<FontAwesomeIcon icon={faCalendar as IconProp} />}
-                maxDate={new Date()}
                 clearIcon={null}
                 format={userLocale ? undefined : "yyyy-MM-dd hh:mm:ss"}
                 locale={userLocale}

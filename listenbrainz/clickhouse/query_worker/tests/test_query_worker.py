@@ -207,3 +207,10 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
         self.assertEqual(count, 2)
         self.assertEqual(self.get_results(), [{"type": "a"}, {"type": "c", "data": {"1": 2}}])
         self.assertEqual(self.reported_exceptions(capture_exception), ["TypeError"])
+
+    def test_unserializable_stats_batch_stops_publication(self):
+        messages = [{"type": "clk_artists", "stats_range": "month", "data": [2 ** 64]},
+                    {"type": "clk_artists_end", "stats_range": "month"}]
+        with mock.patch.object(self.consumer, "publish") as publish, self.assertRaises(TypeError):
+            self.consumer.push_to_result_queue(messages)
+        publish.assert_not_called()

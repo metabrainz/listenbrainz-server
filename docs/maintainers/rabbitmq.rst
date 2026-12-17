@@ -26,7 +26,7 @@ Data importance
 
 ListenBrainz uses RabbitMQ in various places, for a brief overview :ref:`see listen flow <listen-flow>`. The most
 important is listens submission. Listens are published to the `incoming` exchange and expected to be persisted durably
-until the timescale writer has acknowledged writing those to the database. This data is of utmost importance.
+until the listen writer has acknowledged writing those to the database. This data is of utmost importance.
 
 Other uses of RabbitMQ in ListenBrainz include delivering now playing listens to websockets, unique listens to the mbid
 mapping writer, results from spark cluster to the database etc. In these cases, the data can be regenerated. Data loss
@@ -61,7 +61,7 @@ Procedures
 Retry rejected listens
 ~~~~~~~~~~~~~~~~~~~~~~
 
-After fixing the timescale writer error, preview the backlog, retry a few messages,
+After fixing the listen writer error, preview the backlog, retry a few messages,
 then check the writer logs before replaying the rest::
 
     python manage.py retry-rejected-listens --dry-run

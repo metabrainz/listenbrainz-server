@@ -14,7 +14,7 @@ Twice monthly dumps
 The twice monthly dumps are created by two independent cron jobs, both publishing into the :file:`fullexport` directory
 on the FTP server:
 
-* the **db** dump job creates the public and private PostgreSQL dumps and the public Timescale dump into a
+* the **db** dump job creates the public and private PostgreSQL dumps and the public mapping dump into a
   :file:`listenbrainz-dump-<id>-<timestamp>-db` directory.
 * the **full** dump job creates the listens, spark and statistics dumps into a
   :file:`listenbrainz-dump-<id>-<timestamp>-full` directory.
@@ -28,7 +28,7 @@ Logs
 Looking at the logs is a good starting point to debug dump failures. Database, incremental, feedback, and canonical dump
 jobs run in the :code:`listenbrainz-cron-prod` container. Full dump jobs run in the
 :code:`listenbrainz-full-dumps-cron-prod` container. The output of dump-related jobs is redirected in the crontab files
-under :file:`docker/services/cron/`.
+under :file:`docker/services-rootfs/etc/listenbrainz-crontabs/`.
 
 For full dumps, inspect :file:`/logs/full_dumps.log` inside the full-dumps cron container:
 :code:`docker exec -it listenbrainz-full-dumps-cron-prod bash`. For other dump jobs, open a bash shell in the regular
@@ -93,9 +93,17 @@ and added the argument before redirecting):
     or use a combination of :command:`nohup` and :command:`&` with the dump command.
 
 ClickHouse dump imports
-^^^^^^^^^^^^^^^^^^^^^^
-Run only one ClickHouse dump import at a time. Import preparation drops leftover
+^^^^^^^^^^^^^^^^^^^^^^^
+Run ClickHouse schema initialization and dump imports one at a time. Import preparation drops leftover
 staging tables, including those belonging to any other running import.
+
+Each import reads completed listen deletions and user-history cutoffs from the
+listens PostgreSQL database. Even when no incremental dumps are pending, running
+the incremental import applies those deletions to stored listens. ClickHouse
+retains the deletion records and applies them to staged dumps before publication,
+including when an operator replays an older dump. See
+:doc:`../developers/clickhouse-imports` for how the importer maintains materialized aggregates
+and what to do after an interrupted write.
 
 Before enabling concurrent imports or multiple query workers, add an import lock
 around preparation and loading. Recovery must also cancel ClickHouse queries left

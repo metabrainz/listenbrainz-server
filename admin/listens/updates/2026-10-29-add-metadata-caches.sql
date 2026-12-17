@@ -1,5 +1,5 @@
 -- For empty installations only. For existing data, copy the spotify_cache, apple_cache, soundcloud_cache
--- and internetarchive_cache schemas from Timescale with pg_dump/pg_restore instead.
+-- and internetarchive_cache schemas from the source database with pg_dump/pg_restore instead.
 BEGIN;
 CREATE SCHEMA spotify_cache;
 CREATE SCHEMA apple_cache;

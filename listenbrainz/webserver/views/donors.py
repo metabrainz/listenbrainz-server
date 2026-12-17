@@ -4,7 +4,7 @@ from math import ceil
 from listenbrainz.webserver.views.api_tools import _parse_int_arg
 
 from listenbrainz.db.donation import get_recent_donors, get_biggest_donors
-from listenbrainz.webserver import db_conn, meb_conn, timescale_connection
+from listenbrainz.webserver import db_conn, meb_conn, listenstore_connection
 import listenbrainz.db.user as db_user
 import listenbrainz.db.playlist as db_playlist
 
@@ -35,7 +35,7 @@ def donors_post():
     donors_info = db_user.get_many_users_by_mb_id(db_conn, musicbrainz_ids) if musicbrainz_ids else {}
     donor_ids = [donor_info.id for _, donor_info in donors_info.items()]
 
-    user_listen_count = timescale_connection._ts.get_listen_count_for_users(donor_ids) if donor_ids else {}
+    user_listen_count = listenstore_connection.store.get_listen_count_for_users(donor_ids) if donor_ids else {}
     user_playlist_count = db_playlist.get_playlist_count(db_conn, donor_ids) if donor_ids else {}
 
     for donor in donors:

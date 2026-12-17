@@ -4,11 +4,15 @@ import { Modal } from "react-bootstrap";
 import { toast } from "react-toastify";
 import { omit, isEqual } from "lodash";
 import { Link } from "react-router";
+import CreatableSelect from "react-select/creatable";
 import {
   MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION,
   getPlaylistExtension,
   getPlaylistId,
+  getPlaylistTags,
   isPlaylistOwner,
+  normalizePlaylistTags,
+  syncPlaylistTags,
 } from "../utils";
 import GlobalAppContext from "../../utils/GlobalAppContext";
 import UserSearch from "../../common/UserSearch";
@@ -47,9 +51,62 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
   const [collaborators, setCollaborators] = React.useState<string[]>(
     customFields?.collaborators ?? []
   );
+  const originalTags = React.useMemo(() => getPlaylistTags(playlist), [
+    playlist,
+  ]);
+  const [playlistTags, setPlaylistTags] = React.useState<string[]>(
+    originalTags
+  );
+  // Survive failed submits, so retrying a failed tag save neither recreates the playlist nor resends saved tags.
+  const createdPlaylistRef = React.useRef<JSPFPlaylist>();
+  const savedTagsRef = React.useRef<string[]>(
+    normalizePlaylistTags(originalTags)
+  );
   const collaboratorsWithoutOwner = collaborators.filter(
     (username) => username.toLowerCase() !== currentUser.name
   );
+
+  const [ownerPlaylistTagOptions, setOwnerPlaylistTagOptions] = React.useState<
+    { value: string; label: string }[]
+  >([]);
+
+  React.useEffect(() => {
+    if (!currentUser?.name || !currentUser?.auth_token) {
+      setOwnerPlaylistTagOptions([]);
+      return () => {};
+    }
+
+    let cancelled = false;
+
+    const fetchTags = async () => {
+      try {
+        const response = await APIService.getUserPlaylistTags(
+          currentUser.name,
+          currentUser.auth_token
+        );
+
+        if (cancelled) return;
+
+        setOwnerPlaylistTagOptions(
+          (response?.tags ?? []).map(({ tag }) => ({
+            value: tag,
+            label: tag,
+          }))
+        );
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) {
+          setOwnerPlaylistTagOptions([]);
+        }
+      }
+    };
+
+    fetchTags();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUser?.name, currentUser?.auth_token]);
 
   const createPlaylist = React.useCallback(async (): Promise<
     JSPFPlaylist | undefined
@@ -88,18 +145,6 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
       const newPlaylistId = await APIService.createPlaylist(
         currentUser?.auth_token,
         newPlaylist
-      );
-      toast.success(
-        <ToastMsg
-          title="Created playlist"
-          message={
-            <>
-              Created new {isPublic ? "public" : "private"} playlist{" "}
-              <Link to={`/playlist/${newPlaylistId}/`}>{name}</Link>
-            </>
-          }
-        />,
-        { toastId: "create-playlist-success" }
       );
       try {
         // Fetch the newly created playlist and return it
@@ -192,14 +237,6 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
         playlist: omit(editedPlaylist, "track") as JSPFPlaylist,
       });
 
-      toast.success(
-        <ToastMsg
-          title="Saved playlist"
-          message={`Saved playlist ${playlist.title}`}
-        />,
-        { toastId: "saved-playlist" }
-      );
-
       return editedPlaylist;
     } catch (error) {
       toast.error(
@@ -224,21 +261,93 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
   ]);
 
   const onSubmit = async (event: React.SyntheticEvent) => {
+    event.preventDefault();
+    const nextTags = normalizePlaylistTags(playlistTags);
     try {
-      let newPlaylist;
+      let newPlaylist: JSPFPlaylist | undefined;
       if (isEdit) {
         newPlaylist = await editPlaylist();
       } else {
         // Creating a new playlist
-        newPlaylist = await createPlaylist();
+        newPlaylist = createdPlaylistRef.current ?? (await createPlaylist());
+        createdPlaylistRef.current = newPlaylist;
       }
-      modal.resolve(newPlaylist);
+      let playlistToResolve = newPlaylist;
+      const authToken = currentUser?.auth_token;
+      if (newPlaylist && authToken) {
+        const newPlaylistId = getPlaylistId(newPlaylist);
+        if (newPlaylistId) {
+          await syncPlaylistTags(
+            {
+              addTags: (tags) =>
+                APIService.addPlaylistTags(authToken, newPlaylistId, tags),
+              removeTag: (tag) =>
+                APIService.removePlaylistTag(authToken, newPlaylistId, tag),
+            },
+            savedTagsRef.current,
+            nextTags,
+            (saved) => {
+              savedTagsRef.current = saved;
+            }
+          );
+          // Re-fetch so returned JSPF includes tags in additional_metadata (and
+          // other metadata the edit payload does not resend).
+          try {
+            const response = await APIService.getPlaylist(
+              newPlaylistId,
+              authToken
+            );
+            const jspf: JSPFObject = await response.json();
+            playlistToResolve = jspf.playlist;
+          } catch (err) {
+            // Tags are saved; they show up on the next load.
+            console.error(err);
+          }
+        }
+      }
+      if (playlistToResolve) {
+        if (isEdit) {
+          toast.success(
+            <ToastMsg
+              title="Saved playlist"
+              message={`Saved playlist ${playlistToResolve.title}`}
+            />,
+            { toastId: "saved-playlist" }
+          );
+        } else {
+          const newPlaylistId = getPlaylistId(playlistToResolve);
+          toast.success(
+            <ToastMsg
+              title="Created playlist"
+              message={
+                <>
+                  Created new {isPublic ? "public" : "private"} playlist{" "}
+                  <Link to={`/playlist/${newPlaylistId}/`}>
+                    {playlistToResolve.title}
+                  </Link>
+                </>
+              }
+            />,
+            { toastId: "create-playlist-success" }
+          );
+        }
+      }
+      modal.resolve(playlistToResolve);
       modal.hide();
     } catch (error) {
       toast.error(
         <ToastMsg
           title="Something went wrong"
-          message={<>We could not save your playlist: {error.toString()}</>}
+          message={
+            createdPlaylistRef.current ? (
+              <>
+                The playlist was created but its tags were not saved:{" "}
+                {error.toString()}. Save again to retry.
+              </>
+            ) : (
+              <>We could not save your playlist: {error.toString()}</>
+            )
+          }
         />,
         { toastId: "save-playlist-error" }
       );
@@ -373,6 +482,28 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
             onSelectUser={addCollaborator}
             placeholder="Add collaborator"
             clearOnSelect
+          />
+        </div>
+
+        <div className="mb-4">
+          <label
+            className="form-label"
+            style={{ display: "block" }}
+            htmlFor="playlist-tags"
+          >
+            Tags
+          </label>
+          <CreatableSelect
+            inputId="playlist-tags"
+            isMulti
+            isClearable={false}
+            placeholder="Add tag"
+            value={playlistTags.map((t) => ({ value: t, label: t }))}
+            options={ownerPlaylistTagOptions}
+            onChange={(values) =>
+              setPlaylistTags((values ?? []).map((v) => v.value))
+            }
+            classNamePrefix="lb-tags"
           />
         </div>
       </Modal.Body>

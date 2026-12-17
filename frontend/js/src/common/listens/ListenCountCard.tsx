@@ -4,12 +4,13 @@ import GlobalAppContext from "../../utils/GlobalAppContext";
 
 export type ListenCountCardProps = {
   listenCount?: number;
+  oldestListenTs?: number;
   user: ListenBrainzUser;
 };
 
 function ListenCountCard(props: ListenCountCardProps) {
   const { currentUser } = React.useContext(GlobalAppContext);
-  const { listenCount, user } = props;
+  const { listenCount, oldestListenTs, user } = props;
   const isCurrentUser = currentUser?.name === user?.name;
 
   const joinDateString = React.useMemo(() => {
@@ -24,6 +25,29 @@ function ListenCountCard(props: ListenCountCardProps) {
     });
   }, [user?.created]);
 
+  const oldestListenDateString = React.useMemo(() => {
+    if (!oldestListenTs) {
+      return null;
+    }
+    const date = new Date(oldestListenTs * 1000);
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    });
+  }, [oldestListenTs]);
+
+  const memberSinceString = React.useMemo(() => {
+    if (!user?.created) {
+      return null;
+    }
+    const date = new Date(user.created * 1000);
+    return date.toLocaleDateString(undefined, {
+      year: "numeric",
+      month: "long",
+    });
+  }, [user?.created]);
+
   let content;
 
   if (listenCount) {
@@ -34,11 +58,16 @@ function ListenCountCard(props: ListenCountCardProps) {
         {listenCount.toLocaleString()}
         <br />
         <small className="text-muted">songs so far</small>
-        {joinDateString && (
+        {oldestListenDateString && (
           <>
             <br />
-            <small className="text-muted">since {joinDateString}</small>
+            <small className="text-muted">since {oldestListenDateString}</small>
           </>
+        )}
+        {memberSinceString && (
+          <div style={{ fontSize: "12px" }} className="text-muted">
+            Member since {memberSinceString}
+          </div>
         )}
       </div>
     );

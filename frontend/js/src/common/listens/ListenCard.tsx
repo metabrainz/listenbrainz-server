@@ -96,6 +96,8 @@ export type ListenCardProps = {
   additionalMenuItems?: JSX.Element[];
   // This optional JSX element is for a custom icon
   additionalActions?: JSX.Element;
+  // Hide play button
+  disablePlayback?: boolean;
 };
 
 export default function ListenCard(props: ListenCardProps) {
@@ -113,6 +115,7 @@ export default function ListenCard(props: ListenCardProps) {
     feedbackComponent,
     additionalMenuItems,
     additionalActions,
+    disablePlayback,
     ...otherProps
   } = props;
 
@@ -265,6 +268,36 @@ export default function ListenCard(props: ListenCardProps) {
   const artistName = getArtistName(displayListen);
   const trackDurationMs = getTrackDurationInMs(displayListen);
 
+  let titleLink;
+  if (trackName.trim()) {
+    titleLink = getTrackLink(displayListen);
+  } else if (recordingMBID) {
+    titleLink = (
+      <a
+        href={`https://musicbrainz.org/recording/${encodeURIComponent(
+          recordingMBID
+        )}`}
+      >
+        {recordingMBID}
+      </a>
+    );
+  } else {
+    titleLink = getAlbumLink(displayListen);
+  }
+
+  const artistLink = artistName.trim()
+    ? getArtistLink(displayListen)
+    : Array.from(new Set(artistMBIDs)).map((mbid, index) => (
+        <React.Fragment key={mbid}>
+          {index > 0 && ", "}
+          <a
+            href={`https://musicbrainz.org/artist/${encodeURIComponent(mbid)}`}
+          >
+            {mbid}
+          </a>
+        </React.Fragment>
+      ));
+
   const hasRecordingMSID = Boolean(recordingMSID);
   const hasRecordingMBID = Boolean(recordingMBID);
   const hasInfoAndMBID =
@@ -285,7 +318,8 @@ export default function ListenCard(props: ListenCardProps) {
   const hideActionsMenu = compact || !hasActionOptions;
 
   const renderBrainzplayer =
-    userPreferences?.brainzplayer?.brainzplayerEnabled ?? true;
+    !disablePlayback &&
+    (userPreferences?.brainzplayer?.brainzplayerEnabled ?? true);
 
   const isCurrentUsersListen =
     !!currentUser?.name && displayListen.user_name === currentUser.name;
@@ -354,12 +388,10 @@ export default function ListenCard(props: ListenCardProps) {
             <>
               <div className="title-duration">
                 <div
-                  title={trackName ?? releaseName}
+                  title={trackName.trim() || recordingMBID || releaseName}
                   className={compact ? "ellipsis" : "ellipsis-2-lines"}
                 >
-                  {trackName
-                    ? getTrackLink(displayListen)
-                    : getAlbumLink(displayListen)}
+                  {titleLink}
                 </div>
                 {trackDurationMs && (
                   <div className="small text-muted" title="Duration">
@@ -369,7 +401,7 @@ export default function ListenCard(props: ListenCardProps) {
                 )}
               </div>
               <div className="small text-muted ellipsis" title={artistName}>
-                {getArtistLink(displayListen)}
+                {artistLink}
               </div>
             </>
           )}

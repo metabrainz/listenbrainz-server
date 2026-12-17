@@ -22,10 +22,10 @@ then
     rm -f /etc/service/uwsgi/down
 fi
 
-if [ "${CONTAINER_NAME}" = "listenbrainz-timescale-writer-${DEPLOY_ENV}" ]
+if [ "${CONTAINER_NAME}" = "listenbrainz-listen-writer-${DEPLOY_ENV}" ]
 then
-    log Enabling timescale writer
-    rm -f /etc/service/timescale_writer/down
+    log Enabling listen writer
+    rm -f /etc/service/listen_writer/down
 fi
 
 if [ "${CONTAINER_NAME}" = "listenbrainz-background-tasks-${DEPLOY_ENV}" ]
@@ -80,6 +80,12 @@ if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-result-consumer-${DEPLOY_ENV
 then
     log Enabling clickhouse result consumer
     rm -f /etc/service/clickhouse_result_consumer/down
+fi
+
+if [ "${CONTAINER_NAME}" = "listenbrainz-listen-outbox-${DEPLOY_ENV}" ]
+then
+    log Enabling listen-outbox
+    rm -f /etc/service/listen_outbox/down
 fi
 
 if [ "${CONTAINER_NAME}" = "listenbrainz-clickhouse-query-worker-${DEPLOY_ENV}" ]

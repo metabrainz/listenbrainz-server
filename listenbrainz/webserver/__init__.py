@@ -2,6 +2,7 @@ import logging
 import os
 import pprint
 import sys
+from contextlib import nullcontext
 from time import sleep
 
 import sentry_sdk
@@ -34,6 +35,12 @@ def _get_db_conn():
     if _db_conn is None:
         _db_conn = g._db_conn = db.engine.connect()
     return _db_conn
+
+
+def auth_db_connection():
+    """Borrow an existing request connection or check one out just for the lookup."""
+    conn = getattr(g, "_db_conn", None)
+    return nullcontext(conn) if conn is not None else db.engine.connect()
 
 
 def _get_listens_conn():
@@ -225,16 +232,15 @@ def create_app(
     init_redis_connection(app.logger)
 
     # Listenstore
-    from listenbrainz.webserver.timescale_connection import init_timescale_connection
-    init_timescale_connection(app)
+    from listenbrainz.webserver.listenstore_connection import init_listenstore
+    init_listenstore(app)
 
     from listenbrainz.db import couchdb
     couchdb.init(
         app.config['COUCHDB_USER'],
         app.config['COUCHDB_ADMIN_KEY'],
-        app.config['COUCHDB_HOST'],
-        app.config['COUCHDB_PORT'],
-        app.config['COUCHDB_DATABASE_PREFIX']
+        app.config['COUCHDB_HOSTS'],
+        app.config['COUCHDB_DATABASE_PREFIX'],
     )
     # RabbitMQ connection
     from listenbrainz.webserver.rabbitmq_connection import init_rabbitmq_connection
@@ -242,6 +248,9 @@ def create_app(
         init_rabbitmq_connection(app)
     except ConnectionError:
         app.logger.critical("RabbitMQ service is not up!", exc_info=True)
+
+    from listenbrainz.synapse_client import init_synapse_client
+    init_synapse_client(app)
 
     if app.config['MB_DATABASE_URI']:
         from brainzutils import musicbrainz_db
@@ -533,6 +542,9 @@ def _register_web_blueprints(app):
 
     from listenbrainz.webserver.views.playlist import playlist_bp
     app.register_blueprint(playlist_bp, url_prefix='/playlist')
+
+    from listenbrainz.webserver.views.collection import collection_bp
+    app.register_blueprint(collection_bp, url_prefix='/collection')
 
     from listenbrainz.webserver.views.settings import settings_bp
     app.register_blueprint(settings_bp, url_prefix='/settings')

@@ -18,9 +18,13 @@ class ClickHouseConnection:
 
     @classmethod
     def from_config(cls) -> "ClickHouseConnection":
+        host = current_app.config.get("CLICKHOUSE_HOST")
+        port = current_app.config.get("CLICKHOUSE_PORT")
+        if not host or not port:
+            raise RuntimeError("Missing ClickHouse host or port. Check the clickhouse-listenbrainz service in Consul.")
         return cls(
-            host=current_app.config["CLICKHOUSE_HOST"],
-            port=current_app.config["CLICKHOUSE_PORT"],
+            host=host,
+            port=port,
             username=current_app.config["CLICKHOUSE_USERNAME"],
             password=current_app.config["CLICKHOUSE_PASSWORD"],
             database=current_app.config["CLICKHOUSE_DATABASE"],

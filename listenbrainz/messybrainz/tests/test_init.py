@@ -22,7 +22,7 @@ from sqlalchemy import text
 
 from listenbrainz import messybrainz
 from listenbrainz.db import listens as listens_db
-from listenbrainz.db.testing import TimescaleTestCase
+from listenbrainz.db.testing import ListensDatabaseTestCase
 
 
 recording = {
@@ -50,7 +50,7 @@ recording2 = {
 }
 
 
-class DataTestCase(TimescaleTestCase):
+class DataTestCase(ListensDatabaseTestCase):
 
     def test_submit_recording(self):
         with listens_db.engine.begin() as connection:

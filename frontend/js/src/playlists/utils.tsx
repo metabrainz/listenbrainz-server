@@ -17,6 +17,49 @@ export enum PlaylistType {
   "recommendations",
 }
 
+export type PlaylistTag = {
+  tag: string;
+  count: number;
+};
+
+// Mirrors normalize_playlist_tag on the server, so tags compare equal on both sides.
+export function normalizePlaylistTags(tags: string[]): string[] {
+  return Array.from(
+    new Set(
+      tags
+        .map((tag) => tag.trim().split(/\s+/).join(" ").toLowerCase())
+        .filter(Boolean)
+    )
+  );
+}
+
+/**
+ * Change the saved tags into nextTags. Removals go first so that replacing a tag on a full
+ * playlist does not briefly exceed the server's limit. onSaved receives the tags stored so far,
+ * which lets a failed save be retried without resending what already succeeded.
+ */
+export async function syncPlaylistTags(
+  api: {
+    addTags: (tags: string[]) => Promise<unknown>;
+    removeTag: (tag: string) => Promise<unknown>;
+  },
+  savedTags: string[],
+  nextTags: string[],
+  onSaved: (tags: string[]) => void
+): Promise<void> {
+  const toRemove = savedTags.filter((tag) => !nextTags.includes(tag));
+  const toAdd = nextTags.filter((tag) => !savedTags.includes(tag));
+
+  await Promise.all(toRemove.map((tag) => api.removeTag(tag)));
+  const remaining = savedTags.filter((tag) => !toRemove.includes(tag));
+  onSaved(remaining);
+
+  if (toAdd.length) {
+    await api.addTags(toAdd);
+    onSaved([...remaining, ...toAdd]);
+  }
+}
+
 export function isPlaylistOwner(
   playlist: JSPFPlaylist,
   user: ListenBrainzUser
@@ -31,6 +74,11 @@ export function getPlaylistExtension(
     return null;
   }
   return playlist.extension?.[MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION] ?? null;
+}
+
+export function getPlaylistTags(playlist?: JSPFPlaylist): string[] {
+  const metadata = getPlaylistExtension(playlist)?.additional_metadata;
+  return (metadata as JSPFPlaylistMetadata | undefined)?.tags ?? [];
 }
 
 export function getTrackExtension(

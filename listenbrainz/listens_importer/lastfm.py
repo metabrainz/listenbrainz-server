@@ -76,6 +76,19 @@ class BaseLastfmImporter(ListensImporter):
         return listen, listen_type
 
 
+    @staticmethod
+    def _unexpected_response_error(response) -> ExternalServiceAPIError:
+        """ Build the error for a response that is not a usable API reply.
+
+        The message is emailed to the user and shown on their import page, so an
+        HTML page (such as a Cloudflare challenge) is summarised instead of being
+        included in full.
+        """
+        body = response.text.strip()
+        if body.startswith("<") or "html" in response.headers.get("Content-Type", ""):
+            body = f"received an HTML page instead of an API response (HTTP {response.status_code})"
+        return ExternalServiceAPIError("Error from the API while getting listens: %s" % body)
+
     def get_user_recent_tracks(self, session, user, page):
         """ Get user's recently played tracks from last.fm api. """
         latest_listened_at = user["latest_listened_at"] or LISTEN_MINIMUM_DATE
@@ -94,11 +107,12 @@ class BaseLastfmImporter(ListensImporter):
                 try:
                     data = response.json()
                 except requests.exceptions.JSONDecodeError:
-                    raise ExternalServiceAPIError("Error from the API while getting listens: %s" % response.text)
+                    raise self._unexpected_response_error(response)
                 if "error" in data:
-                    # Libre.fm: no scrobbles since the given timestamp
+                    # Libre.fm uses code 7 for both empty ranges and missing users; delegate
+                    # interpretation so the service-specific importer can distinguish them.
                     if isinstance(data["error"], dict) and str(data["error"].get("code")) == "7":
-                        return {"recenttracks": {"@attr": {"totalPages": "0"}, "track": []}}
+                        return self.handle_no_tracks_error(session, user)
                     raise ExternalServiceAPIError("Error from the API while getting listens: %s" % data.get("message", data["error"]))
                 # Libre.fm returns a single dict instead of a list when there is
                 # only one track; normalize to always be a list.
@@ -115,15 +129,20 @@ class BaseLastfmImporter(ListensImporter):
                 try:
                     data = response.json()
                 except requests.exceptions.JSONDecodeError:
-                    raise ExternalServiceAPIError("Error from the API while getting listens: %s" % response.text)
+                    raise self._unexpected_response_error(response)
                 if "error" in data and data.get("error") == 17:
                     raise LastfmUserNotRetryableException(
                         "Please disable privacy mode in the settings of your Last.fm account to allow importing listens."
                     )
-                raise ExternalServiceAPIError("Error from the API while getting listens: %s" % response.text)
+                raise self._unexpected_response_error(response)
             case _:
-                raise ExternalServiceAPIError("Error from the API while getting listens: %s" % response.text)
+                raise self._unexpected_response_error(response)
 
+    def handle_no_tracks_error(self, session, user):
+        """ Called when the API returns error code 7 for recent tracks. By default this is
+        treated as an empty range; subclasses can override it to tell an empty range apart
+        from other causes, such as a missing user. """
+        return {"recenttracks": {"@attr": {"totalPages": "0"}, "track": []}}
 
     def get_total_pages(self, session, user):
         response = self.get_user_recent_tracks(session, user, page=1)
@@ -185,13 +204,11 @@ class BaseLastfmImporter(ListensImporter):
             return imported_listen_count
         except LastfmUserNotRetryableException as e:
             self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=False)
-            if not current_app.config["TESTING"]:
-                self.notify_error(user["musicbrainz_id"], str(e))
+            self.notify_new_error(user, str(e), retry=False)
             raise e
         except ExternalServiceAPIError as e:
             self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=True)
-            if not current_app.config["TESTING"]:
-                self.notify_error(user["musicbrainz_id"], str(e))
+            self.notify_new_error(user, str(e), retry=True)
             raise e
 
     def process_all_users(self):
