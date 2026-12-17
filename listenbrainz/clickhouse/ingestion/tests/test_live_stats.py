@@ -138,6 +138,23 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
         self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 0))
 
+    def test_history_notification_is_retried_without_new_listens(self):
+        activity = functions["clickhouse.daily_activity"]
+        self.insert_listens([self.row])
+        self.age_events()  # The ordinary day recount won't pick up this listen again.
+        _, batch, _ = activity(["all_time"])
+        self.assertEqual(batch["data"][0]["user_id"], self.row["user_id"])
+
+        with self.detached("user_listen_ingestions_live"), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
+            self.insert_deletions([dict(self.row, kind="delete_history")])
+        self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
+        self.assertEqual(self.client.command("SELECT count() FROM listen_stat_pending_history"), 1)
+
+        stats.maintain(self.client)
+        self.assertEqual(self.client.command("SELECT count() FROM listen_stat_pending_history"), 0)
+        batch, = activity(["all_time"], incremental=True)
+        self.assertEqual(batch["data"], [{"user_id": self.row["user_id"], "removed": True}])
+
     def test_retry_after_a_failed_write_counts_the_listen(self):
         with self.detached(changes.EVENTS), self.assertRaisesRegex(DatabaseError, "UNKNOWN_TABLE"):
             self.insert_listens([self.row])
