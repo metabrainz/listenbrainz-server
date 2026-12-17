@@ -1,7 +1,8 @@
 import abc
 import logging
+import uuid
 from datetime import datetime
-from typing import Iterator, Dict, Optional, List
+from typing import Iterator, Dict, Optional, List, Any
 
 from pydantic import ValidationError
 from pyspark.sql import DataFrame
@@ -47,6 +48,14 @@ class SitewideEntityStatsQueryProvider(SitewideStatsQueryProvider, abc.ABC):
         super().__init__(selector)
         self.top_entity_limit = top_entity_limit
 
+    def get_existing_aggregate_path(self) -> str:
+        """ Returns the HDFS path for existing aggregate data (v2 schema with user_id). """
+        return f"{self.get_base_path()}/aggregates_v2/{self.entity}/{self.stats_range}"
+
+    def get_bookkeeping_path(self) -> str:
+        """ Returns the HDFS path for bookkeeping metadata directory (v2). """
+        return f"{self.get_base_path()}/bookkeeping_v2/{self.entity}/{self.stats_range}"
+
     def get_listen_count_limit(self) -> int:
         """ Return the per user per entity listen count above which it should
         be capped. The rationale is to avoid a single user's listens from
@@ -57,6 +66,11 @@ class SitewideEntityStatsQueryProvider(SitewideStatsQueryProvider, abc.ABC):
         500 for calculating the stat.
         """
         return 500
+
+    @abc.abstractmethod
+    def get_excessive_listens_query(self, final_aggregate: str) -> str:
+        """ Return query to extract raw per-user listens exceeding get_listen_count_limit(). """
+        raise NotImplementedError()
 
 
 class SitewideEntityStatsMessageCreator(SitewideStatsMessageCreator):
@@ -89,3 +103,60 @@ class SitewideEntityStatsMessageCreator(SitewideStatsMessageCreator):
         message["data"] = entity_list
 
         yield message
+
+
+def create_excessive_listens_messages(
+    entity: str,
+    stats_range: str,
+    results: DataFrame,
+    chunk_size: int = 500,
+    run_id: Optional[str] = None
+) -> Iterator[Dict[str, Any]]:
+    """Generate start/chunk/end messages for excessive listens."""
+    if run_id is None:
+        run_id = str(uuid.uuid4())
+
+    rows = results.collect()
+    total_records = len(rows)
+
+    yield {
+        "type": "excessive_listens_start",
+        "run_id": run_id,
+        "entity_type": entity,
+        "stats_range": stats_range,
+        "total_records": total_records,
+    }
+
+    for i in range(0, total_records, chunk_size):
+        chunk_slice = rows[i:i + chunk_size]
+        chunk_data = []
+        for r in chunk_slice:
+            r_dict = r.asDict()
+            chunk_data.append({
+                "user_id": r_dict["user_id"],
+                "entity_type": entity,
+                "stats_range": stats_range,
+                "entity_key": r_dict["entity_key"],
+                "entity_name": r_dict["entity_name"],
+                "entity_mbid": str(r_dict["entity_mbid"]) if r_dict.get("entity_mbid") else None,
+                "artist_name": r_dict.get("artist_name"),
+                "release_name": r_dict.get("release_name"),
+                "listen_count": r_dict["listen_count"],
+                "threshold": 500,
+            })
+        yield {
+            "type": "excessive_listens",
+            "run_id": run_id,
+            "entity_type": entity,
+            "stats_range": stats_range,
+            "data": chunk_data,
+        }
+
+    yield {
+        "type": "excessive_listens_end",
+        "run_id": run_id,
+        "entity_type": entity,
+        "stats_range": stats_range,
+        "total_records": total_records,
+    }
+

@@ -86,3 +86,46 @@ class AdminTestCase(IntegrationTestCase):
         self.assertEqual('error', messages[0]['level'])
         self.assertEqual('New alert text.', messages[0]['message'])
         self.assertIn('updated', messages[0])
+
+    def test_excessive_listens_view_when_not_logged_in(self):
+        r = self.client.get('/admin/excessive_listens_model/')
+        self.assertRedirects(r, self.custom_url_for('login.musicbrainz'))
+
+    def test_excessive_listens_view_when_unauthorized(self):
+        self.app.config['ADMINS'] = [self.authorized_user['musicbrainz_id']]
+        self.temporary_login(self.unauthorized_user['login_id'])
+        r = self.client.get('/admin/excessive_listens_model/', follow_redirects=True)
+        self.assert200(r)
+        self.assertEqual(r.request.path, self.custom_url_for('index.index_pages', path=""))
+
+    def test_excessive_listens_view_when_authorized(self):
+        import uuid
+        import listenbrainz.db.excessive_listens as db_excessive_listens
+
+        # Seed excessive listens records
+        run_id = str(uuid.uuid4())
+        db_excessive_listens.register_run(self.db_conn, run_id, "artists", "all_time", total_records=1)
+        db_excessive_listens.stage_chunks(self.db_conn, run_id, [{
+            "user_id": self.authorized_user["id"],
+            "entity_type": "artists",
+            "stats_range": "all_time",
+            "entity_key": "k" * 64,
+            "entity_name": "Suspicious Heavy Artist",
+            "entity_mbid": str(uuid.uuid4()),
+            "listen_count": 9999,
+            "threshold": 500,
+        }])
+        db_excessive_listens.finalize_run(self.db_conn, run_id, "artists", "all_time", total_records=1)
+
+        self.app.config['ADMINS'] = [self.authorized_user['musicbrainz_id']]
+        self.temporary_login(self.authorized_user['login_id'])
+        r = self.client.get('/admin/excessive_listens_model/', follow_redirects=True)
+        self.assert200(r)
+
+        html = r.data.decode('utf-8')
+        self.assertIn('Excessive Listens', html)
+        self.assertIn('Suspicious Heavy Artist', html)
+        self.assertIn('9999', html)
+        self.assertIn('iliekcomputers', html)
+        self.assertIn('Statistics Freshness', html)
+

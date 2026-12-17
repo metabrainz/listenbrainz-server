@@ -210,4 +210,28 @@ ALTER TABLE playlist.playlist_recording
     REFERENCES "user" (id)
     ON DELETE CASCADE;
 
+ALTER TABLE excessive_listens_runs
+    ADD CONSTRAINT excessive_listens_runs_state_fk
+    FOREIGN KEY (entity_type, stats_range)
+    REFERENCES excessive_listens_state (entity_type, stats_range)
+    ON DELETE CASCADE;
+
+ALTER TABLE excessive_listens_staging
+    ADD CONSTRAINT excessive_listens_staging_run_id_fk
+    FOREIGN KEY (run_id)
+    REFERENCES excessive_listens_runs (run_id)
+    ON DELETE CASCADE;
+
+ALTER TABLE excessive_listens_staging
+    ADD CONSTRAINT excessive_listens_staging_user_id_fk
+    FOREIGN KEY (user_id)
+    REFERENCES "user" (id)
+    ON DELETE CASCADE;
+
+ALTER TABLE excessive_listens
+    ADD CONSTRAINT excessive_listens_user_id_fk
+    FOREIGN KEY (user_id)
+    REFERENCES "user" (id)
+    ON DELETE CASCADE;
+
 COMMIT;

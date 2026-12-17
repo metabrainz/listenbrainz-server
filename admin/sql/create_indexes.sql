@@ -88,4 +88,11 @@ CREATE INDEX public_playlist_idx ON playlist.playlist (creator_id, created_for_i
 CREATE INDEX playlist_name_trgm_gin ON playlist.playlist USING GIN (name gin_trgm_ops);
 CREATE INDEX playlist_description_trgm_gin ON playlist.playlist USING GIN (description gin_trgm_ops);
 
+CREATE INDEX excessive_listens_runs_slice_idx ON excessive_listens_runs (entity_type, stats_range, generation DESC);
+CREATE INDEX excessive_listens_runs_status_created_idx ON excessive_listens_runs (status, created_at);
+CREATE INDEX excessive_listens_staging_run_id_idx ON excessive_listens_staging (run_id);
+CREATE INDEX excessive_listens_slice_idx ON excessive_listens (entity_type, stats_range);
+CREATE INDEX excessive_listens_user_id_idx ON excessive_listens (user_id);
+CREATE INDEX excessive_listens_count_idx ON excessive_listens (listen_count DESC);
+
 COMMIT;
