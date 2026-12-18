@@ -738,6 +738,7 @@ type UnlinkedListens = {
 };
 
 type FreshReleaseItem = {
+  album_page_available?: boolean;
   artist_credit_name: string;
   artist_mbids: Array<string>;
   caa_id: number | null;

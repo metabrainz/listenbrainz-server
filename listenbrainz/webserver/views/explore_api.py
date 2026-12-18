@@ -10,6 +10,7 @@ from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APIUnauthorized
 from listenbrainz.webserver.views.api_tools import _parse_int_arg, _parse_bool_arg, ensure_user_token_for_expensive_endpoint
 from listenbrainz.db.color import get_releases_for_color
+from listenbrainz.db.metadata import get_cached_release_group_mbids
 from troi.patches.lb_radio import LBRadioPatch
 from troi.patch import Patch
 from listenbrainz.radio.artist import RecordingSearchByArtistService
@@ -49,7 +50,8 @@ def get_fresh_releases():
             "release_group_mbid": "4f1c579a-8a9c-4f96-92ae-befcdf3e0d32",
             "release_group_primary_type": "Album",
             "release_mbid": "1f1db316-8361-4a40-9633-550b259642f5",
-            "release_name": "Profound Mysteries"
+            "release_name": "Profound Mysteries",
+            "album_page_available": true
         }
 
     :param release_date: Fresh releases will be shown around this pivot date.
@@ -92,13 +94,17 @@ def get_fresh_releases():
         db_releases, total_count = listenbrainz.db.fresh_releases.get_sitewide_fresh_releases(
             listens_conn, release_date, days, sort, past, future
         )
+        cached_groups = get_cached_release_group_mbids(
+            listens_conn, list({release.release_group_mbid for release in db_releases})
+        )
     except Exception as e:
         current_app.logger.error("Server failed to get latest release: {}".format(e), exc_info=True)
         raise APIInternalServerError("Server failed to get latest release")
 
     return jsonify({
         "payload": {
-            "releases": [r.to_dict() for r in db_releases],
+            "releases": [r.to_dict() | {"album_page_available": r.release_group_mbid in cached_groups}
+                         for r in db_releases],
             "total_count": total_count,
         }
     })
