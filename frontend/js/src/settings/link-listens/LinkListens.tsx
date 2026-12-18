@@ -118,6 +118,13 @@ export default function LinkListensPage() {
   const [unlinkedListens, setUnlinkedListens] = React.useState<
     Array<UnlinkedListens>
   >(unlinkedListensProps);
+  const [releaseOrder] = React.useState<Array<string>>(() => {
+    const grouped = groupBy(unlinkedListensProps, "release_name");
+    const sorted = sortBy(grouped, "length").reverse();
+    return sorted
+      .map((group) => group.at(0)?.release_name ?? null)
+      .filter((name) => name !== null);
+  });
   const [filterType, setFilterType] = React.useState("album"); // Default filter type
   const [searchQuery, setSearchQuery] = React.useState(""); // To store the search input
   const handleSearch = (e: React.FormEvent) => {
@@ -175,10 +182,9 @@ export default function LinkListensPage() {
     // we want to add it at the very end
     delete unsortedGroupedUnlinkedListens.null;
   }
-  const sortedUnlinkedListensGroups = sortBy(
-    unsortedGroupedUnlinkedListens,
-    "length"
-  ).reverse();
+  const sortedUnlinkedListensGroups = releaseOrder
+    .map((releaseName) => unsortedGroupedUnlinkedListens[releaseName])
+    .filter(Boolean);
   if (noReleaseNameGroup.null?.length) {
     // re-add the group with no release name at the end,
     // will be displayed as single listens rather than a group
