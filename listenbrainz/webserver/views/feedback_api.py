@@ -111,7 +111,7 @@ def get_feedback_for_user(user_name):
     if user is None:
         raise APINotFound("Cannot find user: %s" % user_name)
 
-    if score:
+    if score is not None:
         if score not in [-1, 1]:
             log_raise_400("Score can have a value of 1 or -1.", request.args)
 
@@ -185,7 +185,7 @@ def _get_feedback_for_recording(recording_type, recording):
 
     count = min(count, MAX_ITEMS_PER_GET)
 
-    if score:
+    if score is not None:
         if score not in [-1, 1]:
             log_raise_400("Score can have a value of 1 or -1.", request.args)
 
