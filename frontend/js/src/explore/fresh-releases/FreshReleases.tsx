@@ -18,7 +18,25 @@ import ReleaseCardsGrid from "./components/ReleaseCardsGrid";
 import NoFreshnessImage from "../../components/NoFreshnessImage";
 import { COLOR_LB_ORANGE } from "../../utils/constants";
 import SyndicationFeedModal from "../../components/SyndicationFeedModal";
+import type { SyndicationFeedModalProps } from "../../components/SyndicationFeedModal";
 import { getBaseUrl } from "../../utils/utils";
+
+const freshReleaseFeedFilters: SyndicationFeedModalProps["options"] = [
+  { label: "Various Artists", key: "exclude_various_artists" },
+  { label: "Compilations", key: "exclude_compilations" },
+  {
+    label: "Special purpose artists",
+    key: "exclude_special_purpose_artists",
+  },
+].map(({ label, key }) => ({
+  label,
+  key,
+  type: "dropdown" as const,
+  values: [
+    { id: "include", value: "false", displayValue: "Include" },
+    { id: "exclude", value: "true", displayValue: "Exclude" },
+  ],
+}));
 
 export enum DisplaySettingsPropertiesEnum {
   releaseTitle = "Release Title",
@@ -432,13 +450,14 @@ export default function FreshReleases() {
                           tooltip:
                             "Select how many days of past releases to include in the feed, starting from today. Only releases that have already been published will be included.",
                         },
+                        ...freshReleaseFeedFilters,
                       ],
                       baseUrl: `${getBaseUrl()}/syndication-feed/fresh-releases`,
                     });
                   } else if (pageType === PAGE_TYPE_USER) {
                     NiceModal.show(SyndicationFeedModal, {
                       feedTitle: `${currentUser.name}'s Fresh Releases`,
-                      options: [],
+                      options: freshReleaseFeedFilters,
                       baseUrl: `${getBaseUrl()}/syndication-feed/user/${encodeURIComponent(
                         currentUser.name
                       )}/fresh-releases`,
