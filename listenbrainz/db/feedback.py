@@ -1,4 +1,5 @@
 import sqlalchemy
+from brainzutils import musicbrainz_db
 from sqlalchemy import text
 
 from listenbrainz import db
@@ -143,7 +144,7 @@ def get_feedback_for_user(db_conn, listens_conn, user_id: int, limit: int, offse
     feedback = [Feedback(**row) for row in result.mappings()]
 
     if metadata and len(feedback) > 0:
-        feedback = fetch_track_metadata_for_items(listens_conn, feedback)
+        feedback = fetch_track_metadata_for_items(listens_conn, feedback, mb_engine=musicbrainz_db.engine)
 
     return feedback
 
