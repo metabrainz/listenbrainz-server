@@ -401,6 +401,11 @@ class PlaylistAPITestCase(IntegrationTestCase):
             "playlist": {
                 "title": "no, you're a douche!",
                 "track": 123,
+                "extension": {
+                    "https://musicbrainz.org/doc/jspf#playlist": {
+                        "public": True
+                    }
+                },
             }
         }
         response = self.client.post(
@@ -416,6 +421,11 @@ class PlaylistAPITestCase(IntegrationTestCase):
             "playlist": {
                 "title": "no, you're a douche!",
                 "track": [123],
+                "extension": {
+                    "https://musicbrainz.org/doc/jspf#playlist": {
+                        "public": True
+                    }
+                },
             }
         }
         response = self.client.post(
