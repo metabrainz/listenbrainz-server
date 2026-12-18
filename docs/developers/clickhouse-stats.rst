@@ -18,6 +18,51 @@ command accepts repeated ``--range`` options. Omitting ``--range`` refreshes
 all nine ranges. Each range reads the live aggregate tables. A listen written
 between two range queries can appear in the later result.
 
+Live ingestion
+--------------
+
+A listen is identified by its user, listen time, MessyBrainz ID and creation
+time. ``listen_stat_events`` is the live listen store. It holds a listen row for
+each listen and a delete row with the same identity when it is deleted. A
+redelivered listen replaces the stored row. A delete row hides its listen
+whether it arrives before or after it. A history deletion stores a cutoff in
+``deleted_user_history_live``, which hides the user's listens created at or
+before it from ``effective_listens``.
+
+The mapper publishes mapped listens to ``clickhouse_mapped`` and the outbox
+relay publishes deletions to ``clickhouse_deletes``. The writer consumes both.
+Stop the writer to pause ingestion.
+
+Stats jobs use dump aggregates while the dump table ``listens`` exists.
+Otherwise daily activity and listening activity read live hourly counts per day.
+Artist, release group and recording stats have no live counts yet and fail
+without the dump tables.
+
+Every 30 minutes, cron queues a maintenance job for the ClickHouse query worker.
+To queue one by hand, run:
+
+.. code-block:: console
+
+   $ python manage.py clickhouse maintain_live_stats
+
+The job recomputes the counts of every user day with events stored since its
+previous run from ``listen_stat_events`` and records the day in
+``user_listen_ingestions_live`` for incremental refreshes. A recomputation
+replaces the day's counts, so a failed run is repaired by the next one.
+
+A history deletion hides the user's counts until maintenance recomputes all
+their days and records them for incremental refresh. If recording the days
+fails, the deletion stays pending and the next run retries it even if the
+user never submits another listen.
+
+The first run creates the count tables and counts the listens already
+stored. Live stats jobs fail until it has run. Run a single query worker, so that
+maintenance never runs alongside another maintenance job or a stats run.
+
+A daily ``trim_live_stats`` job removes listens deleted more than 30 days ago,
+together with their delete rows, and day notifications that no stats range still
+needs.
+
 Incremental refreshes
 ---------------------
 

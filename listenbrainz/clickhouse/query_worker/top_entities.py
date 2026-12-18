@@ -16,7 +16,7 @@ def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental
 
         @cache
         def all_users():
-            users = client.query(f"SELECT DISTINCT user_id FROM {counts.name} ORDER BY user_id").result_rows
+            users = client.query(f"SELECT DISTINCT user_id FROM {{{counts.name}:Identifier}} ORDER BY user_id").result_rows
             return [user_id for (user_id,) in users]
 
         def plan(stats_range):
@@ -39,7 +39,7 @@ def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_br
     query = f"""
         WITH counts AS (
             SELECT user_id, {entity_id}, sum(listen_count) AS listens
-              FROM {counts.name}
+              FROM {{{counts.name}:Identifier}}
              WHERE user_id IN {{users:Array(UInt32)}}
                AND day >= {{start:Date}} AND day < {{end:Date}}
              GROUP BY user_id, {entity_id}

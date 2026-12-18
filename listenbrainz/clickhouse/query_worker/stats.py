@@ -7,7 +7,7 @@ from datetime import date, datetime, timezone
 from more_itertools import chunked, peekable
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, USER_INGESTIONS
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS
 from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client
 from listenbrainz.clickhouse.query_worker.listens.import_state import start_stats_epoch
 
@@ -25,7 +25,7 @@ class StatsRange:
 
 def _changed_users(client, previous_epoch, epoch, window):
     users = client.query("""
-        SELECT DISTINCT user_id FROM user_listen_ingestions
+        SELECT DISTINCT user_id FROM {user_listen_ingestions:Identifier}
          WHERE epoch >= {after:UInt64} AND epoch < {through:UInt64}
            AND day >= {start:Date} AND day < {end:Date}
          ORDER BY user_id
@@ -109,10 +109,10 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metad
         # New listen changes belong to the next incremental refresh.
         epoch = start_stats_epoch(client)
         generation = f"{as_of:%Y%m%d%H%M%S%f}-{epoch:020d}"
-        source = client.query("""
+        source = client.query(f"""
             SELECT toString(uuid) FROM system.tables WHERE database = currentDatabase()
-               AND name IN ({counts:String}, {ingestions:String}) ORDER BY name
-        """, parameters={"counts": counts.name, "ingestions": USER_INGESTIONS.name}).result_rows
+               AND name IN ({{{counts.name}:String}}, {{user_listen_ingestions:String}}) ORDER BY name
+        """).result_rows
         source = [uuid for (uuid,) in source]
         plan = prepare_ranges(client, as_of)
         pending = peekable(_pending_ranges(client, stat, ranges, plan, source, epoch, generation, incremental))
