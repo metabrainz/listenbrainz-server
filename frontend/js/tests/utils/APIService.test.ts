@@ -13,6 +13,36 @@ window.fetch = jest.fn().mockImplementation(() => {
 });
 const apiService = new APIService("localhost:1234");
 
+describe("lookupMBReleaseFromTrack", () => {
+  const trackMBID = "b2e3cac5-7d24-47b6-a602-61590b0779cd";
+
+  it("treats a missing track as a release lookup without a match", async () => {
+    window.fetch = jest.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "MBID not found" }), {
+        status: 404,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(
+      apiService.lookupMBReleaseFromTrack(trackMBID)
+    ).resolves.toBeNull();
+  });
+
+  it("still rejects other MusicBrainz errors", async () => {
+    window.fetch = jest.fn().mockResolvedValue(
+      new Response(JSON.stringify({ error: "Invalid request" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(apiService.lookupMBReleaseFromTrack(trackMBID)).rejects.toThrow(
+      "Invalid request"
+    );
+  });
+});
+
 describe("submitListens", () => {
   beforeEach(() => {
     // Mock function for fetch

@@ -55,6 +55,8 @@ declare type MusicBrainzMedia = {
   title: string;
   position: number;
   tracks: Array<MusicBrainzTrack | (MusicBrainzTrack & WithArtistCredits)>;
+  "data-tracks"?: MusicBrainzTrack[];
+  pregap?: MusicBrainzTrack;
   format: string;
   "format-id": string;
   "track-offset": number;

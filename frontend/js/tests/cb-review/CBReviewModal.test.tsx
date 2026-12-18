@@ -11,6 +11,7 @@ import CBReviewModal, {
 } from "../../src/cb-review/CBReviewModal";
 import { renderWithProviders } from "../test-utils/rtl-test-utils";
 
+import APIError from "../../src/utils/APIError";
 import APIService from "../../src/utils/APIService";
 
 jest.unmock("react-toastify");
@@ -250,7 +251,7 @@ describe("CBReviewModal", () => {
       name: "The Essential Britney Spears (release group)",
     });
   });
-  it("getRecordingMBIDFromTrack calls API and returns the correct recording MBID", async () => {
+  it("matches a track by MBID when the submitted title differs", async () => {
     const mbid = "0255f1ea-3199-49b4-8b5c-bdcc3716ebc9";
     renderWithProviders(<NiceModal.Provider />, {
       APIService: testAPIService,
@@ -259,6 +260,7 @@ describe("CBReviewModal", () => {
       NiceModal.show(CBReviewModal, {
         listen: merge({}, listen, {
           track_metadata: {
+            track_name: "Criminal (alternate spelling)",
             additional_info: {
               track_mbid: mbid,
               recording_mbid: null,
@@ -273,9 +275,67 @@ describe("CBReviewModal", () => {
     });
 
     const selectRecordingButton = await screen.findAllByRole("button", {
-      name: "Criminal (recording)",
+      name: "Criminal (alternate spelling) (recording)",
     });
     expect(selectRecordingButton).toHaveLength(2);
+  });
+
+  it("looks up a standalone recording when the track has no release", async () => {
+    const mbid = "b2e3cac5-7d24-47b6-a602-61590b0779cd";
+    lookupMBReleaseFromTrackSpy.mockResolvedValueOnce(null);
+    const lookupRecordingSpy = jest
+      .spyOn(testAPIService, "lookupMBRecording")
+      .mockResolvedValueOnce({ id: mbid } as MusicBrainzRecording);
+    renderWithProviders(<NiceModal.Provider />, {
+      APIService: testAPIService,
+    });
+    act(() => {
+      NiceModal.show(CBReviewModal, {
+        listen: merge({}, listen, {
+          track_metadata: {
+            additional_info: { recording_mbid: null, track_mbid: mbid },
+          },
+        }),
+      });
+    });
+
+    expect(
+      await screen.findAllByRole("button", { name: "Criminal (recording)" })
+    ).toHaveLength(2);
+    expect(lookupRecordingSpy).toHaveBeenCalledWith(mbid);
+    lookupRecordingSpy.mockRestore();
+  });
+
+  it("does not show an error toast when a track and recording are both missing", async () => {
+    lookupMBReleaseFromTrackSpy.mockResolvedValueOnce(null);
+    const error = new APIError("MBID not found");
+    error.response = new Response(null, { status: 404 });
+    const lookupRecordingSpy = jest
+      .spyOn(testAPIService, "lookupMBRecording")
+      .mockRejectedValueOnce(error);
+    renderWithProviders(<NiceModal.Provider />, {
+      APIService: testAPIService,
+    });
+    act(() => {
+      NiceModal.show(CBReviewModal, {
+        listen: merge({}, listen, {
+          track_metadata: {
+            additional_info: {
+              recording_mbid: null,
+              track_mbid: "b2e3cac5-7d24-47b6-a602-61590b0779cd",
+            },
+          },
+        }),
+      });
+    });
+
+    expect(
+      await screen.findByText(/we could not find a recording for/i)
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Could not fetch recording MBID")
+    ).not.toBeInTheDocument();
+    lookupRecordingSpy.mockRestore();
   });
 
   it("retries once if API throws invalid token error", async () => {
