@@ -22,12 +22,12 @@ from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
     CREATE_IMPORT_STATE, get_import_state, set_import_state,
 )
-from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS
-from listenbrainz.clickhouse.query_worker.metadata_tables import MUSICBRAINZ_TABLES
+from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS, MUSICBRAINZ_TABLES
 
 
 SCHEMA_VERSION = "live_stats_schema"
-CURRENT_VERSION = 1
+# Bump when existing installations need to rebuild the derived tables from the event store.
+CURRENT_VERSION = 2
 HISTORY_APPLIED = "listen_stat_history_applied"
 # The time of the previous run, in seconds on the ClickHouse server's clock.
 RECOUNTED = "live_stats_recounted"
@@ -57,12 +57,8 @@ EMPTY_RECOMPUTED = f"TRUNCATE TABLE {RECOMPUTED} SETTINGS max_table_size_to_drop
 
 def _select(table):
     """The table's dump aggregate query over the listens being recomputed, with the current caches."""
-    query = table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
-                                release_group_lookup="release_group_lookup_live").strip()
-    # The listens as an aggregate source, with one row per listen. A named source, unlike a subquery,
-    # needs no alias in the queries that join it.
-    source = f"live_listens AS (SELECT * EXCEPT (day), toInt8(1) AS delta FROM {RECOMPUTED})"
-    return f"WITH {source}, {query.removeprefix('WITH')}" if query.startswith("WITH") else f"WITH {source} {query}"
+    return table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
+                               release_group_lookup="release_group_lookup_live")
 
 
 # Each count table: the dump aggregate it matches and the key under which a recomputation replaces a count.
@@ -130,6 +126,9 @@ def _create_tables(client):
         client.command(f"CREATE TABLE {name} ({columns}) ENGINE = {table.engine}")
     client.command(f"CREATE TABLE {RECOMPUTED} ENGINE = MergeTree ORDER BY (user_id, day) "
                    f"AS {LISTENS.format(where='false')}")
+    # The dump queries derive day from listened_at and count each surviving listen as one insertion.
+    client.command("CREATE OR REPLACE VIEW live_listens AS "
+                   f"SELECT * EXCEPT (day), toInt8(1) AS delta FROM {RECOMPUTED}")
 
 
 def _recompute(client, where, parameters=None, external_data=None):
@@ -137,6 +136,7 @@ def _recompute(client, where, parameters=None, external_data=None):
         client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
                        settings={"async_insert": 0})
 
+    # Discard any listens left by a failed recomputation before loading the next batch.
     client.command(EMPTY_RECOMPUTED)
     run(f"INSERT INTO {RECOMPUTED} {LISTENS.format(where=where)}")
     for table, name in LABELS.items():
@@ -157,7 +157,7 @@ def _recompute(client, where, parameters=None, external_data=None):
                     SELECT {keys}, toInt64(0) FROM {name}_counts FINAL WHERE {where})
              GROUP BY {keys}
         """)
-    # A failed recomputation leaves its listens until the next one starts.
+    # Release the scratch space immediately after a successful recomputation.
     client.command(EMPTY_RECOMPUTED)
 
 
