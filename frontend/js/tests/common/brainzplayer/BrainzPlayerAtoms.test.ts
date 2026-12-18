@@ -1,8 +1,13 @@
 import { createStore } from "jotai";
 import {
   clearQueuesBeforeListenAndSetQueuesAtom,
+  continuousPlaybackTimeAtom,
   currentListenIndexAtom,
+  playerPausedAtom,
+  progressMsAtom,
   queueAtom,
+  setPlaybackTimerAtom,
+  updateTimeAtom,
 } from "../../../src/common/brainzplayer/BrainzPlayerAtoms";
 import { listenOrJSPFTrackToQueueItem } from "../../../src/common/brainzplayer/utils";
 
@@ -47,5 +52,33 @@ describe("clearQueuesBeforeListenAndSetQueuesAtom", () => {
     store.set(currentListenIndexAtom, 1);
     store.set(clearQueuesBeforeListenAndSetQueuesAtom, listenB);
     expect(nextTrackToPlay()?.track_metadata.track_name).toEqual("B");
+  });
+});
+
+describe("setPlaybackTimerAtom", () => {
+  it("counts time between progress reports independently of the reported position", () => {
+    const store = createStore();
+    const now = jest.spyOn(performance, "now");
+    try {
+      store.set(playerPausedAtom, false);
+      store.set(updateTimeAtom, 100);
+      now.mockReturnValue(300);
+      store.set(setPlaybackTimerAtom, 12000);
+      expect(store.get(progressMsAtom)).toBe(12000);
+      expect(store.get(continuousPlaybackTimeAtom)).toBe(200);
+
+      now.mockReturnValue(500);
+      store.set(setPlaybackTimerAtom, 0);
+      expect(store.get(progressMsAtom)).toBe(0);
+      expect(store.get(continuousPlaybackTimeAtom)).toBe(400);
+
+      store.set(playerPausedAtom, true);
+      now.mockReturnValue(700);
+      store.set(setPlaybackTimerAtom, 1000);
+      expect(store.get(progressMsAtom)).toBe(1000);
+      expect(store.get(continuousPlaybackTimeAtom)).toBe(400);
+    } finally {
+      now.mockRestore();
+    }
   });
 });
