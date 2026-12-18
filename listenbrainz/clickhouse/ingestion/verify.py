@@ -9,6 +9,7 @@ from sqlalchemy import create_engine, text
 from listenbrainz.clickhouse.ingestion.storage import EFFECTIVE
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 
+# Pack each listen's identity into the same 36 bytes for both databases.
 ROW = Struct(">Iq16sq")
 PG_QUERY = """
     SELECT user_id, (extract(epoch FROM listened_at) * 1000000)::bigint,
@@ -17,7 +18,8 @@ PG_QUERY = """
      WHERE user_id BETWEEN :first AND :last
      ORDER BY user_id, listened_at DESC, recording_msid
 """
-# ClickHouse's native UUID order differs from PostgreSQL's bytewise order.
+# For listens at the same time, sort by canonical UUID text to match PostgreSQL's
+# bytewise UUID order. ClickHouse's native UUID order differs.
 CH_QUERY = f"""
     SELECT user_id, toUnixTimestamp64Micro(listened_at), recording_msid, toUnixTimestamp64Micro(created)
       FROM {EFFECTIVE} WHERE user_id BETWEEN {{first:UInt32}} AND {{last:UInt32}}
@@ -26,6 +28,7 @@ CH_QUERY = f"""
 
 
 def _digest(rows):
+    """Return the listen count and SHA-256 digest of the packed identities in query order."""
     digest = sha256()
     count = 0
     for user, played, msid, created in rows:

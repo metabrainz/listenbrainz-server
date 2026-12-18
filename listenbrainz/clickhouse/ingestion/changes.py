@@ -31,14 +31,14 @@ METADATA_COLUMNS = ("artist_name", "artist_credit_id", "release_name", "release_
                     "recording_name", "recording_mbid", "artist_credit_mbids")
 PAYLOAD_COLUMNS = INSTANCE_COLUMNS + METADATA_COLUMNS
 
-# A delete row has the highest version, so merges keep it even if the listen arrives later.
-# A backfilled listen has the lowest version, so the live copy of the same instance keeps
-# its mapping whichever is stored first.
+# A deletion (2) wins even if its listen arrives later. A live listen (1) keeps its
+# mapping over a backfilled copy (0) whichever is stored first.
+EVENT_VERSION = "version UInt8 MATERIALIZED if(deleted, 2, if(backfilled, 0, 1))"
 CREATE_EVENTS = f"""
     CREATE TABLE IF NOT EXISTS {EVENTS} (
         user_id UInt32, listened_at DateTime64(6, 'UTC'), day Date MATERIALIZED toDate(listened_at),
         recording_msid UUID, created DateTime64(6, 'UTC'),
-        deleted UInt8, backfilled UInt8 DEFAULT 0, version UInt8 MATERIALIZED if(deleted, 2, if(backfilled, 0, 1)),
+        deleted UInt8, backfilled UInt8 DEFAULT 0, {EVENT_VERSION},
         artist_name String, artist_credit_id Nullable(Int64), artist_credit_mbids Array(UUID),
         release_name Nullable(String), release_mbid Nullable(UUID), recording_name String,
         recording_mbid Nullable(UUID), inserted_at DateTime DEFAULT now(),
@@ -50,6 +50,22 @@ CREATE_EVENTS = f"""
 
 def create_change_tables(client):
     client.command(CREATE_EVENTS)
+    if not client.command(f"SELECT hasColumnInTable(currentDatabase(), '{EVENTS}', 'backfilled')"):
+        # Existing parts store version = deleted. Recompute those values before a
+        # backfill can tie a live listen or a replay can tie a deletion.
+        client.command(f"""
+            ALTER TABLE {EVENTS}
+                ADD COLUMN IF NOT EXISTS backfilled UInt8 DEFAULT 0 AFTER deleted,
+                MODIFY COLUMN {EVENT_VERSION},
+                MATERIALIZE COLUMN version
+        """, settings={"mutations_sync": 2})
+    elif client.command(f"""
+        SELECT count() FROM system.mutations
+         WHERE database = currentDatabase() AND table = '{EVENTS}' AND NOT is_done
+           AND command LIKE '%MATERIALIZE COLUMN version%'
+    """):
+        # Another partition worker can see the new column before the rewrite finishes.
+        raise RuntimeError(f"Retry after ClickHouse finishes updating {EVENTS} versions")
 
 
 def _insert(client, rows, columns, **flags):
