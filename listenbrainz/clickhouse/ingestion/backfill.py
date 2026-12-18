@@ -9,6 +9,7 @@ import re
 import time
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from typing import NamedTuple
 
 from sqlalchemy import create_engine, text
 
@@ -17,9 +18,22 @@ from listenbrainz.clickhouse.ingestion.storage import ensure_ingestion_schema
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.db.listens import ListenKey, partition_page_query
 
+
+class Checkpoint(NamedTuple):
+    user_id: int = 0
+    listened_at_us: int = 0
+    recording_msid: str = ""
+    rows_read: int = 0
+    complete: int = 0
+
+    def status(self, partition):
+        return partition, self.rows_read, bool(self.complete)
+
+
 logger = logging.getLogger(__name__)
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 CHECKPOINTS = "listen_backfill_progress"
+NOT_STARTED = Checkpoint()
 
 CREATE_PROGRESS = f"""
     CREATE TABLE IF NOT EXISTS {CHECKPOINTS} (
@@ -59,7 +73,7 @@ def mapped_page_query(page_query):
       WITH page AS ({page_query})
     SELECT p.user_id
          , (extract(epoch FROM p.listened_at) * 1000000)::BIGINT AS listened_at_us
-         , p.recording_msid::TEXT
+         , p.recording_msid::TEXT AS recording_msid
          , (extract(epoch FROM p.created) * 1000000)::BIGINT AS created_us
          , {pick("p.data->>'artist_name'", "mbc.artist_data->>'name'")} AS artist_name
          , m.artist_credit_id
@@ -83,7 +97,6 @@ def mapped_page_query(page_query):
      CROSS JOIN LATERAL (SELECT (mbc.artist_data->'artist_credit_id')::INT AS artist_credit_id) m
   ORDER BY p.user_id, p.listened_at DESC, p.recording_msid
 """
-NOT_STARTED = (0, 0, "", 0, 0)
 
 
 def check_boundary(conn, boundary):
@@ -111,21 +124,22 @@ def source_partitions(engine, boundary):
     return partitions
 
 
-def progress(client, boundary, partition):
+def progress(client, boundary, partition) -> Checkpoint:
     """The partition's last checkpoint: resume key, rows read and whether it is complete."""
     result = client.query(f"""
         SELECT user_id, listened_at_us, recording_msid, rows_read, complete FROM {CHECKPOINTS}
          WHERE boundary = {{boundary:String}} AND partition_name = {{partition:String}}
          ORDER BY rows_read DESC, complete DESC LIMIT 1
     """, parameters={"boundary": boundary, "partition": partition}).result_rows
-    return tuple(result[0]) if result else NOT_STARTED
+    return Checkpoint(*result[0]) if result else NOT_STARTED
 
 
-def read_page(engine, partition, boundary, after, page_size):
+def read_page(engine, partition, boundary, after: Checkpoint, page_size):
     """Read the listens following ``after`` in the partition's index order, as rows to store."""
     after_key = None
-    if after[2]:
-        after_key = ListenKey(after[0], EPOCH + timedelta(microseconds=after[1]), after[2])
+    if after.recording_msid:
+        listened_at = EPOCH + timedelta(microseconds=after.listened_at_us)
+        after_key = ListenKey(after.user_id, listened_at, after.recording_msid)
     query, args = partition_page_query(partition, PAGE_COLUMNS, "TRUE", after_key)
     with engine.begin() as conn:
         conn.exec_driver_sql("SET TRANSACTION READ ONLY")
@@ -137,22 +151,22 @@ def read_page(engine, partition, boundary, after, page_size):
 def scan_partition(engine, client, boundary, partition, *, page_size, max_pages, rows_per_second):
     state = progress(client, boundary, partition)
     pages = 0
-    while not state[4] and (max_pages is None or pages < max_pages):
+    while not state.complete and (max_pages is None or pages < max_pages):
         started = time.monotonic()
         listens = read_page(engine, partition, boundary, state, page_size)
         if listens:
             # The rows come from typed columns, so unlike deliveries they need no validation.
             store_listens(client, listens, backfilled=True)
-            user, listened_at_us, msid = listens[-1][:3]
-            state = (user, listened_at_us, msid, state[3] + len(listens), 0)
+            last = listens[-1]
+            state = Checkpoint(last.user_id, last.listened_at_us, last.recording_msid, state.rows_read + len(listens))
         else:
-            state = (*state[:4], 1)
+            state = state._replace(complete=1)
         client.insert(CHECKPOINTS, [(boundary, partition, *state)], settings={"async_insert": 0})
         pages += 1
         if rows_per_second and listens:
             time.sleep(max(0, len(listens) / rows_per_second - (time.monotonic() - started)))
-    logger.info("Backfill partition %s: %d rows, complete=%s", partition, state[3], bool(state[4]))
-    return partition, state[3], bool(state[4])
+    logger.info("Backfill partition %s: %d rows, complete=%s", partition, state.rows_read, bool(state.complete))
+    return state.status(partition)
 
 
 def run_backfill(config, boundary, partitions=(), *, page_size=20_000, max_pages=None, rows_per_second=None,
@@ -172,9 +186,8 @@ def run_backfill(config, boundary, partitions=(), *, page_size=20_000, max_pages
         with closing(ClickHouseConnection.from_config().connect()) as client:
             if status:
                 if not client.command(f"EXISTS TABLE {CHECKPOINTS}"):
-                    return [(name, 0, False) for name in names]
-                return [(name, rows, bool(complete))
-                        for name in names for *_, rows, complete in [progress(client, boundary, name)]]
+                    return [NOT_STARTED.status(name) for name in names]
+                return [progress(client, boundary, name).status(name) for name in names]
             ensure_ingestion_schema(client)
             client.command(CREATE_PROGRESS)
             return [scan_partition(engine, client, boundary, name, page_size=page_size, max_pages=max_pages,

@@ -12,6 +12,30 @@ from listenbrainz.db.listens import create_test_listens_connect_strings
 
 
 class BackfillTest(IngestionTestCase):
+    def test_upgrade_preserves_live_mappings_and_deletions(self):
+        # Before backfill support, live listens had version 0 and deletions had version 1.
+        self.client.command(f"ALTER TABLE {changes.EVENTS} MODIFY COLUMN version UInt8 MATERIALIZED deleted")
+        self.client.command(f"ALTER TABLE {changes.EVENTS} DROP COLUMN backfilled")
+        live = live_listen()
+        deleted = dict(live, user_id=19)
+        self.client.insert(changes.EVENTS, [backfilled(live)], column_names=changes.PAYLOAD_COLUMNS)
+        storage.insert_deletions(self.client, [dict(deleted, kind="delete")])
+
+        storage.ensure_ingestion_schema(self.client)
+        changes.store_listens(self.client, [backfilled(dict(live, recording_name="historical"))], backfilled=True)
+        storage.insert_listens(self.client, [deleted])
+        storage.ensure_ingestion_schema(self.client)
+        self.assertEqual(self.client.query("SELECT user_id, recording_name FROM effective_listens").result_rows,
+                         [(live["user_id"], live["recording_name"])])
+
+    def test_second_worker_cannot_start_during_version_upgrade(self):
+        storage.insert_listens(self.client, [live_listen()])
+        self.client.command(f"SYSTEM STOP MERGES {changes.EVENTS}")
+        self.addCleanup(self.client.command, f"SYSTEM START MERGES {changes.EVENTS}")
+        self.client.command(f"ALTER TABLE {changes.EVENTS} MATERIALIZE COLUMN version", settings={"mutations_sync": 0})
+        with self.assertRaisesRegex(RuntimeError, "Retry after"):
+            storage.ensure_ingestion_schema(self.client)
+
     def test_live_listen_keeps_its_mapping_over_a_backfilled_copy(self):
         row = dict(live_listen(), recording_name="live")
         historical = dict(row, recording_name="historical")
