@@ -56,9 +56,11 @@ their days and records them for incremental refresh. If recording the days
 fails, the deletion stays pending and the next run retries it even if the
 user never submits another listen.
 
-The first run creates the count tables and counts the listens already
-stored. Live stats jobs fail until it has run. Run a single query worker, so that
-maintenance never runs alongside another maintenance job or a stats run.
+The first run and the upgrade from live stats schema version 1 to version 2
+build the count and label tables from all stored listens, one user partition
+at a time. Live stats jobs fail until the build completes. Run a single query
+worker, so that maintenance never runs alongside another maintenance job or
+a stats run.
 
 A daily ``trim_live_stats`` job removes listens deleted more than 30 days ago,
 together with their delete rows, and day notifications that no stats range still

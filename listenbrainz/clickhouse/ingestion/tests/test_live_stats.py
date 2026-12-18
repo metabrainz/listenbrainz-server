@@ -8,7 +8,9 @@ from listenbrainz.clickhouse.ingestion import changes, stats, storage
 from listenbrainz.clickhouse.ingestion.stats import CURRENT_VERSION, SCHEMA_VERSION
 from listenbrainz.clickhouse.ingestion.tests import IngestionTestCase
 from listenbrainz.clickhouse.ingestion.tests.test_listens import live_listen
-from listenbrainz.clickhouse.query_worker.listens.import_state import STATS_EPOCH, get_import_state
+from listenbrainz.clickhouse.query_worker.listens.import_state import (
+    CREATE_IMPORT_STATE, STATS_EPOCH, get_import_state, set_import_state,
+)
 from listenbrainz.clickhouse.query_worker.listens.schema import ensure_schema
 from listenbrainz.clickhouse.query_worker.query_map import functions
 from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
@@ -233,7 +235,9 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
             self.insert_listens([self.row])
         self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 1)
         self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions_live"), 0)
+        self.assertEqual(self.client.command(f"SELECT count() FROM {stats.RECOMPUTED}"), 1)
         stats.maintain(self.client)
+        self.assertEqual(self.client.command(f"SELECT count() FROM {stats.RECOMPUTED}"), 0)
         self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 1))
         self.assertEqual(self.client.query("SELECT DISTINCT user_id, toUnixTimestamp64Milli(last_created) "
                                            "FROM user_listen_ingestions_live").result_rows,
@@ -374,6 +378,26 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
 class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
     def initialize_schema(self, client):
         client.command(storage.CREATE_USER_HISTORY)
+
+    def test_upgrade_from_hourly_counts_rebuilds_entity_stats(self):
+        self.client.command(CREATE_IMPORT_STATE)
+        set_import_state(self.client, SCHEMA_VERSION, 1)
+        changes.create_change_tables(self.client)
+        storage.insert_listens(self.client, [live_listen()])
+        self.client.command(f"""
+            CREATE TABLE listen_stat_hours_counts ({stats.HOURLY_COUNTS.columns}, version UInt64, deleted UInt8)
+            ENGINE = ReplacingMergeTree(version, deleted) ORDER BY (user_id, day, hour)
+        """)
+        self.client.command("CREATE VIEW hourly_listen_counts_live AS "
+                            "SELECT user_id, day, hour, listen_count FROM listen_stat_hours_counts FINAL")
+        with self.assertRaisesRegex(RuntimeError, "Live stats tables are not installed"):
+            list(functions["clickhouse.artists"](["all_time"]))
+
+        stats.ensure_stats(self.client)
+        self.assertEqual(get_import_state(self.client, SCHEMA_VERSION), CURRENT_VERSION)
+        self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 1))
+        _, batch, _ = functions["clickhouse.artists"](["all_time"])
+        self.assertEqual(batch["data"][0]["data"], [{"artist_name": "Artist", "artist_mbid": None, "listen_count": 1}])
 
     def test_failed_migration_can_be_retried(self):
         self.client.command("CREATE TABLE listen_stat_history_applied (wrong_column UInt8) "
