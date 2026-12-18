@@ -1,30 +1,20 @@
 """Per-user top recordings from the live daily counts and their labels."""
-from itertools import groupby
-from operator import itemgetter
-
-from more_itertools import chunked
-
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_RECORDING_COUNTS
-from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
-from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY
-from listenbrainz.clickhouse.query_worker.top_entities import refresh_top_entities
+from listenbrainz.clickhouse.query_worker.top_entities import (
+    ENTITY_LIMIT, query_entity_batches, refresh_top_entities, summed_counts,
+)
 
 
-# Recording labels carry the cache fields of a recording and its release, looked up when its days were counted.
-TOP_RECORDINGS = """
-    ENGINE = Memory AS
-    WITH counts AS (
-        SELECT user_id, recording_id, release_group_id, sum(listen_count) AS listens
-          FROM {user_recording_stats_daily:Identifier}
-         WHERE user_id IN {users:Array(UInt32)} AND day >= {start:Date} AND day < {end:Date}
-         GROUP BY user_id, recording_id, release_group_id
-        HAVING listens > 0
-    ), spellings AS (
+# Recording IDs distinguish spellings. Look up all their labels to combine case variants before ranking.
+RECORDING_COUNTS = summed_counts(DAILY_RECORDING_COUNTS, "recording_id, release_group_id")
+
+RECORDING_ROWS = f"""
+    WITH spellings AS (
         SELECT user_id, track_name, recording_mbid, artist_name, artist_mbids, release_name, release_mbid, listens,
                matched_credit, artists, caa_id, caa_release_mbid
-          FROM counts ANY LEFT JOIN (
-              SELECT *, true AS matched FROM {recording_metadata:Identifier}
-               WHERE recording_id IN (SELECT recording_id FROM counts)
+          FROM entity_counts ANY LEFT JOIN (
+              SELECT *, true AS matched FROM {{recording_metadata:Identifier}}
+               WHERE recording_id IN (SELECT recording_id FROM entity_counts)
           ) AS metadata USING (recording_id)
          WHERE NOT throwIf(matched = 0, 'Missing metadata for a counted recording')
     ), recordings AS (
@@ -37,40 +27,30 @@ TOP_RECORDINGS = """
          GROUP BY user_id, lowerUTF8(track_name), recording_mbid, lowerUTF8(artist_name), artist_mbids,
                   lowerUTF8(release_name), release_mbid
     )
-    SELECT *, count() OVER (PARTITION BY user_id) AS total,
-           row_number() OVER (PARTITION BY user_id ORDER BY plays DESC, title DESC,
-               toString(recording_mbid) DESC NULLS LAST, credit DESC, arrayMap(id -> toString(id), artist_mbids) DESC,
-               album DESC NULLS LAST, toString(release_mbid) DESC NULLS LAST) AS position
+    SELECT user_id, count() OVER (PARTITION BY user_id) AS total, plays, title, recording_mbid, credit,
+           artist_mbids, album, release_mbid, matched_credit, artists, caa_id, caa_release_mbid
       FROM recordings
-   QUALIFY position <= 1000
-"""
-
-RECORDING_ROWS = """
-    SELECT user_id, total, plays, title, recording_mbid, credit, artist_mbids, album, release_mbid,
-           matched_credit, artists, caa_id, caa_release_mbid
-      FROM top_recordings
-     ORDER BY user_id, position
+     ORDER BY user_id, plays DESC, title DESC, toString(recording_mbid) DESC NULLS LAST, credit DESC,
+              arrayMap(id -> toString(id), artist_mbids) DESC, album DESC NULLS LAST,
+              toString(release_mbid) DESC NULLS LAST
+     LIMIT {ENTITY_LIMIT} BY user_id
 """
 
 
 def _recording_rows(client, users, start, end):
-    for batch in chunked(users, USERS_PER_QUERY):
-        params = {"users": batch, "start": start.date(), "end": end.date()}
-        with temporary_table(client, "top_recordings", TOP_RECORDINGS, params), \
-                client.query_rows_stream(RECORDING_ROWS, query_formats={"UUID": "string"}) as rows:
-            for user_id, records in groupby(rows, itemgetter(0)):
-                data = []
-                invalid = 0
-                for (_, total, plays, title, mbid, credit, mbids, album, release,
-                     matched, artists, caa, cover) in records:
-                    if not credit:  # Spark drops ranked entries that fail RecordingRecord's artist name check.
-                        invalid += 1
-                        continue
-                    data.append({"listen_count": plays, "track_name": title, "recording_mbid": mbid,
-                                 "artist_name": credit, "artist_mbids": mbids, "release_name": album,
-                                 "release_mbid": release, "artists": artists if matched else None,
-                                 "caa_id": caa, "caa_release_mbid": cover})
-                yield {"user_id": user_id, "count": total - invalid, "data": data}
+    for user_id, records in query_entity_batches(client, users, start, end, RECORDING_COUNTS, RECORDING_ROWS):
+        data = []
+        invalid = 0
+        for (_, total, plays, title, mbid, credit, mbids, album, release,
+             matched, artists, caa, cover) in records:
+            if not credit:  # Spark drops ranked entries that fail RecordingRecord's artist name check.
+                invalid += 1
+                continue
+            data.append({"listen_count": plays, "track_name": title, "recording_mbid": mbid,
+                         "artist_name": credit, "artist_mbids": mbids, "release_name": album,
+                         "release_mbid": release, "artists": artists if matched else None,
+                         "caa_id": caa, "caa_release_mbid": cover})
+        yield {"user_id": user_id, "count": total - invalid, "data": data}
 
 
 def recordings(stats_ranges=None, incremental=False):
