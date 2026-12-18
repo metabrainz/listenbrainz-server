@@ -698,7 +698,7 @@ class PinnedRecAPITestCase(IntegrationTestCase):
         auth_headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
 
         # Missing body
-        response = self.client.post(url, headers=auth_headers)
+        response = self.client.post(url, headers=auth_headers, content_type="application/json")
         self.assert400(response)
         self.assertEqual(response.json["code"], 400)
         self.assertIn("Invalid JSON document submitted", response.json["error"])
@@ -734,7 +734,7 @@ class PinnedRecAPITestCase(IntegrationTestCase):
         auth_headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
 
         # Missing body
-        response = self.client.post(url, headers=auth_headers)
+        response = self.client.post(url, headers=auth_headers, content_type="application/json")
         self.assert400(response)
         self.assertEqual(response.json["code"], 400)
         self.assertIn("Invalid JSON document submitted", response.json["error"])
