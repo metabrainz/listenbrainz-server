@@ -51,7 +51,7 @@ def pin_recording_for_user():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = request.get_json(silent=True)
 
     if not isinstance(data, dict):
         log_raise_400("Invalid JSON document submitted", data)
@@ -426,7 +426,7 @@ def update_blurb_content_pinned_recording(row_id):
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = request.get_json(silent=True)
     try:
         row_id = int(row_id)
         pin = db_pinned_rec.get_pin_by_id(db_conn, row_id)
