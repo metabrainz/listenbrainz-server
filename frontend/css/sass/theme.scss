@@ -7,6 +7,9 @@
     --lb-surface: #fff;
     --lb-surface-raised: #fff;
     --lb-surface-muted: #f5f4f2;
+    --lb-card-hover: #f1effb;
+    --lb-hover-text: #49429b;
+    --lb-hover-glow: rgb(73 66 155 / 14%);
     --lb-nav-bg: #fff;
     --lb-text: #262626;
     --lb-text-muted: #6b665c;
@@ -23,6 +26,45 @@
     --lb-brand-apple: #000;
     --lb-input-focus-bg: #fff;
     --lb-shadow: 0 4px 12px rgb(0 0 0 / 12%);
+  }
+
+  html:not([data-bs-theme="dark"]) {
+    nav[role="navigation"] #side-nav a:hover,
+    nav[role="navigation"] #side-nav a:visited:hover,
+    nav[role="navigation"] #side-nav a:focus-visible,
+    nav[role="navigation"] #side-nav a:visited:focus-visible {
+      color: var(--lb-hover-text);
+      text-shadow: 0 0 2px var(--lb-hover-glow), 0 0 4px var(--lb-hover-glow);
+    }
+
+    .listen-card.card {
+      transition: background-color 160ms ease, border-color 160ms ease,
+        box-shadow 160ms ease;
+    }
+
+    .listen-card.card:hover,
+    .listen-card.card:focus-within {
+      background-color: var(--lb-card-hover) !important;
+      border-color: #aaa49c !important;
+      box-shadow: 0 0 0 1px rgb(38 38 38 / 12%), 0 0 6px rgb(38 38 38 / 14%) !important;
+    }
+
+    .listen-card a:hover,
+    .listen-card a:focus-visible {
+      color: var(--lb-hover-text);
+      text-shadow: 0 0 2px var(--lb-hover-glow);
+    }
+
+    .pill:not(.active):not(.disabled):not([disabled]) {
+      transition: color 160ms ease;
+
+      &:hover,
+      &:visited:hover,
+      &:focus-visible {
+        color: var(--lb-accent-hover);
+        text-shadow: 0 0 2px var(--lb-hover-glow), 0 0 4px var(--lb-hover-glow);
+      }
+    }
   }
 
   html[data-bs-theme="dark"] {
