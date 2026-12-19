@@ -17,6 +17,8 @@ from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_IMPORT, \
 
 class BaseLastfmImporter(ListensImporter):
 
+    retries_errors = True
+
     def __init__(self, name: str, user_friendly_name: str, service: ImporterService, api_base_url: str, api_key: str):
         super(BaseLastfmImporter, self).__init__(
             name=name,
@@ -122,7 +124,8 @@ class BaseLastfmImporter(ListensImporter):
                         data["recenttracks"]["track"] = [tracks]
                 return data
             case 404:
-                raise LastfmUserNotRetryableException("Last.FM user with username %s not found" % (params["user"],))
+                raise LastfmUserNotRetryableException("Last.FM user with username %s not found" % (params["user"],),
+                                                      reason="user_not_found")
             case 429:
                 raise ExternalServiceError("Encountered a rate limit.")
             case 400 | 403:
@@ -132,7 +135,8 @@ class BaseLastfmImporter(ListensImporter):
                     raise self._unexpected_response_error(response)
                 if "error" in data and data.get("error") == 17:
                     raise LastfmUserNotRetryableException(
-                        "Please disable privacy mode in the settings of your Last.fm account to allow importing listens."
+                        "Please disable privacy mode in the settings of your Last.fm account to allow importing listens.",
+                        reason="private_profile",
                     )
                 raise self._unexpected_response_error(response)
             case _:
@@ -157,9 +161,6 @@ class BaseLastfmImporter(ListensImporter):
         """
         imported_listen_count = 0
 
-        if not user.get("external_user_id"):
-            raise LastfmUserNotRetryableException("Last.fm/Libre.fm username is empty")
-
         try:
             session = requests.Session()
             session.mount(
@@ -174,7 +175,9 @@ class BaseLastfmImporter(ListensImporter):
             )
 
             initial_imported_listens = user["status"]["count"] if user["status"] else 0
-            self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
+            if not user.get("external_user_id"):
+                raise LastfmUserNotRetryableException("Last.fm/Libre.fm username is empty", reason="username_missing")
+            self.service.update_progress(user["user_id"], initial_imported_listens)
 
             pages = self.get_total_pages(session, user)
 
@@ -197,18 +200,16 @@ class BaseLastfmImporter(ListensImporter):
                     current_app.logger.info('imported %d listens for %s' % (len(listens), str(user['musicbrainz_id'])))
                     imported_listen_count += len(listens)
                 
-                self.service.update_status(user["user_id"], "Importing", initial_imported_listens + imported_listen_count)
+                self.service.update_progress(user["user_id"], initial_imported_listens + imported_listen_count)
 
             self.service.update_status(user["user_id"], "Synced", initial_imported_listens + imported_listen_count)
 
             return imported_listen_count
         except LastfmUserNotRetryableException as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=False)
-            self.notify_new_error(user, str(e), retry=False)
+            self.record_error(user, initial_imported_listens, str(e), retry=False, reason=e.reason)
             raise e
         except ExternalServiceAPIError as e:
-            self.service.update_status(user["user_id"], "Error", initial_imported_listens, error_message=str(e), retry=True)
-            self.notify_new_error(user, str(e), retry=True)
+            self.record_error(user, initial_imported_listens, str(e), retry=True, reason="service_error")
             raise e
 
     def process_all_users(self):

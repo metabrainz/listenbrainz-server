@@ -3,6 +3,7 @@ from datetime import timedelta
 from flask import current_app
 from sqlalchemy import text
 
+from listenbrainz import synapse_client
 from listenbrainz.background.registry import task
 from listenbrainz.background.listens_importer.base import update_import_task
 from listenbrainz.background.listens_importer.storage import delete_import_file
@@ -49,18 +50,27 @@ def import_listens(db_conn, listens_conn, user_id, bg_task_metadata):
     else:
         msg = f"Unsupported service: {service}"
         update_import_task(db_conn, import_id, status="failed", progress=msg)
+        synapse_client.publish_listens_import(user_id, import_id, service, "failed", reason="unsupported_service")
         raise ValueError(msg)
     importer.import_listens(user_id, import_task)
 
 
 def import_failed(db_conn, task_row):
     import_id = task_row.metadata["import_id"]
-    file_path = db_conn.execute(
-        text("SELECT file_path FROM user_data_import WHERE id = :import_id"), {"import_id": import_id}
-    ).scalar()
+    row = db_conn.execute(
+        text("SELECT file_path, service, metadata->>'status' AS status FROM user_data_import WHERE id = :import_id"),
+        {"import_id": import_id},
+    ).first()
     update_import_task(db_conn, import_id, status="failed", progress="Import failed, please try again.")
-    if file_path:
-        delete_import_file(file_path)
+    # The user cancelled the import and its row was deleted, so don't notify them.
+    if row is None:
+        return
+    # If the import marked itself failed, the user was already notified. Only notify them here if the worker died.
+    if row.status != "failed":
+        synapse_client.publish_listens_import(task_row.user_id, import_id, row.service, "failed",
+                                              reason="internal_error")
+    if row.file_path:
+        delete_import_file(row.file_path)
 
 
 @task("import_listens", threads=2, max_attempts=3, timeout=timedelta(hours=6), on_failed=import_failed)

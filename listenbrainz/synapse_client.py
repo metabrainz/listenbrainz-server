@@ -1,4 +1,4 @@
-"""Publishes ListenBrainz social events to Synapse over RabbitMQ.
+"""Publishes ListenBrainz events to Synapse over RabbitMQ.
 
 Publishing is best effort: it runs after the user's action is committed, so a failure is
 logged and never reaches the caller.
@@ -16,8 +16,9 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, NotificationEvent, Recording,
-    ReleaseGroup, Review,
+    AccountStatusEvent, Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording,
+    ListensDeleteEvent, ListensImportEvent, ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review,
+    Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -160,6 +161,109 @@ def publish_thanks(thanker: dict, thankee_id: int, item, metadata) -> None:
     # Keyed on what was thanked, so thanking the same event again doesn't notify again.
     key = f"thanks:{thanker['id']}:{metadata.original_event_type.value}:{metadata.original_event_id}"
     _publish_recording("thanks", [thankee["musicbrainz_row_id"]], thanker, item, metadata.blurb_content, key)
+
+
+# Service names shown to users.
+_SERVICE_NAMES = {
+    "spotify": "Spotify",
+    "lastfm": "Last.fm",
+    "applemusic": "Apple Music",
+    "listenbrainz": "ListenBrainz",
+    "librefm": "Libre.fm",
+    "maloja": "Maloja",
+    "panoscrobbler": "Pano Scrobbler",
+    "audioscrobbler": "Audioscrobbler",
+    "spinitron": "Spinitron",
+}
+
+
+@_best_effort
+def publish_sync_error(user: dict, service: str, reason: str, since: int) -> None:
+    """Notify the user of an import error they must fix.
+
+    user needs musicbrainz_id and musicbrainz_row_id. since is the unix time of the first error since the import
+    last worked.
+    """
+    _publish_sync(user, service, "action_needed", f"{since}:action_needed:{reason}", reason)
+
+
+@_best_effort
+def publish_sync_token_expiring(user: dict, service: str, expires_at: int, stage: str) -> None:
+    """Warn the user that their connection expires soon. stage is "1m" or "1w", so both reminders are sent."""
+    _publish_sync(user, service, "warning", f"token_expiring:{stage}:{expires_at}", "token_expiring",
+                  expires_at=expires_at)
+
+
+def _publish_sync(user: dict, service: str, outcome: str, key: str, reason: str,
+                  expires_at: int | None = None) -> None:
+    payload: ListensSyncEvent = {"subject_id": service, "service": _service(service), "outcome": outcome,
+                                 "reason": reason, "url": f"{_root_url()}/settings/music-services/details/"}
+    if expires_at is not None:
+        payload["expires_at"] = expires_at
+    _publish("listens_sync", [user["musicbrainz_row_id"]], payload,
+             f"listens_sync:{user['musicbrainz_row_id']}:{service}:{key}")
+
+
+@_best_effort
+def publish_listens_import(user_id: int, import_id: int, service: str, outcome: str, reason: str | None = None,
+                           imported: int | None = None, skipped: int | None = None) -> None:
+    payload: ListensImportEvent = {
+        "subject_id": str(import_id),
+        "service": _service(service),
+        "outcome": outcome,
+        "url": f"{_root_url()}/settings/import/",
+    }
+    if reason:
+        payload["reason"] = reason
+    if imported is not None:
+        payload["counts"] = {"imported": imported, "skipped": skipped or 0}
+    _publish_task("listens_import", user_id, payload)
+
+
+@_best_effort
+def publish_data_export(user_id: int, export_id: int, outcome: str, expires_at: int | None = None) -> None:
+    payload: DataExportEvent = {"subject_id": str(export_id), "outcome": outcome,
+                                "url": f"{_root_url()}/settings/export/"}
+    if outcome == "failed":
+        payload["reason"] = "internal_error"
+    if expires_at is not None:
+        payload["expires_at"] = expires_at
+    _publish_task("data_export", user_id, payload)
+
+
+@_best_effort
+def publish_listens_delete(user_id: int, task_id: int, outcome: str) -> None:
+    payload: ListensDeleteEvent = {"subject_id": str(task_id), "outcome": outcome}
+    # Only a failed delete gets a link, to the page where the user can try again.
+    if outcome == "failed":
+        payload["reason"] = "internal_error"
+        payload["url"] = f"{_root_url()}/settings/delete-listens/"
+    _publish_task("listens_delete", user_id, payload)
+
+
+@_best_effort
+def publish_account_status(user: dict, paused: bool, contact_url: str) -> None:
+    """Notify the user that an admin paused or unpaused their account. user needs musicbrainz_row_id."""
+    outcome = "paused" if paused else "unpaused"
+    payload: AccountStatusEvent = {"subject_id": "account", "outcome": outcome}
+    if paused:
+        payload["url"] = contact_url
+    # The time keeps a later pause apart from this one.
+    _publish("account_status", [user["musicbrainz_row_id"]], payload,
+             f"account_status:{user['musicbrainz_row_id']}:{outcome}:{int(time.time())}")
+
+
+def _service(service: str) -> Service:
+    return {"id": service, "name": _SERVICE_NAMES.get(service, service)}
+
+
+def _publish_task(event_type: str, user_id: int, payload: dict) -> None:
+    """Publish the result of a user's background task. Each result is sent at most once per task."""
+    user = db_user.get(db_conn, user_id)
+    if user is None:
+        return
+    _publish(event_type, [user["musicbrainz_row_id"]], payload,
+             f"{event_type}:{payload['subject_id']}:{payload['outcome']}")
 
 
 def _followers(user: dict) -> list:
