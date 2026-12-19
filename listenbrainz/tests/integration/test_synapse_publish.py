@@ -36,6 +36,7 @@ PAYLOAD_TYPES = {
     "personal_recording_recommendation": synapse_event.PersonalRecordingRecommendationEvent,
     "thanks": synapse_event.ThanksEvent,
     "listens_sync": synapse_event.ListensSyncEvent,
+    "listens_import": synapse_event.ListensImportEvent,
 }
 
 
@@ -99,6 +100,12 @@ class SynapsePublishTestBase(ListenAPIIntegrationTestCase):
             self.assert_matches(value, arms[0])
         elif get_origin(expected_type) is Literal:
             self.assertIn(value, get_args(expected_type))
+        elif get_origin(expected_type) is dict:
+            key_type, value_type = get_args(expected_type)
+            self.assertIsInstance(value, dict)
+            for key, item in value.items():
+                self.assert_matches(key, key_type)
+                self.assert_matches(item, value_type)
         else:
             self.assertIsInstance(value, expected_type)
 

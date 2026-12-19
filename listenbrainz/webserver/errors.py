@@ -287,6 +287,8 @@ class ImportFailedError(Exception):
     Error class for raising when the listens import fails.
     """
 
-    def __init__(self, message, payload=None):
+    def __init__(self, message, payload=None, reason="file_invalid"):
         self.message = message
         self.payload = payload
+        # reason code for the user's notification
+        self.reason = reason

@@ -1,3 +1,4 @@
+import csv
 import json
 import tempfile
 import zipfile
@@ -11,6 +12,7 @@ from flask import current_app
 from sqlalchemy.sql.expression import text
 from werkzeug.exceptions import InternalServerError, ServiceUnavailable
 
+from listenbrainz import synapse_client
 from listenbrainz.background.listens_importer.storage import delete_import_file, download_import_file, \
     FINISHED_STATUSES
 from listenbrainz.db import user as db_user
@@ -36,6 +38,16 @@ def update_import_task(db_conn, import_id: int, **kwargs):
         "import_id": import_id
     })
     db_conn.commit()
+
+
+def failure_reason(error: Exception) -> str:
+    """ Return the reason code for a failed import, to show in the user's notification. """
+    if isinstance(error, ImportFailedError):
+        return error.reason
+    # A malformed file raises one of these. Storage, database and submission errors don't.
+    if isinstance(error, (ValueError, KeyError, csv.Error, zipfile.BadZipFile)):
+        return "file_invalid"
+    return "internal_error"
 
 
 class BaseListensImporter(ABC):
@@ -94,8 +106,14 @@ class BaseListensImporter(ABC):
                     self.persist_validation_stats(import_id, validation_stats)
 
             self.update_import_progress_and_status(import_id, "completed", "Import completed!")
+            imported = validation_stats["success_count"]
+            synapse_client.publish_listens_import(user_id, import_id, import_task["service"], "completed",
+                                                  imported=imported,
+                                                  skipped=validation_stats["attempted_count"] - imported)
         except Exception as e:
             self.update_import_progress_and_status(import_id, "failed", str(e))
+            synapse_client.publish_listens_import(user_id, import_id, import_task["service"], "failed",
+                                                  reason=failure_reason(e))
         finally:
             delete_import_file(object_name)
 

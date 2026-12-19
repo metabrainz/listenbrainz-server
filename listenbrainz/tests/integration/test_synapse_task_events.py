@@ -1,13 +1,21 @@
+import os
+import tempfile
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest import mock
 
 import requests_mock
 from freezegun import freeze_time
+from sqlalchemy import text
 
 import listenbrainz.db.external_service_oauth as db_oauth
 import listenbrainz.db.listens_importer as db_import
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
+from listenbrainz.background.listens_importer import import_failed
+from listenbrainz.background.listens_importer.base import update_import_task
+from listenbrainz.background.listens_importer.maloja import MalojaListensImporter
+from listenbrainz.db import background
 from listenbrainz.domain.external_service import ExternalServiceAPIError, ExternalServiceInvalidGrantError, \
     ExternalServiceError
 from listenbrainz.domain.spotify import notify_refresh_token_expiry
@@ -149,3 +157,75 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
                                                                expires_at=int(expires.timestamp())))
                 self.assertEqual(message["idempotency_key"],
                                  f"listens_sync:401:spotify:token_expiring:{stage}:{int(expires.timestamp())}")
+
+    def run_maloja_import(self, path):
+        created = background.create_import_task(
+            self.db_conn, user_id=self.user["id"], service="maloja", from_date=datetime(1970, 1, 1, tzinfo=timezone.utc),
+            to_date=datetime.now(timezone.utc), file_path="upload.json", filename="upload.json")
+        self.db_conn.commit()
+        import_task = self.db_conn.execute(text("SELECT * FROM user_data_import WHERE id = :id"),
+                                           {"id": created["import_id"]}).mappings().first()
+        base = "listenbrainz.background.listens_importer.base"
+        with mock.patch(f"{base}.download_import_file", return_value=path), mock.patch(f"{base}.delete_import_file"):
+            MalojaListensImporter(self.db_conn, self.listens_conn).import_listens(self.user["id"], dict(import_task))
+        return created["import_id"]
+
+    def test_file_import_completed_with_counts(self):
+        testdata = os.path.join(os.path.dirname(__file__), "..", "..", "testdata")
+        import_id = self.run_maloja_import(os.path.join(testdata, "maloja.json"))
+        metadata = self.db_conn.execute(text("SELECT metadata FROM user_data_import WHERE id = :id"),
+                                        {"id": import_id}).scalar()
+        message = self.published()
+        self.assertEqual(message["payload"], {
+            "subject_id": str(import_id),
+            "service": {"id": "maloja", "name": "Maloja"},
+            "outcome": "completed",
+            "counts": {"imported": metadata["success_count"],
+                       "skipped": metadata["attempted_count"] - metadata["success_count"]},
+            "url": f"{self.root}/settings/import/",
+        })
+        self.assertGreater(metadata["success_count"], 0)
+        self.assertEqual(message["idempotency_key"], f"listens_import:{import_id}:completed")
+
+    def test_file_import_of_a_broken_file_is_file_invalid(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as f:
+            f.write("{not json")
+            f.flush()
+            import_id = self.run_maloja_import(f.name)
+        self.assertEqual(self.published()["payload"], {
+            "subject_id": str(import_id),
+            "service": {"id": "maloja", "name": "Maloja"},
+            "outcome": "failed",
+            "reason": "file_invalid",
+            "url": f"{self.root}/settings/import/",
+        })
+
+    def test_file_import_failing_on_our_side_is_an_internal_error(self):
+        with mock.patch.object(MalojaListensImporter, "submit_listens", side_effect=ExternalServiceError("db down")):
+            testdata = os.path.join(os.path.dirname(__file__), "..", "..", "testdata")
+            self.run_maloja_import(os.path.join(testdata, "maloja.json"))
+        self.assertEqual(self.published()["payload"]["reason"], "internal_error")
+
+    def test_import_failure_hook_notifies_only_if_the_import_did_not(self):
+        def failed_import(status):
+            created = background.create_import_task(
+                self.db_conn, user_id=self.user["id"], service="maloja",
+                from_date=datetime(2021, 1, 1, tzinfo=timezone.utc), to_date=datetime(2022, 1, 1, tzinfo=timezone.utc),
+                file_path="xyz.json", filename="xyz.json")
+            self.db_conn.commit()
+            update_import_task(self.db_conn, created["import_id"], status=status)
+            with mock.patch("listenbrainz.background.listens_importer.delete_import_file"):
+                import_failed(self.db_conn, SimpleNamespace(user_id=self.user["id"],
+                                                            metadata={"import_id": created["import_id"]}))
+            return created["import_id"]
+
+        # The worker died during the import, so the user hasn't been notified yet.
+        import_id = failed_import("in_progress")
+        message = self.published()
+        self.assertEqual(message["payload"]["reason"], "internal_error")
+        self.assertEqual(message["idempotency_key"], f"listens_import:{import_id}:failed")
+
+        # The import marked itself failed and already notified the user, e.g. for an unsupported service.
+        self.producer.reset_mock()
+        failed_import("failed")
+        self.producer.publish.assert_not_called()

@@ -16,8 +16,8 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, ListensSyncEvent, NotificationEvent,
-    Recording, ReleaseGroup, Review, Service,
+    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, ListensImportEvent, ListensSyncEvent,
+    NotificationEvent, Recording, ReleaseGroup, Review, Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -166,7 +166,13 @@ def publish_thanks(thanker: dict, thankee_id: int, item, metadata) -> None:
 _SERVICE_NAMES = {
     "spotify": "Spotify",
     "lastfm": "Last.fm",
+    "applemusic": "Apple Music",
+    "listenbrainz": "ListenBrainz",
     "librefm": "Libre.fm",
+    "maloja": "Maloja",
+    "panoscrobbler": "Pano Scrobbler",
+    "audioscrobbler": "Audioscrobbler",
+    "spinitron": "Spinitron",
 }
 
 
@@ -197,8 +203,33 @@ def _publish_sync(user: dict, service: str, outcome: str, key: str, reason: str,
              f"listens_sync:{user['musicbrainz_row_id']}:{service}:{key}")
 
 
+@_best_effort
+def publish_listens_import(user_id: int, import_id: int, service: str, outcome: str, reason: str | None = None,
+                           imported: int | None = None, skipped: int | None = None) -> None:
+    payload: ListensImportEvent = {
+        "subject_id": str(import_id),
+        "service": _service(service),
+        "outcome": outcome,
+        "url": f"{_root_url()}/settings/import/",
+    }
+    if reason:
+        payload["reason"] = reason
+    if imported is not None:
+        payload["counts"] = {"imported": imported, "skipped": skipped or 0}
+    _publish_task("listens_import", user_id, payload)
+
+
 def _service(service: str) -> Service:
     return {"id": service, "name": _SERVICE_NAMES.get(service, service)}
+
+
+def _publish_task(event_type: str, user_id: int, payload: dict) -> None:
+    """Publish the result of a user's background task. Each result is sent at most once per task."""
+    user = db_user.get(db_conn, user_id)
+    if user is None:
+        return
+    _publish(event_type, [user["musicbrainz_row_id"]], payload,
+             f"{event_type}:{payload['subject_id']}:{payload['outcome']}")
 
 
 def _followers(user: dict) -> list:
