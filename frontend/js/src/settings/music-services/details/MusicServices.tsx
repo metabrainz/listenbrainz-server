@@ -6,7 +6,10 @@ import { toast } from "react-toastify";
 import { Helmet } from "react-helmet";
 import { Accordion } from "react-bootstrap";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { faQuestionCircle } from "@fortawesome/free-solid-svg-icons";
 import { ToastMsg } from "../../../notifications/Notifications";
+import Pill from "../../../components/Pill";
+import Tooltip from "../../../components/Tooltip";
 import ServicePermissionButton from "./components/ExternalServiceButton";
 import LFMMusicServicePermissions from "./components/LFMMusicServicePermissions";
 import MusicServiceCard from "./components/MusicServiceCard";
@@ -44,6 +47,7 @@ type MusicServicesLoaderData = {
   current_navidrome_settings?: {
     instance_url?: string;
     username?: string;
+    auth_method?: "password" | "api_key";
   };
 };
 
@@ -89,6 +93,15 @@ export default function MusicServices() {
     hostUrl: navidromeAuth?.instance_url || "",
     username: navidromeAuth?.username || "",
   });
+  const [navidromeAuthMethod, setNavidromeAuthMethod] = React.useState<
+    "password" | "api_key"
+  >(
+    loaderData.current_navidrome_settings?.auth_method ||
+      navidromeAuth?.auth_method ||
+      "password"
+  );
+  const showNavidromeCredentialInputs =
+    navidromeIsEditing || permissions.navidrome !== "listen";
 
   const navidromeEditButtonClass =
     permissions.navidrome !== "listen"
@@ -175,6 +188,7 @@ export default function MusicServices() {
             if (navidromeAuth) {
               navidromeAuth.md5_auth_token = undefined;
               navidromeAuth.salt = undefined;
+              navidromeAuth.api_key = undefined;
             }
             break;
           default:
@@ -344,8 +358,13 @@ export default function MusicServices() {
       let hostUrl = formData.get("navidromeHostUrl") as string;
       const username = formData.get("navidromeUsername") as string;
       const password = formData.get("navidromePassword") as string;
+      const apiKey = formData.get("navidromeApiKey") as string;
+      const useApiKey = navidromeAuthMethod === "api_key";
 
-      if (!hostUrl || !username || !password) {
+      if (useApiKey && (!hostUrl || !apiKey)) {
+        throw Error("Navidrome server URL and API key are required");
+      }
+      if (!useApiKey && (!hostUrl || !username || !password)) {
         throw Error(
           "Navidrome server URL, username, and password are required"
         );
@@ -383,11 +402,11 @@ export default function MusicServices() {
         `/settings/music-services/navidrome/connect/`,
         {
           method: "POST",
-          body: JSON.stringify({
-            host_url: hostUrl,
-            username,
-            password,
-          }),
+          body: JSON.stringify(
+            useApiKey
+              ? { host_url: hostUrl, api_key: apiKey }
+              : { host_url: hostUrl, username, password }
+          ),
           headers: {
             "Content-Type": "application/json",
             Authorization: `Token ${currentUser?.auth_token}`,
@@ -404,15 +423,18 @@ export default function MusicServices() {
       }
 
       if (response.ok) {
+        // With an API key, the server tells us which user the key belongs to
+        const connectedUsername: string = data?.username || username;
         if (navidromeAuth) {
           navidromeAuth.instance_url = hostUrl;
-          navidromeAuth.username = username;
+          navidromeAuth.username = connectedUsername;
+          navidromeAuth.auth_method = navidromeAuthMethod;
         }
 
         // Update edit values state
         setNavidromeEditValues({
           hostUrl,
-          username,
+          username: connectedUsername,
         });
 
         // Exit edit mode if we were editing
@@ -963,6 +985,29 @@ export default function MusicServices() {
             </div>
           )}
           <form id="navidrome-form" onSubmit={handleNavidromeConnect}>
+            {showNavidromeCredentialInputs && (
+              <div className="mb-3">
+                <span className="form-label me-2">Log in with:</span>
+                <Pill
+                  id="navidromeAuthMethodPassword"
+                  type="secondary"
+                  active={navidromeAuthMethod === "password"}
+                  onClick={() => setNavidromeAuthMethod("password")}
+                  disabled={!userHasEmail}
+                >
+                  Username and password
+                </Pill>
+                <Pill
+                  id="navidromeAuthMethodApiKey"
+                  type="secondary"
+                  active={navidromeAuthMethod === "api_key"}
+                  onClick={() => setNavidromeAuthMethod("api_key")}
+                  disabled={!userHasEmail}
+                >
+                  API key
+                </Pill>
+              </div>
+            )}
             <div className="flex flex-wrap" style={{ gap: "1em" }}>
               <div>
                 <label className="form-label" htmlFor="navidromeHostUrl">
@@ -995,51 +1040,83 @@ export default function MusicServices() {
                   }
                 />
               </div>
-              <div>
-                <label className="form-label" htmlFor="navidromeUsername">
-                  Username:
-                </label>
-                <input
-                  type="text"
-                  className="form-control"
-                  id="navidromeUsername"
-                  name="navidromeUsername"
-                  placeholder={
-                    permissions.navidrome === "listen"
-                      ? navidromeAuth?.username || "Connected user"
-                      : "Navidrome username"
-                  }
-                  value={navidromeEditValues.username}
-                  onChange={(e) =>
-                    setNavidromeEditValues((prev) => ({
-                      ...prev,
-                      username: e.target.value,
-                    }))
-                  }
-                  readOnly={
-                    !navidromeIsEditing && permissions.navidrome === "listen"
-                  }
-                  disabled={!userHasEmail}
-                  required={
-                    navidromeIsEditing || permissions.navidrome !== "listen"
-                  }
-                />
-              </div>
-              {(navidromeIsEditing || permissions.navidrome !== "listen") && (
+              {!(
+                showNavidromeCredentialInputs &&
+                navidromeAuthMethod === "api_key"
+              ) && (
                 <div>
-                  <label className="form-label" htmlFor="navidromePassword">
-                    Password:
+                  <label className="form-label" htmlFor="navidromeUsername">
+                    Username:
                   </label>
                   <input
-                    type="password"
+                    type="text"
                     className="form-control"
-                    id="navidromePassword"
-                    name="navidromePassword"
-                    placeholder="Navidrome password"
-                    required
+                    id="navidromeUsername"
+                    name="navidromeUsername"
+                    placeholder={
+                      permissions.navidrome === "listen"
+                        ? navidromeAuth?.username || "Connected user"
+                        : "Navidrome username"
+                    }
+                    value={navidromeEditValues.username}
+                    onChange={(e) =>
+                      setNavidromeEditValues((prev) => ({
+                        ...prev,
+                        username: e.target.value,
+                      }))
+                    }
+                    readOnly={
+                      !navidromeIsEditing && permissions.navidrome === "listen"
+                    }
+                    disabled={!userHasEmail}
+                    required={
+                      navidromeIsEditing || permissions.navidrome !== "listen"
+                    }
                   />
                 </div>
               )}
+              {showNavidromeCredentialInputs &&
+                navidromeAuthMethod === "api_key" && (
+                  <div>
+                    <label className="form-label" htmlFor="navidromeApiKey">
+                      API key:{" "}
+                      <Tooltip
+                        id="navidrome-api-key-tooltip"
+                        placement="top"
+                        tooltip="Create an API key in your Navidrome user settings. API keys need Navidrome 0.65.0 or newer."
+                      >
+                        <span>
+                          <FontAwesomeIcon icon={faQuestionCircle} size="sm" />
+                        </span>
+                      </Tooltip>
+                    </label>
+                    <input
+                      type="password"
+                      className="form-control"
+                      id="navidromeApiKey"
+                      name="navidromeApiKey"
+                      placeholder="Navidrome API key"
+                      autoComplete="off"
+                      required
+                    />
+                  </div>
+                )}
+              {showNavidromeCredentialInputs &&
+                navidromeAuthMethod === "password" && (
+                  <div>
+                    <label className="form-label" htmlFor="navidromePassword">
+                      Password:
+                    </label>
+                    <input
+                      type="password"
+                      className="form-control"
+                      id="navidromePassword"
+                      name="navidromePassword"
+                      placeholder="Navidrome password"
+                      required
+                    />
+                  </div>
+                )}
               <div style={{ flex: 0, alignSelf: "end" }}>
                 <button
                   disabled={!userHasEmail || permissions.navidrome !== "listen"}

@@ -37,6 +37,7 @@ def get_global_props_data(db_conn, user_id: int) -> Dict[str, Any]:
              , fw.client_id AS funkwhale_client_id
              , fw.client_secret AS funkwhale_client_secret
              , nd.encrypted_password AS navidrome_encrypted_password
+             , nd.encrypted_api_key AS navidrome_encrypted_api_key
              , nd.username AS navidrome_username
              , nd.host_url AS navidrome_host_url
              , us.user_id IS NOT NULL AS has_user_setting
@@ -52,7 +53,7 @@ def get_global_props_data(db_conn, user_id: int) -> Dict[str, Any]:
               ORDER BY t.id
                  LIMIT 1) AS fw
             ON TRUE
-     LEFT JOIN (SELECT t.encrypted_password, t.username, s.host_url
+     LEFT JOIN (SELECT t.encrypted_password, t.encrypted_api_key, t.username, s.host_url
                   FROM navidrome_tokens t
                   JOIN navidrome_servers s
                     ON t.navidrome_server_id = s.id
@@ -79,6 +80,7 @@ def get_global_props_data(db_conn, user_id: int) -> Dict[str, Any]:
     if row["navidrome_host_url"] is not None:
         navidrome = {
             "encrypted_password": row["navidrome_encrypted_password"],
+            "encrypted_api_key": row["navidrome_encrypted_api_key"],
             "username": row["navidrome_username"],
             "host_url": row["navidrome_host_url"],
         }
