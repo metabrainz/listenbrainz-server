@@ -11,12 +11,20 @@ from listenbrainz.metadata_cache.unique_queue import JobItem
 
 logger = logging.getLogger(__name__)
 
-AUDIO_KEYWORDS = [
-    "mp3", "ogg", "vorbis", "flac", "wav", "aiff", "apple lossless", "m4a", "opus", "aac",
-    "au", "wma", "alac", "ape", "shn", "tta", "wv", "mpc", "aifc", "m4b", "m4p", "vbr", 
-    "m3u", "cylinder", "78rpm", "lossless", "lossy", "webm", "aif", "mid", "midi", "amr",
-    "ra", "rm", "vox", "dts", "ac3", "atrac", "pcm", "adpcm", "gsm", "mmf", "3ga", "8svx"
-]
+IA_AUDIO_FORMATS = {
+    "24bit flac",
+    "32kbps mp3",
+    "40kbps mp3",
+    "64kbps mp3",
+    "128kbps mp3",
+    "192kbps mp3",
+    "aiff",
+    "flac",
+    "ogg vorbis",
+    "vbr mp3",
+    "wave",
+    "windows media audio",
+}
 
 DISCOVERED_ITEM_PRIORITY = 3
 INCOMING_ITEM_PRIORITY = 0
@@ -136,6 +144,14 @@ class InternetArchiveHandler(BaseHandler):
                 logger.error("Error processing %s: %s", identifier, str(e), exc_info=True)
         
         return discovered_items
+        
+    @staticmethod
+    def is_audio_file(file: dict) -> bool:
+        """
+        Return True if an IA file entry is an audio file, based on its exact format name.
+        """
+        fmt = file.get("format", "").lower()
+        return fmt in IA_AUDIO_FORMATS
 
     @staticmethod
     def extract_from_description(soup: BeautifulSoup | None, field) -> str | None:
@@ -171,7 +187,7 @@ class InternetArchiveHandler(BaseHandler):
 
         for f in files:
             fmt = f.get("format", "").lower()
-            if any(keyword in fmt for keyword in AUDIO_KEYWORDS):
+            if self.is_audio_file(f):
                 stream_urls.append(f"https://archive.org/download/{identifier}/{f['name']}")
             if not artwork_url and fmt in {"jpeg", "jpg", "png"}:
                 artwork_url = f"https://archive.org/download/{identifier}/{f['name']}"
