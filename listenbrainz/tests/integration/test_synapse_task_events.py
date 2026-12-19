@@ -10,6 +10,7 @@ import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
 from listenbrainz.domain.external_service import ExternalServiceAPIError, ExternalServiceInvalidGrantError, \
     ExternalServiceError
+from listenbrainz.domain.spotify import notify_refresh_token_expiry
 from listenbrainz.listens_importer.lastfm import LastfmImporter
 from listenbrainz.listens_importer.spotify import SpotifyImporter
 from listenbrainz.tests.integration import test_synapse_publish
@@ -133,3 +134,18 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
         stored = db_import.get_import_status(self.db_conn, self.user["id"], ExternalServiceType.LASTFM)["error"]
         self.assertEqual(stored["since"], 1765962000)
         self.producer.publish.assert_not_called()
+
+    @freeze_time("2026-12-17 09:00:00")
+    def test_spotify_reconnect_reminders(self):
+        for days, stage in ((20, "1m"), (5, "1w")):
+            with self.subTest(stage=stage):
+                expires = datetime.now(timezone.utc) + timedelta(days=days)
+                self.connect(ExternalServiceType.SPOTIFY, refresh_token_expires=expires)
+                self.producer.reset_mock()
+                with mock.patch("listenbrainz.domain.spotify.send_mail"):
+                    notify_refresh_token_expiry(self.db_conn)
+                message = self.published()
+                self.assertEqual(message["payload"], self.sync("warning", "token_expiring", service="spotify",
+                                                               expires_at=int(expires.timestamp())))
+                self.assertEqual(message["idempotency_key"],
+                                 f"listens_sync:401:spotify:token_expiring:{stage}:{int(expires.timestamp())}")

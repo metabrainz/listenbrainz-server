@@ -180,9 +180,19 @@ def publish_sync_error(user: dict, service: str, reason: str, since: int) -> Non
     _publish_sync(user, service, "action_needed", f"{since}:action_needed:{reason}", reason)
 
 
-def _publish_sync(user: dict, service: str, outcome: str, key: str, reason: str) -> None:
+@_best_effort
+def publish_sync_token_expiring(user: dict, service: str, expires_at: int, stage: str) -> None:
+    """Warn the user that their connection expires soon. stage is "1m" or "1w", so both reminders are sent."""
+    _publish_sync(user, service, "warning", f"token_expiring:{stage}:{expires_at}", "token_expiring",
+                  expires_at=expires_at)
+
+
+def _publish_sync(user: dict, service: str, outcome: str, key: str, reason: str,
+                  expires_at: int | None = None) -> None:
     payload: ListensSyncEvent = {"subject_id": service, "service": _service(service), "outcome": outcome,
                                  "reason": reason, "url": f"{_root_url()}/settings/music-services/details/"}
+    if expires_at is not None:
+        payload["expires_at"] = expires_at
     _publish("listens_sync", [user["musicbrainz_row_id"]], payload,
              f"listens_sync:{user['musicbrainz_row_id']}:{service}:{key}")
 

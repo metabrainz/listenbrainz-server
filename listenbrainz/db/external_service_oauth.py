@@ -217,6 +217,7 @@ def get_users_with_expiring_refresh_tokens(db_conn, service: ExternalServiceType
         SELECT eso.id AS external_service_oauth_id
              , eso.user_id
              , "user".musicbrainz_id
+             , "user".musicbrainz_row_id
              , "user".email
              , eso.refresh_token_expires
           FROM external_service_oauth eso
