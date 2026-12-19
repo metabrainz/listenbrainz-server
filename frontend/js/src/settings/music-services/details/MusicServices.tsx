@@ -9,6 +9,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { ToastMsg } from "../../../notifications/Notifications";
 import ServicePermissionButton from "./components/ExternalServiceButton";
 import LFMMusicServicePermissions from "./components/LFMMusicServicePermissions";
+import BandcampConnection from "./components/BandcampConnection";
 import MusicServiceCard from "./components/MusicServiceCard";
 
 import {
@@ -32,6 +33,7 @@ type MusicServicesLoaderData = {
   current_lastfm_permissions: string;
   current_funkwhale_permission: string;
   current_navidrome_permissions: string;
+  current_bandcamp_permissions?: string;
   current_lastfm_settings?: {
     external_user_id?: string;
     latest_listened_at?: string;
@@ -934,6 +936,10 @@ export default function MusicServices() {
           </form>
         </MusicServiceCard>
 
+        <BandcampConnection
+          connected={loaderData.current_bandcamp_permissions === "listen"}
+          userHasEmail={userHasEmail}
+        />
         <MusicServiceCard
           serviceId="navidrome"
           icon={
