@@ -1,6 +1,7 @@
 import json
 import types
 import uuid
+from datetime import datetime, timezone
 from typing import Literal, Union, get_args, get_origin, get_type_hints, is_typeddict
 from unittest import mock
 
@@ -39,6 +40,7 @@ PAYLOAD_TYPES = {
     "listens_import": synapse_event.ListensImportEvent,
     "data_export": synapse_event.DataExportEvent,
     "listens_delete": synapse_event.ListensDeleteEvent,
+    "account_status": synapse_event.AccountStatusEvent,
 }
 
 
@@ -299,3 +301,20 @@ class SynapsePublishTestCase(SynapsePublishTestBase):
 
         self.patch("listenbrainz.db.user_relationship.get_followers_of_user", side_effect=RuntimeError("db timeout"))
         self.pin()
+
+    @freeze_time("2026-12-19 09:00:00")
+    def test_account_paused_and_unpaused(self):
+        # john has no email address, so the bell is the only place he hears about it
+        john = db_user.get_or_create(self.db_conn, 303, "john")
+        now = int(datetime(2026, 12, 19, 9, tzinfo=timezone.utc).timestamp())
+        with mock.patch("listenbrainz.db.user._notify_user_paused"):
+            db_user.pause(self.db_conn, john["id"])
+            message = self.published()
+            self.assertEqual(message["recipients"], ["303"])
+            self.assertEqual(message["payload"], {"subject_id": "account", "outcome": "paused",
+                                                  "url": "https://metabrainz.org/contact"})
+            self.assertEqual(message["idempotency_key"], f"account_status:303:paused:{now}")
+
+            self.producer.reset_mock()
+            db_user.unpause(self.db_conn, john["id"])
+            self.assertEqual(self.published()["payload"], {"subject_id": "account", "outcome": "unpaused"})

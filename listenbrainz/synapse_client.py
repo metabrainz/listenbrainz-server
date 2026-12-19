@@ -16,8 +16,9 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording, ListensDeleteEvent,
-    ListensImportEvent, ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review, Service,
+    AccountStatusEvent, Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording,
+    ListensDeleteEvent, ListensImportEvent, ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review,
+    Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -238,6 +239,18 @@ def publish_listens_delete(user_id: int, task_id: int, outcome: str) -> None:
         payload["reason"] = "internal_error"
         payload["url"] = f"{_root_url()}/settings/delete-listens/"
     _publish_task("listens_delete", user_id, payload)
+
+
+@_best_effort
+def publish_account_status(user: dict, paused: bool, contact_url: str) -> None:
+    """Notify the user that an admin paused or unpaused their account. user needs musicbrainz_row_id."""
+    outcome = "paused" if paused else "unpaused"
+    payload: AccountStatusEvent = {"subject_id": "account", "outcome": outcome}
+    if paused:
+        payload["url"] = contact_url
+    # The time keeps a later pause apart from this one.
+    _publish("account_status", [user["musicbrainz_row_id"]], payload,
+             f"account_status:{user['musicbrainz_row_id']}:{outcome}:{int(time.time())}")
 
 
 def _service(service: str) -> Service:

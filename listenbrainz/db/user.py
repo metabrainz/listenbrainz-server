@@ -18,6 +18,8 @@ from brainzutils.mail import send_mail
 
 logger = logging.getLogger(__name__)
 
+PAUSED_CONTACT_URL = 'https://metabrainz.org/contact'
+
 
 def create(db_conn, musicbrainz_row_id: int, musicbrainz_id: str, email: str = None) -> int:
     """Create a new user.
@@ -662,7 +664,7 @@ def _set_users_paused(db_conn, user_ids_expression, params, is_paused):
             UPDATE "user"
                SET is_paused = :is_paused
              WHERE "user".id IN {user_ids_expression}
-         RETURNING "user".id, "user".musicbrainz_id
+         RETURNING "user".id, "user".musicbrainz_id, "user".musicbrainz_row_id
         """), {
             **params,
             "is_paused": is_paused,
@@ -678,7 +680,10 @@ def _set_users_paused(db_conn, user_ids_expression, params, is_paused):
     musicbrainz_ids = [user["musicbrainz_id"] for user in users]
     notification_failed_musicbrainz_ids = []
 
+    # imported here because synapse_client imports this module
+    from listenbrainz import synapse_client
     for user in users:
+        synapse_client.publish_account_status(user, is_paused, PAUSED_CONTACT_URL)
         try:
             _notify_user_paused(db_conn, user["id"], is_paused)
         except Exception as err:
@@ -699,11 +704,10 @@ def _notify_user_paused(db_conn, user_id, paused):
     if user["email"] is None:
         logger.error("%s's email not found" % user["musicbrainz_id"])
         return
-    url = 'https://metabrainz.org/contact'
     template = 'emails/id_paused.txt' if paused else 'emails/id_unpaused.txt'
     subject = ("Your ListenBrainz account %s has been paused and is not accepting incoming listens" % user["musicbrainz_id"] if paused
                  else "Your ListenBrainz account %s has been unpaused and is accepting incoming listens" % user["musicbrainz_id"])
-    content = render_template(template, username=user["musicbrainz_id"], url=url)
+    content = render_template(template, username=user["musicbrainz_id"], url=PAUSED_CONTACT_URL)
     send_mail(
         subject=subject,
         text=content,
