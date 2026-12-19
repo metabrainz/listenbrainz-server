@@ -12,6 +12,7 @@ import listenbrainz.db.external_service_oauth as db_oauth
 import listenbrainz.db.listens_importer as db_import
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
+from listenbrainz.background.delete import delete_listens_failed, delete_listens_task
 from listenbrainz.background.export import export_failed, export_user
 from listenbrainz.background.listens_importer import import_failed
 from listenbrainz.background.listens_importer.base import update_import_task
@@ -261,3 +262,16 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
         self.producer.reset_mock()
         export_failed(self.db_conn, SimpleNamespace(user_id=self.user["id"], metadata={"export_id": 999999}))
         self.producer.publish.assert_not_called()
+
+    def test_delete_listens(self):
+        task = SimpleNamespace(user_id=self.user["id"], id=77310, created=datetime.now(timezone.utc))
+        delete_listens_task(self.db_conn, self.listens_conn, task)
+        message = self.published()
+        self.assertEqual(message["payload"], {"subject_id": "77310", "outcome": "completed"})
+        self.assertEqual(message["idempotency_key"], "listens_delete:77310:completed")
+
+        self.producer.reset_mock()
+        delete_listens_failed(self.db_conn, task)
+        self.assertEqual(self.published()["payload"], {"subject_id": "77310", "outcome": "failed",
+                                                       "reason": "internal_error",
+                                                       "url": f"{self.root}/settings/delete-listens/"})

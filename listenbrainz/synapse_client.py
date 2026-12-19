@@ -16,8 +16,8 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording, ListensImportEvent,
-    ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review, Service,
+    Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording, ListensDeleteEvent,
+    ListensImportEvent, ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review, Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -228,6 +228,16 @@ def publish_data_export(user_id: int, export_id: int, outcome: str, expires_at: 
     if expires_at is not None:
         payload["expires_at"] = expires_at
     _publish_task("data_export", user_id, payload)
+
+
+@_best_effort
+def publish_listens_delete(user_id: int, task_id: int, outcome: str) -> None:
+    payload: ListensDeleteEvent = {"subject_id": str(task_id), "outcome": outcome}
+    # Only a failed delete gets a link, to the page where the user can try again.
+    if outcome == "failed":
+        payload["reason"] = "internal_error"
+        payload["url"] = f"{_root_url()}/settings/delete-listens/"
+    _publish_task("listens_delete", user_id, payload)
 
 
 def _service(service: str) -> Service:
