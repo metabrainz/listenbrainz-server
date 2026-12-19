@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from requests import HTTPError
 from sentry_sdk import start_transaction
 
+import listenbrainz.db.excessive_listens as db_excessive_listens
 import listenbrainz.db.missing_musicbrainz_data as db_missing_musicbrainz_data
 import listenbrainz.db.recommendations_cf_recording as db_recommendations_cf_recording
 import listenbrainz.db.statistics_generation as db_statistics_generation
@@ -385,3 +386,34 @@ def handle_echo(message):
         year_in_music.swap_yim_tables(message["message"]["year"])
     else:
         current_app.logger.info("message with unknown action: %s", json.dumps(message))
+
+
+def handle_excessive_listens_start(message):
+    """Handle start message for excessive listens calculation run."""
+    db_excessive_listens.register_run(
+        db_conn,
+        run_id=message["run_id"],
+        entity_type=message["entity_type"],
+        stats_range=message["stats_range"],
+        total_records=message.get("total_records"),
+    )
+
+
+def handle_excessive_listens(message):
+    """Handle a chunk of excessive listens records."""
+    db_excessive_listens.stage_chunks(
+        db_conn,
+        run_id=message["run_id"],
+        records=message.get("data", []),
+    )
+
+
+def handle_excessive_listens_end(message):
+    """Handle end message for excessive listens calculation run."""
+    db_excessive_listens.finalize_run(
+        db_conn,
+        run_id=message["run_id"],
+        entity_type=message["entity_type"],
+        stats_range=message["stats_range"],
+        total_records=message.get("total_records", 0),
+    )

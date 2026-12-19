@@ -8,7 +8,7 @@ from listenbrainz_spark.stats.incremental.sitewide.artist import AritstSitewideE
 from listenbrainz_spark.stats.incremental.sitewide.artist_map import ArtistMapSitewideEntity, \
     ArtistMapSitewideStatsMessageCreator
 from listenbrainz_spark.stats.incremental.sitewide.entity import SitewideEntityStatsQueryProvider, \
-    SitewideEntityStatsMessageCreator
+    SitewideEntityStatsMessageCreator, create_excessive_listens_messages
 from listenbrainz_spark.stats.incremental.sitewide.recording import RecordingSitewideEntity
 from listenbrainz_spark.stats.incremental.sitewide.release import ReleaseSitewideEntity
 from listenbrainz_spark.stats.incremental.sitewide.release_group import ReleaseGroupSitewideEntity
@@ -42,3 +42,8 @@ def get_entity_stats(entity: str, stats_range: str) -> Iterator[Dict]:
         yield from engine.create_messages(artist_map_results, engine._only_inc, artist_map_message_creator)
     else:
         yield from engine.run()
+
+    # Generate excessive listens messages from the per-user final aggregate
+    excessive_query = entity_obj.get_excessive_listens_query(engine._final_table)
+    excessive_results = run_query(excessive_query)
+    yield from create_excessive_listens_messages(entity, stats_range, excessive_results)

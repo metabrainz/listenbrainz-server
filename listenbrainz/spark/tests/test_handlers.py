@@ -30,7 +30,10 @@ from listenbrainz.spark.handlers import (
     handle_statistics_generation_complete,
     notify_mapping_import,
     handle_missing_musicbrainz_data,
-    cf_recording_recommendations_complete)
+    cf_recording_recommendations_complete,
+    handle_excessive_listens_start,
+    handle_excessive_listens,
+    handle_excessive_listens_end)
 from listenbrainz.spark.spark_dataset import CouchDbDataset
 from listenbrainz.webserver import create_app
 
@@ -834,3 +837,62 @@ class HandlersTestCase(DatabaseTestCase):
                 )]),
             'cf'
         )
+
+    def test_handle_excessive_listens_workflow(self):
+        """Test the complete excessive listens message ingestion workflow: start -> chunk -> end."""
+        import uuid
+        import sqlalchemy
+        run_id = str(uuid.uuid4())
+
+        start_msg = {
+            "type": "excessive_listens_start",
+            "run_id": run_id,
+            "entity_type": "artists",
+            "stats_range": "all_time",
+            "total_records": 1,
+        }
+
+        chunk_msg = {
+            "type": "excessive_listens",
+            "run_id": run_id,
+            "entity_type": "artists",
+            "stats_range": "all_time",
+            "data": [{
+                "user_id": self.user1["id"],
+                "entity_type": "artists",
+                "stats_range": "all_time",
+                "entity_key": "x" * 64,
+                "entity_name": "Test Artist",
+                "entity_mbid": str(uuid.uuid4()),
+                "artist_name": None,
+                "release_name": None,
+                "listen_count": 600,
+                "threshold": 500,
+            }]
+        }
+
+        end_msg = {
+            "type": "excessive_listens_end",
+            "run_id": run_id,
+            "entity_type": "artists",
+            "stats_range": "all_time",
+            "total_records": 1,
+        }
+
+        with self.app.app_context():
+            handle_excessive_listens_start(start_msg)
+            handle_excessive_listens(chunk_msg)
+            handle_excessive_listens_end(end_msg)
+
+        # Verify record was promoted to production table
+        published = self.db_conn.execute(sqlalchemy.text("""
+            SELECT user_id, entity_name, listen_count, generation
+              FROM excessive_listens
+             WHERE entity_type = 'artists' AND stats_range = 'all_time'
+        """)).mappings().all()
+
+        self.assertEqual(len(published), 1)
+        self.assertEqual(published[0]["user_id"], self.user1["id"])
+        self.assertEqual(published[0]["entity_name"], "Test Artist")
+        self.assertEqual(published[0]["listen_count"], 600)
+        self.assertEqual(published[0]["generation"], 1)
