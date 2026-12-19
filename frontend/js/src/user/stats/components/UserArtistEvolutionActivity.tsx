@@ -139,6 +139,13 @@ const getAxisFormatter = (
   };
 };
 
+export const flattenArtistEvolutionGroups = (
+  groups: ArtistEvolutionTimeUnitGroup[]
+): RawUserArtistEvolutionRow[] =>
+  groups.flatMap((group) =>
+    group.artists.map((artist) => ({ ...artist, time_unit: group.time_unit }))
+  );
+
 const transformArtistEvolutionActivityData = (
   rawData: RawUserArtistEvolutionRow[] | undefined,
   statsRange: UserStatsAPIRange,
@@ -520,7 +527,9 @@ export function UserArtistEvolutionActivityStats(
           <div className="row">
             <div className="col-xs-12">
               <UserArtistEvolutionActivityGraph
-                rawData={rawData.payload.artist_evolution_activity}
+                rawData={flattenArtistEvolutionGroups(
+                  rawData.payload.artist_evolution_activity
+                )}
                 range={range}
                 topN={topN}
               />
