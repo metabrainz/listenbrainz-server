@@ -124,3 +124,12 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
         self.assertEqual(self.published()["payload"], self.sync("action_needed", "username_missing"))
         error = db_import.get_import_status(self.db_conn, self.user["id"], ExternalServiceType.LASTFM)["error"]
         self.assertFalse(error["retry"])
+
+    def test_lastfm_rate_limit_keeps_the_stored_error(self):
+        self.connect(ExternalServiceType.LASTFM)
+        db_import.update_status(self.db_conn, self.user["id"], ExternalServiceType.LASTFM, "Error", 0,
+                                error={"message": "down", "retry": True, "since": 1765962000})
+        self.lastfm_run(LastfmImporter(), status_code=429, text="slow down")
+        stored = db_import.get_import_status(self.db_conn, self.user["id"], ExternalServiceType.LASTFM)["error"]
+        self.assertEqual(stored["since"], 1765962000)
+        self.producer.publish.assert_not_called()

@@ -65,6 +65,10 @@ class ImporterService(ExternalService, ABC):
             error=error
         )
 
+    def update_progress(self, user_id: int, listens_count: int):
+        """ Update the import status during an import, without clearing an earlier error. """
+        listens_importer.update_progress(db_conn, user_id, self.service, "Importing", listens_count)
+
     def update_latest_listen_ts(self, user_id: int, timestamp: Union[int, float]):
         """ Update the latest_listened_at field for user with specified ListenBrainz user ID.
 

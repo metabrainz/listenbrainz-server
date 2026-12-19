@@ -177,7 +177,7 @@ class BaseLastfmImporter(ListensImporter):
             initial_imported_listens = user["status"]["count"] if user["status"] else 0
             if not user.get("external_user_id"):
                 raise LastfmUserNotRetryableException("Last.fm/Libre.fm username is empty", reason="username_missing")
-            self.service.update_status(user["user_id"], "Importing", initial_imported_listens)
+            self.service.update_progress(user["user_id"], initial_imported_listens)
 
             pages = self.get_total_pages(session, user)
 
@@ -200,7 +200,7 @@ class BaseLastfmImporter(ListensImporter):
                     current_app.logger.info('imported %d listens for %s' % (len(listens), str(user['musicbrainz_id'])))
                     imported_listen_count += len(listens)
                 
-                self.service.update_status(user["user_id"], "Importing", initial_imported_listens + imported_listen_count)
+                self.service.update_progress(user["user_id"], initial_imported_listens + imported_listen_count)
 
             self.service.update_status(user["user_id"], "Synced", initial_imported_listens + imported_listen_count)
 
