@@ -721,6 +721,22 @@ def get_genre_activity(user_name: str):
         "last_updated": stats.last_updated
     }})
 
+
+def _group_artist_evolution_by_time_unit(rows: list[dict]) -> list[dict]:
+    """ Group artist evolution activity rows by time unit, so that each time unit
+    appears once with a list of the artists listened to in it, instead of being
+    repeated for every artist. """
+    grouped = {}
+    for row in rows:
+        artists = grouped.setdefault(row["time_unit"], [])
+        artists.append({
+            "artist_mbid": row.get("artist_mbid"),
+            "artist_name": row["artist_name"],
+            "listen_count": row["listen_count"],
+        })
+    return [{"time_unit": time_unit, "artists": artists} for time_unit, artists in grouped.items()]
+
+
 @stats_api_bp.get("/user/<mb_username:user_name>/artist-evolution-activity")
 @crossdomain
 @ratelimit()
@@ -737,9 +753,19 @@ def get_artist_evolution_activity(user_name: str):
         {
           "payload": {
             "artist_evolution_activity": [
-              { "time_unit": "Monday",    "artist_mbid": "mbid_taylor",  "artist_name": "Taylor Swift", "listen_count": 120 },
-              { "time_unit": "Monday",    "artist_mbid": "mbid_drake",   "artist_name": "Drake",        "listen_count": 80  },
-              { "time_unit": "Sunday",    "artist_mbid": "mbid_weeknd",  "artist_name": "The Weeknd",   "listen_count": 400 }
+              {
+                "time_unit": "Monday",
+                "artists": [
+                  { "artist_mbid": "mbid_taylor", "artist_name": "Taylor Swift", "listen_count": 120 },
+                  { "artist_mbid": "mbid_drake",  "artist_name": "Drake",        "listen_count": 80  }
+                ]
+              },
+              {
+                "time_unit": "Sunday",
+                "artists": [
+                  { "artist_mbid": "mbid_weeknd", "artist_name": "The Weeknd", "listen_count": 400 }
+                ]
+              }
             ],
             "range": "week",
             "from_ts": 1609459200,
@@ -771,7 +797,7 @@ def get_artist_evolution_activity(user_name: str):
     if stats is None:
         raise APINoContent('')
 
-    stats_unprocessed = [x.dict() for x in stats.data.__root__]
+    stats_unprocessed = _group_artist_evolution_by_time_unit([x.dict() for x in stats.data.__root__])
 
     return jsonify({
         "payload": {
@@ -1495,12 +1521,12 @@ def get_sitewide_artist_activity():
                         "artist_mbid": null,
                         "listen_count": 12000,
                         "albums": [
-                            {
+              {
                                 "name": "OK Computer",
                                 "listen_count": 4500,
                                 "release_group_mbid": "1c2b57e1-9b3d-4f5a-8c7d-9e0f1a2b3c4d"
                             },
-                            {
+              {
                                 "name": "In Rainbows",
                                 "listen_count": 7500,
                                 "release_group_mbid": null
@@ -1512,12 +1538,12 @@ def get_sitewide_artist_activity():
                         "artist_mbid": null,
                         "listen_count": 9500,
                         "albums": [
-                            {
+              {
                                 "name": "Abbey Road",
                                 "listen_count": 6000,
                                 "release_group_mbid": "2d3c68f2-0a4e-5g6b-9d8e-0f1a2b3c4d5e"
                             },
-                            {
+              {
                                 "name": "Revolver",
                                 "listen_count": 3500,
                                 "release_group_mbid": null
@@ -1652,9 +1678,24 @@ def get_sitewide_artist_evolution_activity():
         {
           "payload": {
             "artist_evolution_activity": [
-              { "time_unit": "Monday",    "artist_mbid": "mbid_taylor",  "artist_name": "Taylor Swift", "listen_count": 120 },
-              { "time_unit": "Tuesday",   "artist_mbid": "mbid_drake",   "artist_name": "Drake",        "listen_count": 200 },
-              { "time_unit": "Sunday",    "artist_mbid": "mbid_weeknd",  "artist_name": "The Weeknd",   "listen_count": 400 }
+              {
+                "time_unit": "Monday",
+                "artists": [
+                  { "artist_mbid": "mbid_taylor", "artist_name": "Taylor Swift", "listen_count": 120 }
+                ]
+              },
+              {
+                "time_unit": "Tuesday",
+                "artists": [
+                  { "artist_mbid": "mbid_drake", "artist_name": "Drake", "listen_count": 200 }
+                ]
+              },
+              {
+                "time_unit": "Sunday",
+                "artists": [
+                  { "artist_mbid": "mbid_weeknd", "artist_name": "The Weeknd", "listen_count": 400 }
+                ]
+              }
             ],
             "range": "week",
             "from_ts": 1609459200,
@@ -1688,7 +1729,7 @@ def get_sitewide_artist_evolution_activity():
     if stats is None:
         raise APINoContent("")
 
-    stats_unprocessed = stats["data"]
+    stats_unprocessed = _group_artist_evolution_by_time_unit(stats["data"])
 
     return jsonify({
         "payload": {
@@ -1864,7 +1905,7 @@ def year_in_music(user_name: str, year: int = 2025):
                             }
                         },
                         "track": [
-                            {
+              {
                                 "title": "Example Track",
                                 "creator": "Example Artist",
                                 "album": "Example Album",
