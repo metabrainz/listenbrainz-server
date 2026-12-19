@@ -233,9 +233,6 @@ LISTEN_DUMP_TEMP_DIR_ROOT = os.path.join(os.path.dirname(os.path.realpath(__file
 # If set to True, reject listens from users who do not have an email
 REJECT_LISTENS_WITHOUT_USER_EMAIL = False
 
-# If set to True, do not allow new users without email to register
-REJECT_NEW_USERS_WITHOUT_EMAIL = False
-
 # Garage object storage, user data exports are stored here.
 # The endpoint must not include a URL scheme.
 GARAGE_ENDPOINT = "garage:3900"
