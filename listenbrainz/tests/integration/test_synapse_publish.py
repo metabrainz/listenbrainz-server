@@ -35,6 +35,7 @@ PAYLOAD_TYPES = {
     "recording_recommendation": synapse_event.RecordingRecommendationEvent,
     "personal_recording_recommendation": synapse_event.PersonalRecordingRecommendationEvent,
     "thanks": synapse_event.ThanksEvent,
+    "listens_sync": synapse_event.ListensSyncEvent,
 }
 
 
@@ -44,7 +45,8 @@ def fill_track_metadata(_conn, items):
     return items
 
 
-class SynapsePublishTestCase(ListenAPIIntegrationTestCase):
+class SynapsePublishTestBase(ListenAPIIntegrationTestCase):
+    """Captures the messages published to Synapse so tests can check them."""
 
     def setUp(self):
         super().setUp()
@@ -118,6 +120,9 @@ class SynapsePublishTestCase(ListenAPIIntegrationTestCase):
     def pin(self):
         return self.post("pinned_rec_api_bp_v1.pin_recording_for_user", self.author,
                          {"recording_msid": str(uuid.uuid4()), "blurb_content": "on repeat"})
+
+
+class SynapsePublishTestCase(SynapsePublishTestBase):
 
     @freeze_time("2026-11-23 09:00:00")
     def test_follow(self):

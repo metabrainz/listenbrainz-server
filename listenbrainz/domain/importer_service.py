@@ -37,6 +37,7 @@ class ImporterService(ExternalService, ABC):
         error_message: str = None,
         retry: bool = True,
         error_reason: str = None,
+        error_since: int = None,
     ):
         """ Update import status for the user.
 
@@ -47,6 +48,7 @@ class ImporterService(ExternalService, ABC):
             error_message: user-friendly error message; if set, stored alongside the status
             retry: whether to retry the import on next run (only relevant when error is set)
             error_reason: stable machine-readable reason for the error
+            error_since: unix time of the first error since the import last worked
         """
         error = None
         if error_message is not None or error_reason is not None:
@@ -55,6 +57,8 @@ class ImporterService(ExternalService, ABC):
                 error["message"] = error_message
             if error_reason is not None:
                 error["reason"] = error_reason
+            if error_since is not None:
+                error["since"] = error_since
 
         listens_importer.update_status(
             db_conn, user_id, self.service, state, listens_count,

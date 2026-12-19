@@ -1,4 +1,4 @@
-"""Publishes ListenBrainz social events to Synapse over RabbitMQ.
+"""Publishes ListenBrainz events to Synapse over RabbitMQ.
 
 Publishing is best effort: it runs after the user's action is committed, so a failure is
 logged and never reaches the caller.
@@ -16,8 +16,8 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, NotificationEvent, Recording,
-    ReleaseGroup, Review,
+    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, ListensSyncEvent, NotificationEvent,
+    Recording, ReleaseGroup, Review, Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -160,6 +160,35 @@ def publish_thanks(thanker: dict, thankee_id: int, item, metadata) -> None:
     # Keyed on what was thanked, so thanking the same event again doesn't notify again.
     key = f"thanks:{thanker['id']}:{metadata.original_event_type.value}:{metadata.original_event_id}"
     _publish_recording("thanks", [thankee["musicbrainz_row_id"]], thanker, item, metadata.blurb_content, key)
+
+
+# Service names shown to users.
+_SERVICE_NAMES = {
+    "spotify": "Spotify",
+    "lastfm": "Last.fm",
+    "librefm": "Libre.fm",
+}
+
+
+@_best_effort
+def publish_sync_error(user: dict, service: str, reason: str, since: int) -> None:
+    """Notify the user of an import error they must fix.
+
+    user needs musicbrainz_id and musicbrainz_row_id. since is the unix time of the first error since the import
+    last worked.
+    """
+    _publish_sync(user, service, "action_needed", f"{since}:action_needed:{reason}", reason)
+
+
+def _publish_sync(user: dict, service: str, outcome: str, key: str, reason: str) -> None:
+    payload: ListensSyncEvent = {"subject_id": service, "service": _service(service), "outcome": outcome,
+                                 "reason": reason, "url": f"{_root_url()}/settings/music-services/details/"}
+    _publish("listens_sync", [user["musicbrainz_row_id"]], payload,
+             f"listens_sync:{user['musicbrainz_row_id']}:{service}:{key}")
+
+
+def _service(service: str) -> Service:
+    return {"id": service, "name": _SERVICE_NAMES.get(service, service)}
 
 
 def _followers(user: dict) -> list:
