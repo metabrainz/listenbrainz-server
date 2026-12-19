@@ -9,6 +9,7 @@ from dateutil.relativedelta import relativedelta
 from flask import current_app, render_template
 from sqlalchemy import text
 
+from listenbrainz import synapse_client
 from listenbrainz.db import listens as listens_db, user as db_user
 from listenbrainz.background.registry import task
 from listenbrainz.garage import delete_objects, ensure_bucket, get_garage_client, \
@@ -31,22 +32,29 @@ def update_export_progress(db_conn, export_id, progress):
     db_conn.commit()
 
 
-def mark_export_failed(db_conn, export_id):
+def mark_export_failed(db_conn, export_id) -> bool:
     """ Mark the given export as failed.
 
     An export that is left in progress blocks the user from requesting a new one forever
     because of the user_data_export_deduplicate_waiting_idx unique index, so any failure
     must be recorded in the export's status.
+
+    Returns:
+        True if the export was marked failed. False if it was deleted or had already completed.
     """
     # the failure may have left the connection in an aborted transaction
     db_conn.rollback()
-    db_conn.execute(text("""
+    result = db_conn.execute(text("""
         UPDATE user_data_export
            SET status = 'failed'
              , progress = :progress
          WHERE id = :export_id
+           AND status != 'completed'
+     RETURNING id
     """), {"export_id": export_id, "progress": EXPORT_FAILED_PROGRESS})
+    marked = result.first() is not None
     db_conn.commit()
+    return marked
 
 
 def get_time_ranges_for_listens(min_dt: datetime, max_dt: datetime):
@@ -252,7 +260,8 @@ def export_info_for_user(export_id, db_conn, tmp_dir, user):
 
 
 def export_failed(db_conn, task_row):
-    mark_export_failed(db_conn, task_row.metadata["export_id"])
+    if mark_export_failed(db_conn, task_row.metadata["export_id"]):
+        synapse_client.publish_data_export(task_row.user_id, task_row.metadata["export_id"], "failed")
 
 
 @task("export_all_user_data", threads=2, max_attempts=3, timeout=timedelta(hours=6), on_failed=export_failed)
@@ -347,6 +356,7 @@ def export_user(db_conn, listens_conn, user_id: int, metadata):
     if result.first() is None:
         return
 
+    synapse_client.publish_data_export(user_id, export_id, "completed", expires_at=int(available_until.timestamp()))
     try:
         notify_user_email(db_conn, user_id)
     except Exception as e:

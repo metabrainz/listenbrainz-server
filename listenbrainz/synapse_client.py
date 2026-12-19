@@ -16,8 +16,8 @@ from kombu import pools
 import listenbrainz.db.user as db_user
 import listenbrainz.db.user_relationship as db_user_relationship
 from synapse_events.listenbrainz import (
-    Actor, Artist, CritiqueBrainzReviewEvent, FollowEvent, ListenedRecording, ListensImportEvent, ListensSyncEvent,
-    NotificationEvent, Recording, ReleaseGroup, Review, Service,
+    Actor, Artist, CritiqueBrainzReviewEvent, DataExportEvent, FollowEvent, ListenedRecording, ListensImportEvent,
+    ListensSyncEvent, NotificationEvent, Recording, ReleaseGroup, Review, Service,
 )
 from listenbrainz.db.model.review import CBReviewMetadata
 from listenbrainz.db.msid_mbid_mapping import MsidMbidModel, fetch_track_metadata_for_items
@@ -217,6 +217,17 @@ def publish_listens_import(user_id: int, import_id: int, service: str, outcome: 
     if imported is not None:
         payload["counts"] = {"imported": imported, "skipped": skipped or 0}
     _publish_task("listens_import", user_id, payload)
+
+
+@_best_effort
+def publish_data_export(user_id: int, export_id: int, outcome: str, expires_at: int | None = None) -> None:
+    payload: DataExportEvent = {"subject_id": str(export_id), "outcome": outcome,
+                                "url": f"{_root_url()}/settings/export/"}
+    if outcome == "failed":
+        payload["reason"] = "internal_error"
+    if expires_at is not None:
+        payload["expires_at"] = expires_at
+    _publish_task("data_export", user_id, payload)
 
 
 def _service(service: str) -> Service:

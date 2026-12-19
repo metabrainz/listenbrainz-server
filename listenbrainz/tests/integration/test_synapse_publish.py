@@ -37,6 +37,7 @@ PAYLOAD_TYPES = {
     "thanks": synapse_event.ThanksEvent,
     "listens_sync": synapse_event.ListensSyncEvent,
     "listens_import": synapse_event.ListensImportEvent,
+    "data_export": synapse_event.DataExportEvent,
 }
 
 

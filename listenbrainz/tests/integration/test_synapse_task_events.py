@@ -12,10 +12,11 @@ import listenbrainz.db.external_service_oauth as db_oauth
 import listenbrainz.db.listens_importer as db_import
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
+from listenbrainz.background.export import export_failed, export_user
 from listenbrainz.background.listens_importer import import_failed
 from listenbrainz.background.listens_importer.base import update_import_task
 from listenbrainz.background.listens_importer.maloja import MalojaListensImporter
-from listenbrainz.db import background
+from listenbrainz.db import background, user_data_export
 from listenbrainz.domain.external_service import ExternalServiceAPIError, ExternalServiceInvalidGrantError, \
     ExternalServiceError
 from listenbrainz.domain.spotify import notify_refresh_token_expiry
@@ -228,4 +229,35 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
         # The import marked itself failed and already notified the user, e.g. for an unsupported service.
         self.producer.reset_mock()
         failed_import("failed")
+        self.producer.publish.assert_not_called()
+
+    def test_export_completed(self):
+        export_id = user_data_export.request_user_data_export(self.db_conn, self.user["id"])["export_id"]
+        export_user(self.db_conn, self.listens_conn, self.user["id"], {"export_id": export_id})
+        available_until = self.db_conn.execute(text("SELECT available_until FROM user_data_export WHERE id = :id"),
+                                               {"id": export_id}).scalar()
+        message = self.published()
+        self.assertEqual(message["payload"], {"subject_id": str(export_id), "outcome": "completed",
+                                              "expires_at": int(available_until.timestamp()),
+                                              "url": f"{self.root}/settings/export/"})
+        self.assertEqual(message["idempotency_key"], f"data_export:{export_id}:completed")
+
+        # If the worker dies after the export completed, the export must not be reported as failed.
+        self.producer.reset_mock()
+        export_failed(self.db_conn, SimpleNamespace(user_id=self.user["id"], metadata={"export_id": export_id}))
+        self.producer.publish.assert_not_called()
+        self.assertEqual(user_data_export.get_export_task(self.db_conn, self.user["id"], export_id)["status"],
+                         "completed")
+
+    def test_export_failed(self):
+        export_id = user_data_export.request_user_data_export(self.db_conn, self.user["id"])["export_id"]
+        export_failed(self.db_conn, SimpleNamespace(user_id=self.user["id"], metadata={"export_id": export_id}))
+        message = self.published()
+        self.assertEqual(message["payload"], {"subject_id": str(export_id), "outcome": "failed",
+                                              "reason": "internal_error", "url": f"{self.root}/settings/export/"})
+        self.assertEqual(message["idempotency_key"], f"data_export:{export_id}:failed")
+
+        # The user deleted the export before its last attempt failed.
+        self.producer.reset_mock()
+        export_failed(self.db_conn, SimpleNamespace(user_id=self.user["id"], metadata={"export_id": 999999}))
         self.producer.publish.assert_not_called()
