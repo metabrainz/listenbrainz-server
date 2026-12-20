@@ -68,6 +68,9 @@ class ClickHouseResultConsumer(ConsumerMixin):
             )
         ]
 
+    def on_consume_ready(self, connection, channel, consumers, **kwargs):
+        current_app.logger.info("ClickHouse result consumer consuming %s", queues.CLICKHOUSE_RESULT_QUEUE.name)
+
     def init_rabbitmq_connection(self):
         """Initialize RabbitMQ connection."""
         self.connection = create_rabbitmq_connection(current_app.config)
