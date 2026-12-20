@@ -11,6 +11,7 @@ from listenbrainz.clickhouse.ingestion.queues import dead_letter_queue, mapped_q
 from listenbrainz.db import listens as listens_db
 from listenbrainz.mbid_mapping_writer.mbid_mapper import MBIDMapper
 from listenbrainz.rabbitmq import create_rabbitmq_connection
+from listenbrainz.utils import ProgressLog
 from listenbrainz.webserver import create_app
 
 
@@ -25,14 +26,24 @@ class LiveListenMapper(ConsumerMixin):
             MBIDMapper(remove_stop_words=True, retry_on_timeout=False) if app.config.get("CLICKHOUSE_MAPPER_FUZZY")
             else None
         )
+        self.progress = ProgressLog(app.logger, "ClickHouse mapper",
+                                    ("deliveries", "listens", "mapped", "rejected"))
 
     def get_consumers(self, Consumer, channel):
         dead_letter_queue(self.queue).bind(channel).declare()
         return [Consumer(queues=[self.queue], on_message=self.process, prefetch_count=1)]
 
+    def on_consume_ready(self, connection, channel, consumers, **kwargs):
+        self.app.logger.info("ClickHouse mapper consuming %s and publishing to %s (fuzzy matching %s)",
+                             self.queue.name, self.target.name, "on" if self.fuzzy_mapper else "off")
+
+    def on_iteration(self):
+        self.progress.maybe_log()
+
     def on_decode_error(self, message, exc):
         self.app.logger.error("Rejecting undecodable ClickHouse mapper delivery: %s", exc)
         message.reject(requeue=False)
+        self.progress.add(rejected=1)
 
     def process(self, message):
         try:
@@ -53,17 +64,20 @@ class LiveListenMapper(ConsumerMixin):
         except InvalidListenBatch:
             self.app.logger.exception("Rejecting malformed listen batch from ClickHouse mapper queue")
             message.reject(requeue=False)
+            self.progress.add(rejected=1)
             return
         except TimeoutError as exc:
             # ConsumerMixin treats socket.timeout bubbling out of drain_events
             # as an idle poll. Abandon the channel so this delivery is retried.
             raise RuntimeError("ClickHouse mapper timed out processing a delivery") from exc
         message.ack()
+        self.progress.add(deliveries=1, listens=len(listens), mapped=len(mapped))
 
 
 def main():
     app = create_app(use_pool=True, pool_size_overrides={"db": (1, 1), "listens": (1, 1), "meb": (1, 1)})
     with app.app_context():
+        app.logger.info("ClickHouse mapper starting")
         while True:
             try:
                 LiveListenMapper(app).run()

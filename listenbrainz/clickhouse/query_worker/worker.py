@@ -131,6 +131,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
         return message_count
 
     def process_job(self, job):
+        started = time.monotonic()
         results = self.get_result(job.query, job.params)
         if results:
             try:
@@ -138,6 +139,8 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             finally:
                 if isinstance(results, Generator):
                     results.close()
+        current_app.logger.info("Finished ClickHouse query job %s (%s) in %.1fs",
+                                job.id, job.query, time.monotonic() - started)
 
     def _release_on_shutdown(self, signum, frame):
         if self._current_job is not None:
@@ -180,6 +183,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             ClickHouseConnection.from_config()
             signal.signal(signal.SIGTERM, self._release_on_shutdown)
             self.init_rabbitmq_connection()
+            current_app.logger.info("ClickHouse query worker waiting for jobs")
             self.do_run()
         except Exception as e:
             current_app.logger.critical("Error in ClickHouse query worker: %s", str(e), exc_info=True)
