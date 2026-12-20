@@ -565,6 +565,13 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
 
+        # pass 0 to score
+        response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_user",
+                                                       user_name=self.user["musicbrainz_id"]),
+                                   query_string={"score": 0})
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
+
     def test_get_feedback_for_user_with_count_param(self):
         """ Test to make sure valid response is received when count param is passed """
         inserted_rows = self.insert_test_data_with_mbid(self.user["id"])
@@ -818,6 +825,12 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
 
+        # pass 0 to score
+        response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_recording_msid",
+                                                       recording_msid=rec_msid_1), query_string={"score": 0})
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
+
     def test_get_feedback_for_recording_mbid_with_invalid_score_param(self):
         """ Test to make sure 400 response is received if score argument is not valid """
         inserted_rows = self.insert_test_data_with_mbid(self.user["id"])
@@ -835,6 +848,12 @@ class FeedbackAPITestCase(IntegrationTestCase):
         # pass invalid int value to score
         response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_recording_mbid",
                                                        recording_mbid=rec_mbid_1), query_string={"score": 10})
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
+
+        # pass 0 to score
+        response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_recording_mbid",
+                                                       recording_mbid=rec_mbid_1), query_string={"score": 0})
         self.assert400(response)
         self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
 
@@ -1838,4 +1857,3 @@ class FeedbackAPITestCase(IntegrationTestCase):
         fb_data = feedback_response.json
         self.assertEqual(fb_data["total_count"], 1)
         self.assertEqual(fb_data["feedback"][0]["recording_mbid"], GOOD_MBID)
-
