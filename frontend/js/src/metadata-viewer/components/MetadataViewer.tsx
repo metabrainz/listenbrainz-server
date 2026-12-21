@@ -68,7 +68,9 @@ export default function MetadataViewer(props: MetadataViewerProps) {
   const { getFeedbackForUserForRecordings, submitFeedback } = APIService;
   const { auth_token, name: username } = currentUser;
 
+  const recordingMBID = getNowPlayingRecordingMBID(recordingData, playingNow);
   const [currentListenFeedback, setCurrentListenFeedback] = React.useState(0);
+  const feedbackRequest = React.useRef(0);
   const [selectedAccordion, setSelectedAccordion] = React.useState("recording");
   const albumArtRef = React.useRef<HTMLImageElement>(null);
   const [albumArtPalette, setAlbumArtPalette] = React.useState<Palette>();
@@ -89,67 +91,41 @@ export default function MetadataViewer(props: MetadataViewerProps) {
     : `linear-gradient(to bottom, ${COLOR_LB_BLUE} 30%, ${COLOR_LB_ORANGE})`;
 
   React.useEffect(() => {
-    const getFeedbackPromise = async () => {
-      const recordingMBID = getNowPlayingRecordingMBID(
-        recordingData,
-        playingNow
-      );
-      if (!recordingMBID) {
-        return;
-      }
-      try {
-        const feedbackObject = await getFeedbackForUserForRecordings(username, [
-          recordingMBID,
-        ]);
-        if (feedbackObject?.feedback?.length) {
-          const feedback: any = first(feedbackObject.feedback);
-          setCurrentListenFeedback(feedback.score);
-        } else {
-          setCurrentListenFeedback(0);
-        }
-      } catch (error) {
-        // Revert the feedback UI in case of failure
-        setCurrentListenFeedback(0);
-        // eslint-disable-next-line no-console
-        console.error(error);
-      }
-    };
-    getFeedbackPromise();
-  }, [recordingData, playingNow, getFeedbackForUserForRecordings, username]);
+    feedbackRequest.current += 1;
+    const request = feedbackRequest.current;
+    setCurrentListenFeedback(0);
+    if (!recordingMBID) return;
 
-  const submitFeedbackCallback = React.useCallback(
-    async (score: ListenFeedBack) => {
-      if (auth_token) {
-        const recordingMBID = getNowPlayingRecordingMBID(
-          recordingData,
-          playingNow
-        );
-        if (!recordingMBID) {
-          return;
+    getFeedbackForUserForRecordings(username, [recordingMBID])
+      .then((result) => {
+        if (request === feedbackRequest.current) {
+          setCurrentListenFeedback(result?.feedback?.[0]?.score ?? 0);
         }
-        try {
-          setCurrentListenFeedback(score);
-          await submitFeedback(auth_token, score, undefined, recordingMBID);
-        } catch (error) {
-          // Revert the feedback UI in case of failure
-          setCurrentListenFeedback(0);
-          // eslint-disable-next-line no-console
-          console.error(error);
-        }
+      })
+      // eslint-disable-next-line no-console
+      .catch(console.error);
+  }, [recordingMBID, getFeedbackForUserForRecordings, username]);
+
+  const submitFeedbackCallback = async (score: ListenFeedBack) => {
+    if (!auth_token || !recordingMBID) return;
+
+    // A pending read or an earlier failed submission must not undo this click.
+    feedbackRequest.current += 1;
+    const request = feedbackRequest.current;
+    setCurrentListenFeedback(score);
+    try {
+      await submitFeedback(auth_token, score, undefined, recordingMBID);
+    } catch (error) {
+      if (request === feedbackRequest.current) {
+        setCurrentListenFeedback(currentListenFeedback);
       }
-    },
-    [
-      recordingData,
-      playingNow,
-      setCurrentListenFeedback,
-      submitFeedback,
-      auth_token,
-    ]
-  );
+      // eslint-disable-next-line no-console
+      console.error(error);
+    }
+  };
 
   // Default to empty object
   const { metadata } = recordingData ?? {};
-  const recordingMBID = getNowPlayingRecordingMBID(recordingData, playingNow);
   const artistMBID = first(recordingData?.artist_mbids);
   const userSubmittedReleaseMBID =
     playingNow?.track_metadata?.additional_info?.release_mbid;

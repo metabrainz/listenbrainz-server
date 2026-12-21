@@ -16,23 +16,34 @@ export type PlayingNowPageProps = {
 export default function PlayingNowPage(props: PlayingNowPageProps) {
   const { playingNow } = props;
   const { APIService, currentUser } = React.useContext(GlobalAppContext);
+  const username = currentUser?.name;
+  const token = currentUser?.auth_token;
   const [currentListen, setCurrentListen] = React.useState(playingNow);
   const [recordingData, setRecordingData] = React.useState<MetadataLookup>();
 
-  /** Metadata lookup and storage */
-  const onNewPlayingNow = React.useCallback(
-    async (playingNowListen: Listen) => {
-      setCurrentListen(playingNowListen);
+  React.useEffect(() => {
+    if (!username) {
+      return undefined;
+    }
+
+    // A live event supersedes both the initial fetch and any older lookup.
+    let latestRequest = 0;
+    const onNewPlayingNow = async (listen: Listen) => {
+      latestRequest += 1;
+      const request = latestRequest;
+      setCurrentListen(listen);
+      setRecordingData(undefined);
       try {
         const metadata = await APIService.lookupRecordingMetadata(
-          currentUser?.auth_token || "",
-          playingNowListen.track_metadata.track_name,
-          playingNowListen.track_metadata.artist_name
+          token || "",
+          listen.track_metadata.track_name,
+          listen.track_metadata.artist_name
         );
-        if (metadata) {
+        if (request === latestRequest && metadata) {
           setRecordingData(metadata);
         }
       } catch (error) {
+        if (request !== latestRequest) return;
         toast.error(
           <ToastMsg
             title="Could not load currently playing track"
@@ -41,15 +52,11 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
           { toastId: "load-playback-error" }
         );
       }
-    },
-    [setCurrentListen, setRecordingData, currentUser?.auth_token]
-  );
+    };
 
-  /** Websockets connection */
-  React.useEffect(() => {
     const socket = io(`${window.location.origin}`, { path: "/socket.io/" });
     socket.on("connect", () => {
-      socket.emit("json", { user: currentUser.name });
+      socket.emit("json", { user: username });
     });
     socket.on("playing_now", async (data: string) => {
       try {
@@ -62,38 +69,33 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
         });
       }
     });
+
+    if (playingNow) {
+      onNewPlayingNow(playingNow);
+    } else {
+      APIService.getPlayingNowForUser(username)
+        .then((listen) => {
+          if (listen && latestRequest === 0) {
+            onNewPlayingNow(listen);
+          }
+        })
+        .catch((error) => {
+          if (latestRequest !== 0) return;
+          toast.error(
+            <ToastMsg
+              title="Error fetching your currently playing track"
+              message={error.message ?? error}
+            />,
+            { toastId: "playing-now-error" }
+          );
+        });
+    }
+
     return () => {
+      latestRequest += 1;
       socket.close();
     };
-  }, []);
-
-  /** On page load, hit the API to get the user's most recent playing-now (if any) */
-  React.useEffect(() => {
-    // Only run this if no playing-now was present in the props on load
-    if (!currentListen || !recordingData) {
-      const fetchPlayingNow = async () => {
-        if (!recordingData && currentUser) {
-          try {
-            const propOrFetchedPlayingNow =
-              currentListen ??
-              (await APIService.getPlayingNowForUser(currentUser.name));
-            if (propOrFetchedPlayingNow) {
-              await onNewPlayingNow(propOrFetchedPlayingNow);
-            }
-          } catch (error) {
-            toast.error(
-              <ToastMsg
-                title="Error fetching your currently playing track"
-                message={error.message ?? error}
-              />,
-              { toastId: "playing-now-error" }
-            );
-          }
-        }
-      };
-      fetchPlayingNow();
-    }
-  }, []);
+  }, [APIService, username, token, playingNow]);
 
   if (!currentUser) {
     return (
