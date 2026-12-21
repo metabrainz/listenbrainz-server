@@ -88,7 +88,7 @@
   gap: 1rem;
   .recent-donor-info {
     width: 150px;
-    flex-shrink: 0;
+    min-width: 0;
   }
   // Counts and the pinned recording share the space right of the name,
   // so the card does not leave that side empty.
@@ -98,16 +98,18 @@
     align-items: flex-end;
     gap: 0.25rem;
     margin-left: auto;
-    min-width: 0;
+    min-width: min-content;
     &:empty {
       display: none;
     }
   }
   .user-link {
-    word-wrap: break-word;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   .donor-pinned-recording {
     display: flex;
+    max-width: 100%;
     align-items: center;
     background: #edf2f7;
     gap: 0.5rem;
@@ -116,6 +118,7 @@
     .text {
       color: #6b7280;
       text-wrap: wrap;
+      overflow-wrap: anywhere;
     }
     svg {
       color: #353070;

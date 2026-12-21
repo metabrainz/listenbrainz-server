@@ -37,6 +37,39 @@ describe("RecentDonorsCard", () => {
     expect(playlists).toHaveAttribute("href", "/user/Foo/playlists/");
   });
 
+  it("keeps both count links alongside a long pinned track title", () => {
+    const username = "LongUserNameWithNoSpaces";
+    const trackName = "AReallyLongUnbrokenRecordingTitleForTesting";
+    renderCard([
+      {
+        ...baseDonor,
+        musicbrainz_id: username,
+        pinnedRecording: {
+          created: 1605927742,
+          pinned_until: 1605927893,
+          recording_mbid: "recording_mbid",
+          row_id: 1,
+          track_metadata: {
+            artist_name: "Artist",
+            track_name: trackName,
+            additional_info: { recording_mbid: "recording_mbid" },
+          },
+        },
+      },
+    ]);
+
+    const track = screen.getByRole("link", { name: trackName });
+    expect(track).toHaveAttribute("href", "/track/recording_mbid");
+    expect(screen.getByRole("link", { name: /1.2K Listens/ })).toHaveAttribute(
+      "href",
+      `/user/${username}/stats/?range=all_time`
+    );
+    expect(screen.getByRole("link", { name: /12 Playlists/ })).toHaveAttribute(
+      "href",
+      `/user/${username}/playlists/`
+    );
+  });
+
   it("hides counts that are zero", () => {
     renderCard([{ ...baseDonor, playlistCount: 0 }]);
 
