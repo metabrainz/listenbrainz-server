@@ -874,7 +874,8 @@ def get_daily_activity(user_name: str):
 def get_artist_map(user_name: str):
     """
     Get the artist map for user ``user_name``. The artist map shows the number of artists the user has listened to
-    from different countries of the world.
+    from different countries of the world, along with the listen count for each country and the artists from that
+    country.
 
     A sample response from the endpoint may look like:
 
@@ -886,16 +887,38 @@ def get_artist_map(user_name: str):
                 "last_updated": 1592807084,
                 "artist_map": [
                     {
-                        "country": "USA",
-                        "artist_count": 34
+                        "country": "IRL",
+                        "artist_count": 2,
+                        "listen_count": 24,
+                        "artists": [
+                            {
+                                "artist_mbid": "55e6074f-ef78-4ec3-8fff-bd1b8cc8c14a",
+                                "artist_name": "Niall Horan",
+                                "listen_count": 23
+                            },
+                            {
+                                "artist_mbid": "b4691384-50c3-4afd-9988-51d3ec5db65d",
+                                "artist_name": "Hozier",
+                                "listen_count": 1
+                            }
+                        ]
                     },
                     {
-                        "country": "GBR",
-                        "artist_count": 69
-                    },
-                    {
-                        "country": "IND",
-                        "artist_count": 32
+                        "country": "JAM",
+                        "artist_count": 2,
+                        "listen_count": 16,
+                        "artists": [
+                            {
+                                "artist_mbid": "322ef4bc-5b5b-4c0f-8b6f-83f691bb4338",
+                                "artist_name": "Carlton Williams",
+                                "listen_count": 15
+                            },
+                            {
+                                "artist_mbid": "c3da3346-2643-48a7-93cd-011f6834b3d7",
+                                "artist_name": "Sean Paul",
+                                "listen_count": 1
+                            }
+                        ]
                     }
                 ],
                 "range": "all_time",
@@ -903,6 +926,16 @@ def get_artist_map(user_name: str):
                 "user_id": "ishaanshah"
             }
         }
+
+    Each item in ``artist_map`` contains:
+
+    - ``country``: the country code (ISO 3166-1 alpha-3) of the artists
+    - ``artist_count``: the number of artists from that country
+    - ``listen_count``: the total number of listens to artists from that country
+    - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
+      sorted by ``listen_count`` in descending order
+
+    Only artists that have an MBID and a country in MusicBrainz are included in the map.
 
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
@@ -1708,7 +1741,8 @@ def get_sitewide_artist_evolution_activity():
 def get_sitewide_artist_map():
     """
     Get the sitewide artist map. The artist map shows the number of artists listened to by users
-    from different countries of the world.
+    from different countries of the world, along with the listen count for each country and the artists from that
+    country.
 
     A sample response from the endpoint may look like:
 
@@ -1720,30 +1754,61 @@ def get_sitewide_artist_map():
                 "last_updated": 1592807084,
                 "artist_map": [
                     {
-                        "country": "USA",
-                        "artist_count": 34
+                        "country": "IRL",
+                        "artist_count": 2,
+                        "listen_count": 24,
+                        "artists": [
+                            {
+                                "artist_mbid": "55e6074f-ef78-4ec3-8fff-bd1b8cc8c14a",
+                                "artist_name": "Niall Horan",
+                                "listen_count": 23
+                            },
+                            {
+                                "artist_mbid": "b4691384-50c3-4afd-9988-51d3ec5db65d",
+                                "artist_name": "Hozier",
+                                "listen_count": 1
+                            }
+                        ]
                     },
                     {
-                        "country": "GBR",
-                        "artist_count": 69
-                    },
-                    {
-                        "country": "IND",
-                        "artist_count": 32
+                        "country": "JAM",
+                        "artist_count": 2,
+                        "listen_count": 16,
+                        "artists": [
+                            {
+                                "artist_mbid": "322ef4bc-5b5b-4c0f-8b6f-83f691bb4338",
+                                "artist_name": "Carlton Williams",
+                                "listen_count": 15
+                            },
+                            {
+                                "artist_mbid": "c3da3346-2643-48a7-93cd-011f6834b3d7",
+                                "artist_name": "Sean Paul",
+                                "listen_count": 1
+                            }
+                        ]
                     }
                 ],
                 "range": "all_time",
-                "to_ts": 1589155200,
+                "to_ts": 1589155200
             }
         }
+
+    Each item in ``artist_map`` contains:
+
+    - ``country``: the country code (ISO 3166-1 alpha-3) of the artists
+    - ``artist_count``: the number of artists from that country
+    - ``listen_count``: the total number of listens to artists from that country
+    - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
+      sorted by ``listen_count`` in descending order
+
+    Only artists that have an MBID and a country in MusicBrainz are included in the map.
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
         :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
     :type range: ``str``
     :statuscode 200: Successful query, you have data!
-    :statuscode 204: Statistics for the user haven't been calculated, empty response will be returned
+    :statuscode 204: Statistics haven't been calculated, empty response will be returned
     :statuscode 400: Bad request, check ``response['error']`` for more details
-    :statuscode 404: User not found
     :resheader Content-Type: *application/json*
 
     """
