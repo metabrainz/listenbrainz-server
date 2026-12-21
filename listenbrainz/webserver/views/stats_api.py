@@ -935,8 +935,8 @@ def get_artist_map(user_name: str):
     - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
       sorted by ``listen_count`` in descending order
 
-    Only artists that have an MBID and a country in MusicBrainz are included in the map.
-
+    Only the top 1000 artists (by listen count) in the selected range are considered, and of those only
+    artists that have an MBID and a country in MusicBrainz are included in the map.
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
         :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
@@ -1801,7 +1801,8 @@ def get_sitewide_artist_map():
     - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
       sorted by ``listen_count`` in descending order
 
-    Only artists that have an MBID and a country in MusicBrainz are included in the map.
+    Only the top 1000 artists (by listen count) in the selected range are considered, and of those only
+    artists that have an MBID and a country in MusicBrainz are included in the map.
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
         :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
