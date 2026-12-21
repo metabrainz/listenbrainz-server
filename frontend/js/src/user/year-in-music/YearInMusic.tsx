@@ -84,6 +84,7 @@ type YearInMusicLoaderData = {
   genreGraphData: YearInMusicProps["genreGraphData"];
 };
 
+const lastColorYear = 2026;
 const colorSequence = [
   "#307750",
   "#A16551",
@@ -97,15 +98,15 @@ const colorSequence = [
   "#8C4D4D",
   "#8C4D89",
   "#EDCE69",
+  "#75063A",
 ];
 
 export const getYearColors = (year: number) => {
-  const index = (year - 2003) % colorSequence.length;
+  const { length } = colorSequence;
+  const offset = year - lastColorYear - 1;
+  const index = ((offset % length) + length) % length;
 
-  return [
-    colorSequence[index],
-    colorSequence[(index + 1) % colorSequence.length],
-  ];
+  return [colorSequence[(index - 1 + length) % length], colorSequence[index]];
 };
 
 export default function YearInMusic() {
