@@ -132,10 +132,15 @@ def _create_tables(client):
                    f"SELECT * EXCEPT (day), toInt8(1) AS delta FROM {RECOMPUTED}")
 
 
-def _recompute(client, where, parameters=None, external_data=None):
+def _recompute(client, where, parameters=None, external_data=None, fresh=False):
+    """Recount the days matching ``where``. ``fresh`` says the count tables hold nothing for those days yet,
+    as during installation, so no count needs zeroing."""
     def run(query):
+        # The listens being recomputed are stored in key order, so each count query aggregates one user
+        # at a time instead of holding every group of the batch in memory. ClickHouse keeps that order
+        # through the lookup joins from 25.12 on.
         client.command(query, parameters=parameters, external_data=external_data() if external_data else None,
-                       settings={"async_insert": 0})
+                       settings={"async_insert": 0, "optimize_aggregation_in_order": 1})
 
     # Discard any listens left by a failed recomputation before loading the next batch.
     client.command(EMPTY_RECOMPUTED)
@@ -149,10 +154,18 @@ def _recompute(client, where, parameters=None, external_data=None):
             run(f"INSERT INTO {name} {MATCHED_RELEASE_GROUP_LABELS}")
     for name, (table, dimensions) in COUNTS.items():
         keys = _keys(dimensions)
+        version = "toUInt64(toUnixTimestamp64Micro(now64(6)))"
+        if fresh:
+            # Every count is positive. Regrouping with the stored counts would aggregate the whole batch
+            # again, out of order.
+            run(f"""
+                INSERT INTO {name}_counts ({keys}, listen_count, version, deleted)
+                SELECT {keys}, listen_count, {version}, 0 FROM ({_select(table)})
+            """)
+            continue
         run(f"""
             INSERT INTO {name}_counts ({keys}, listen_count, version, deleted)
-            SELECT {keys}, sum(listen_count) AS listen_count, toUInt64(toUnixTimestamp64Micro(now64(6))),
-                   listen_count = 0
+            SELECT {keys}, sum(listen_count) AS listen_count, {version}, listen_count = 0
               FROM (SELECT {keys}, listen_count FROM ({_select(table)})
                     UNION ALL
                     SELECT {keys}, toInt64(0) FROM {name}_counts FINAL WHERE {where})
@@ -270,7 +283,7 @@ def _initialize_stats(client):
     # Count one partition of users at a time, so a recomputation holds only that partition's listens.
     partition = f"intDiv(user_id, {changes.USERS_PER_PARTITION})"
     for (number,) in client.query(f"SELECT DISTINCT {partition} FROM {changes.EVENTS} ORDER BY 1").result_rows:
-        _recompute(client, f"{partition} = {{partition:UInt32}}", parameters={"partition": number})
+        _recompute(client, f"{partition} = {{partition:UInt32}}", parameters={"partition": number}, fresh=True)
     client.command(f"CREATE TABLE IF NOT EXISTS {USER_INGESTIONS.name}_live ({USER_INGESTIONS.columns}) "
                    f"ENGINE = {USER_INGESTIONS.engine}")
     # Later runs recount only events stored from here on.
