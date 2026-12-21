@@ -335,6 +335,8 @@ def album_entity(release_group_mbid: str):
         "caa_id": release_group["release_group"]["caa_id"],
         "caa_release_mbid": release_group["release_group"]["caa_release_mbid"],
         "type": release_group["release_group"].get("type"),
+        # cache entries built before secondary types were added don't have this key
+        "secondary_types": release_group["release_group"].get("secondary_types", []),
         "listening_stats": listening_stats
     }
 

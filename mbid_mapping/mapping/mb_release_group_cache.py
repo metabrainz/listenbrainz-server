@@ -146,6 +146,7 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
             "name": row["release_group_name"],
             "date": date,
             "type": row["type"],
+            "secondary_types": row["secondary_types"] or [],
             "caa_id": row["caa_id"],
             "caa_release_mbid": row["caa_release_mbid"],
             "rels": release_group_rels
@@ -437,6 +438,12 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
                                  , rgca.caa_id
                                  , rgca.caa_release_mbid
                                  , rgpt.name AS type
+                                 , (SELECT array_agg(rgst.name ORDER BY rgst.name)
+                                      FROM musicbrainz.release_group_secondary_type_join rgstj
+                                      JOIN musicbrainz.release_group_secondary_type rgst
+                                        ON rgst.id = rgstj.secondary_type
+                                     WHERE rgstj.release_group = rg.id
+                                   ) AS secondary_types
                                  , rgm.first_release_date_year AS year
                                  , rgm.first_release_date_month AS month
                                  , rgm.first_release_date_day AS day
@@ -463,6 +470,7 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
                                 ON rec_data.release_group_mbid = rg.gid
                               {values_join}
                           GROUP BY rg.gid
+                                 , rg.id
                                  , rg.name
                                  , rg.artist_credit
                                  , ac.name
