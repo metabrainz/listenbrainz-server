@@ -28,7 +28,7 @@ def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
         SELECT user_id, groupArray((period, total))
           FROM (
                 SELECT user_id, {bucket} AS period, sum(listen_count) AS total
-                  FROM hourly_listen_counts
+                  FROM {{hourly_listen_counts:Identifier}}
                  WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
                  GROUP BY user_id, period
                 HAVING total > 0

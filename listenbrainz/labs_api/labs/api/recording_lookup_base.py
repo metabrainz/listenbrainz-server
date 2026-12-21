@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 import abc
-import re
 from abc import ABC
 from contextlib import closing
 from typing import Optional
@@ -10,9 +9,9 @@ import psycopg2
 import psycopg2.extras
 from datasethoster import Query
 from pydantic import BaseModel
-from unidecode import unidecode
 from listenbrainz import config
 from listenbrainz.db import listens as listens_db
+from listenbrainz.db.listen_mapping import RECORDING_LOOKUP_QUERY, normalize_lookup
 
 
 class RecordingLookupBaseOutput(BaseModel):
@@ -57,7 +56,7 @@ class RecordingLookupBaseQuery(Query, ABC):
         lookup_strings = []
         string_index = {}
         for i, param in enumerate(params):
-            cleaned = unidecode(re.sub(r'\W+', '', self.get_lookup_string(param)).lower())
+            cleaned = normalize_lookup(self.get_lookup_string(param))
             if not cleaned:
                 continue
             lookup_strings.append(cleaned)
@@ -66,21 +65,10 @@ class RecordingLookupBaseQuery(Query, ABC):
         if not lookup_strings:
             return []
 
-        lookup_strings = tuple(lookup_strings)
-
         with closing(listens_db.engine.raw_connection()) as conn, \
                 conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as curs:
-            curs.execute(f"""
-                SELECT artist_credit_name
-                     , artist_credit_id
-                     , artist_mbids::TEXT[]
-                     , release_name
-                     , release_mbid
-                     , recording_name
-                     , recording_mbid::TEXT
-                     , combined_lookup
-                  FROM {self.get_table_name()}
-                 WHERE combined_lookup IN %s""", (lookup_strings,))
+            query = RECORDING_LOOKUP_QUERY.format(table=self.get_table_name(), lookup_param="%s")
+            curs.execute(query, (lookup_strings,))
 
             results = []
             while True:

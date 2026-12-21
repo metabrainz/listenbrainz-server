@@ -13,10 +13,45 @@ ClickHouse stats
 Refreshing stats
 ----------------
 
-Wait for the listen import to finish before requesting fresh stats. Each
+The stats jobs read the counts of the maintenance job described below. Each
 command accepts repeated ``--range`` options. Omitting ``--range`` refreshes
-all nine ranges. Each range reads the live aggregate tables. A listen written
+all nine ranges. Each range reads the live count tables. A listen written
 between two range queries can appear in the later result.
+
+Maintenance
+-----------
+
+The writer stores listens and deletions as events (see :doc:`clickhouse-ingestion`).
+The count tables use IDs and labels resolved with the MusicBrainz caches at the
+time of each recount. Days counted before a cache refresh keep their earlier IDs
+until they change again.
+
+Every 30 minutes, cron queues a maintenance job for the ClickHouse query worker.
+To queue one by hand, run:
+
+.. code-block:: console
+
+   $ python manage.py clickhouse maintain_live_stats
+
+The job recomputes the counts of every user day with events stored since its
+previous run from ``listen_stat_events`` and records the day in
+``user_listen_ingestions_live`` for incremental refreshes. A recomputation
+replaces the day's counts, so a failed run is repaired by the next one.
+
+A history deletion hides the user's counts until maintenance recomputes all
+their days and records them for incremental refresh. If recording the days
+fails, the deletion stays pending and the next run retries it even if the
+user never submits another listen.
+
+The first run and the upgrade from live stats schema version 1 to version 2
+build the count and label tables from all stored listens, one user partition
+at a time. Live stats jobs fail until the build completes. Run a single query
+worker, so that maintenance never runs alongside another maintenance job or
+a stats run.
+
+A daily ``trim_live_stats`` job removes listens deleted more than 30 days ago,
+together with their delete rows, and day notifications that no stats range still
+needs.
 
 Incremental refreshes
 ---------------------
@@ -28,18 +63,18 @@ have changed in the requested range. This command updates last month's top artis
 
    $ python manage.py clickhouse artists --range month --incremental
 
-Each accepted insert, correction or deletion records the user, UTC listen day
-and latest submission timestamp in ``user_listen_ingestions``. An ingestion epoch identifies
+Each maintenance run records the user, UTC listen day and latest submission
+timestamp of every recounted day in ``user_listen_ingestions_live``. An ingestion epoch identifies
 changes arriving between stats runs, including backdated listens and submissions
 with the same timestamp. The worker recomputes each selected user's complete
 result for the range.
 
 The worker tracks each stat and range in ClickHouse's ``stats_publications``
 table. The first request builds a complete
-generation, as does a request after a full dump replacement or any change to
+generation, as does a request after the count tables are reinstalled or any change to
 the date window. For example, an ongoing report that now includes another UTC
 day is recomputed for everyone. A completed month can refresh incrementally
-while the job still covers that same month. A full dump swaps in an empty ingestion index.
+while the job still covers that same month.
 An incremental run with no relevant changes and identical range bounds produces
 no result messages. Omit ``--incremental`` for a complete refresh, including
 changes to shared metadata for users who have no new listen activity.

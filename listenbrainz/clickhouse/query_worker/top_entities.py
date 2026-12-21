@@ -1,4 +1,4 @@
-"""Rank per-user entities across calendar ranges using daily signed counts."""
+"""Rank per-user entities across calendar ranges using the live daily counts."""
 from datetime import datetime, time, timedelta
 from functools import cache
 from itertools import groupby
@@ -7,16 +7,16 @@ from operator import itemgetter
 from more_itertools import chunked
 
 from data.stats_range import dates_for_stats_range
-from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_stats
+from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRange, refresh_stats
 
 
-def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental):
+def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
         @cache
         def all_users():
-            users = client.query(f"SELECT DISTINCT user_id FROM {counts.name} ORDER BY user_id").result_rows
+            users = client.query(f"SELECT DISTINCT user_id FROM {{{counts.name}:Identifier}} ORDER BY user_id").result_rows
             return [user_id for (user_id,) in users]
 
         def plan(stats_range):
@@ -32,14 +32,14 @@ def refresh_top_entities(stat, stats_ranges, counts, metadata, rows, incremental
 
         return plan
 
-    yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=metadata)
+    yield from refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental)
 
 
-def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers):
+def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers, labels):
     query = f"""
         WITH counts AS (
             SELECT user_id, {entity_id}, sum(listen_count) AS listens
-              FROM {counts.name}
+              FROM {{{counts.name}:Identifier}}
              WHERE user_id IN {{users:Array(UInt32)}}
                AND day >= {{start:Date}} AND day < {{end:Date}}
              GROUP BY user_id, {entity_id}
@@ -51,11 +51,11 @@ def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_br
         )
         SELECT user_id, listens, total, {fields}
           FROM (SELECT * FROM ranked WHERE position <= 1000) AS top_entities
-          ANY LEFT JOIN stats_labels USING ({entity_id})
+          ANY LEFT JOIN ({labels}) AS labels USING ({entity_id})
          ORDER BY user_id, listens DESC, {tie_breakers}
          LIMIT 1000 BY user_id
     """
-    for batch in chunked(users, 1000):
+    for batch in chunked(users, USERS_PER_QUERY):
         params = {"start": start.date(), "end": end.date(), "users": batch}
         with client.query_rows_stream(query, parameters=params, query_formats={"UUID": "string"}) as rows:
             yield from groupby(rows, itemgetter(0))

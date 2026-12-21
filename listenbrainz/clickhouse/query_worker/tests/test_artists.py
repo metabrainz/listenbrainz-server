@@ -1,9 +1,5 @@
-from unittest.mock import patch
-
 from freezegun import freeze_time
 
-from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
-from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
 from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase
 from listenbrainz.db import couchdb
 
@@ -59,10 +55,12 @@ class ArtistsTestCase(ActivityTestCase):
         with freeze_time("2024-02-10"):
             _, january, _ = self.refresh(["month"])
             self.assertEqual([row["user_id"] for row in january["data"]], [1])
-        delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
-        with freeze_time("2024-02-11"), patch("listenbrainz.clickhouse.query_worker.artists._artist_labels") as labels:
+        metadata_reads = self.finished_queries("Select", "artist_metadata_live")
+        self.assertGreater(metadata_reads, 0)
+        self.delete_listens("user_id = 2")
+        with freeze_time("2024-02-11"):
             self.assertEqual(self.refresh(["month"], incremental=True), [])
-            labels.assert_not_called()
+            self.assertEqual(self.finished_queries("Select", "artist_metadata_live"), metadata_reads)
         with freeze_time("2024-03-01"):
             _, end = self.refresh(["month"], incremental=True)
             self.assertTrue(end["type"].endswith("_end"))
@@ -100,10 +98,12 @@ class ArtistsTestCase(ActivityTestCase):
             (5, '2024-01-01 12:00:00', 'credit', []),
             (5, '2024-01-01 12:00:00', 'credit', ['%s'])
         """ % (MAPPED, MAPPED, UNKNOWN))
+        self.store_listens()
         rows = self.client.query("""
             SELECT artist_id, artist_mbid, sum(listen_count)
-              FROM user_artist_stats_daily
-              JOIN (SELECT artist_id, min(artist_mbid) AS artist_mbid FROM artist_metadata GROUP BY artist_id) AS labels
+              FROM user_artist_stats_daily_live
+              JOIN (SELECT artist_id, min(artist_mbid) AS artist_mbid FROM artist_metadata_live GROUP BY artist_id)
+                   AS labels
              USING (artist_id)
              GROUP BY artist_id, artist_mbid ORDER BY artist_id
         """).result_rows
@@ -119,7 +119,7 @@ class ArtistsTestCase(ActivityTestCase):
                 INSERT INTO listens (user_id, listened_at, artist_name)
                 VALUES ({user_id:UInt32}, '2024-02-01', {name:String})
             """, parameters={"user_id": user_id, "name": name})
-        self.assertEqual(tuple(self.client.query("SELECT * FROM user_artist_stats_daily LIMIT 0").column_names),
+        self.assertEqual(tuple(self.client.query("SELECT * FROM user_artist_stats_daily_live LIMIT 0").column_names),
                          ("user_id", "day", "artist_id", "listen_count"))
         database = self.database_for(self.refresh(["all_time"])[-1])
         for user_id in ("1", "2"):
@@ -143,6 +143,7 @@ class ArtistsTestCase(ActivityTestCase):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at, artist_name) VALUES (1, '2024-02-01', 'Artist')
         """)
-        self.client.command("TRUNCATE TABLE artist_metadata")
+        self.store_listens()
+        self.client.command("TRUNCATE TABLE artist_metadata_live")
         with self.assertRaisesRegex(RuntimeError, "Missing artist metadata"):
             self.refresh(["all_time"])
