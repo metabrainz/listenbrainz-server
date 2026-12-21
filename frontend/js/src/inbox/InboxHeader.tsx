@@ -42,7 +42,7 @@ export default function InboxHeader({
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-link notification-action danger d-inline-flex align-items-center gap-1"
+            className="btn btn-sm btn-link notification-action text-danger d-inline-flex align-items-center gap-1"
             onClick={() => setConfirming(true)}
             disabled={!canClear || clearing}
           >
