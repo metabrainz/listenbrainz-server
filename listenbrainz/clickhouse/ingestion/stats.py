@@ -208,15 +208,21 @@ def maintain(client):
     set_import_state(client, RECOUNTED, started)
 
 
+# A recomputation's queries, and above all the first installation's recount of every partition, can
+# run far longer than the client's default 300 second read timeout. The timeout does not stop the
+# query on the server, so the failed job would leave it running while the next run starts over.
+RECOMPUTE_TIMEOUT = 7200
+
+
 def maintain_live_stats():
     """Query worker job for maintain(). It publishes no results."""
-    with closing(ClickHouseConnection.from_config().connect()) as client:
+    with closing(ClickHouseConnection.from_config().connect(send_receive_timeout=RECOMPUTE_TIMEOUT)) as client:
         maintain(client)
 
 
 def trim_live_stats():
     """Daily query worker job that trims the live listen store and old day notifications."""
-    with closing(ClickHouseConnection.from_config().connect()) as client:
+    with closing(ClickHouseConnection.from_config().connect(send_receive_timeout=RECOMPUTE_TIMEOUT)) as client:
         ensure_stats(client)
         changes.trim(client)
 
