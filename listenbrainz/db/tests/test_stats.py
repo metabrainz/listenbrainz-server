@@ -93,7 +93,7 @@ class StatsDatabaseTestCase(DatabaseTestCase):
                                     ("release_groups", EntityRecord), ("recordings", EntityRecord)):
                 with self.subTest(activity=activity):
                     fixture = f"top_{activity}" if model is EntityRecord else activity
-                    original, spark_start_2, _, spark_start_1, _ = insert_test_stats(
+                    original, _, _, spark_start_1, _ = insert_test_stats(
                         activity, "week", f"user_{fixture}_db_data_for_api_test_week.json"
                     )
                     database = f"clickhouse_{activity}_week_20260101000000000000"
@@ -104,5 +104,5 @@ class StatsDatabaseTestCase(DatabaseTestCase):
                     self.assertEqual(db_stats.get(1, activity, "week", model).from_ts, spark_start_1)
                     app.config["PREFER_CLICKHOUSE_STATS"] = True
                     self.assertEqual(db_stats.get(1, activity, "week", model).from_ts, 100)
-                    self.assertEqual(db_stats.get(2, activity, "week", model).from_ts, spark_start_2)
+                    self.assertIsNone(db_stats.get(2, activity, "week", model))
                     self.assertIsNone(db_stats.get(3, activity, "week", model))
