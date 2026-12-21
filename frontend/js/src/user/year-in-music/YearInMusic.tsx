@@ -666,6 +666,13 @@ export default function YearInMusic() {
         <div className="section">
           {userShareBar}
           <div className="closing-remarks">
+            <p className="bold mb-5">
+              ListenBrainz is a non-profit and relies on your generous donations
+              to pay for its running costs.
+              <br />
+              If you like what we do, please consider supporting us through{" "}
+              <Link to="/donate">a donation.</Link>
+            </p>
             <div
               className="overlay-image-container mb-5"
               style={{ width: "50px", height: "50px" }}
