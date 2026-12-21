@@ -204,6 +204,45 @@ class APITestCase(ListenAPIIntegrationTestCase):
         response = self.client.get(url)
         self.assert404(response)
 
+    def test_get_listens_paging_with_shared_timestamps(self):
+        """ Paging with max_ts returns every listen, even when listens share a timestamp (LB-522) """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            listen = json.load(f)['payload'][0]
+        del listen['track_metadata']['additional_info']['recording_msid']
+
+        timestamps = [1400000000, 1400000100, 1400000100, 1400000100, 1400000200]
+        payload = {'listen_type': 'import', 'payload': []}
+        for i, ts in enumerate(timestamps):
+            item = json.loads(json.dumps(listen))
+            item['listened_at'] = ts
+            item['track_metadata']['track_name'] = f'Track {i}'
+            payload['payload'].append(item)
+
+        user = db_user.get_or_create(self.db_conn, 1, 'test_shared_timestamps')
+        response = self.send_data(payload, user, wait_for_writer=True)
+        self.assert200(response)
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=user['musicbrainz_id'])
+        self.wait_for_query_to_have_items(url, len(timestamps))
+
+        response = self.client.get(url, query_string={'count': 2})
+        self.assert200(response)
+        first_page = response.json['payload']['listens']
+        self.assertEqual([l['listened_at'] for l in first_page], [1400000200, 1400000100, 1400000100, 1400000100])
+        self.assertEqual(response.json['payload']['count'], 4)
+
+        seen = []
+        query = {'count': 1}
+        while True:
+            response = self.client.get(url, query_string=query)
+            self.assert200(response)
+            listens = response.json['payload']['listens']
+            if not listens:
+                break
+            seen.extend(l['track_metadata']['track_name'] for l in listens)
+            query = {'count': 1, 'max_ts': listens[-1]['listened_at']}
+        self.assertCountEqual(seen, [f'Track {i}' for i in range(len(timestamps))])
+
     def test_get_listens_order(self):
         """ Test to make sure that the api sends listens in valid order.
         """

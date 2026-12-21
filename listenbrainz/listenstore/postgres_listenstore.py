@@ -263,6 +263,23 @@ class PostgresListenStore:
             ))
         return listens
 
+    @staticmethod
+    def _complete_last_timestamp(connection, user_id: int, rows, tie_order: str):
+        """ Replace the listens at the last timestamp of a full page with every listen the user has at that
+            timestamp, so that paging from that timestamp does not skip any of them.
+        """
+        last_listened_at = rows[-1].listened_at
+        query = LISTEN_COLUMNS_QUERY + """
+                  FROM listen
+                 WHERE user_id = :user_id
+                   AND listened_at = :listened_at
+              ORDER BY recording_msid """ + tie_order
+        same_timestamp = connection.execute(
+            sqlalchemy.text(query),
+            {"user_id": user_id, "listened_at": last_listened_at}
+        ).fetchall()
+        return [row for row in rows if row.listened_at != last_listened_at] + same_timestamp
+
     def fetch_listens(
         self,
         user: Dict,
@@ -278,10 +295,15 @@ class PostgresListenStore:
 
             If neither from_ts nor to_ts is provided, the latest listens for the user are returned.
 
+            Listens can share a timestamp, and callers page by passing the timestamp of the last listen they
+            received. So if a page fills up partway through a run of listens with the same timestamp, the rest
+            of that run is returned as well, and the result can hold more than ``limit`` listens. Listens with
+            the same timestamp are ordered by recording_msid.
+
             from_ts: seconds since epoch, in float. if specified, listens will be returned in ascending order. otherwise
                 listens will be returned in descending order
             to_ts: seconds since epoch, in float
-            limit: the maximum number of items to return
+            limit: the number of items to return, exceeded only to finish the last timestamp
         """
         if from_ts and to_ts and from_ts >= to_ts:
             raise ValueError("from_ts should be less than to_ts")
@@ -296,10 +318,13 @@ class PostgresListenStore:
         if to_ts is not None:
             filters.append("listened_at < :to_ts")
 
+        # The final listens are reversed for ascending queries, so sort ties the opposite way here to
+        # return them by recording_msid in both directions.
+        tie_order = "DESC" if order == ORDER_ASC else "ASC"
         query = LISTEN_COLUMNS_QUERY + """
                   FROM listen
                  WHERE """ + " AND ".join(filters) + """
-              ORDER BY listened_at """ + ORDER_TEXT[order] + " LIMIT :limit"
+              ORDER BY listened_at """ + ORDER_TEXT[order] + ", recording_msid " + tie_order + " LIMIT :limit"
 
         t0 = time.monotonic()
 
@@ -308,6 +333,8 @@ class PostgresListenStore:
                 sqlalchemy.text(query),
                 {"user_id": user["id"], "from_ts": from_ts, "to_ts": to_ts, "limit": limit}
             ).fetchall()
+            if limit and len(rows) == limit:
+                rows = self._complete_last_timestamp(connection, user["id"], rows, tie_order)
             listens = self._listens_from_rows(connection, rows, {user["id"]: user["musicbrainz_id"]})
 
         fetch_listens_time = time.monotonic() - t0
