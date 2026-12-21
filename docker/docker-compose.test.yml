@@ -8,7 +8,7 @@ volumes:
 services:
 
   clickhouse:
-    image: clickhouse/clickhouse-server:25.3
+    image: clickhouse/clickhouse-server:26.3
     environment:
       CLICKHOUSE_USER: listenbrainz
       CLICKHOUSE_PASSWORD: listenbrainz
