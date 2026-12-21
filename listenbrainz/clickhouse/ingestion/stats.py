@@ -55,10 +55,14 @@ RECOMPUTED = "listen_stat_recompute"
 EMPTY_RECOMPUTED = f"TRUNCATE TABLE {RECOMPUTED} SETTINGS max_table_size_to_drop = 0"
 
 
+RELEASE_GROUP_LOOKUP = "release_group_lookup_live"
+RELEASE_CACHES = ("release_metadata_cache", "release_group_metadata_cache")
+
+
 def _select(table):
     """The table's query over the listens being recomputed, with the current caches."""
     return table.select.format(source="live_listens", artist_lookup="artist_lookup_live",
-                               release_group_lookup="release_group_lookup_live")
+                               release_group_lookup=RELEASE_GROUP_LOOKUP)
 
 
 # Each count table: the table it serves as and the key under which a recomputation replaces a count.
@@ -215,6 +219,7 @@ def _server_time(client):
 def maintain(client):
     """Install the stats tables if needed and recount what changed since the previous run."""
     ensure_stats(client)
+    _refresh_release_group_lookup(client)
     started = _server_time(client)
     _recount_days(client, get_import_state(client, RECOUNTED) - OVERLAP)
     _apply_history_cutoffs(client)
@@ -251,11 +256,31 @@ def _create_lookups(client):
         SELECT artist_mbid AS mbid, toNullable(artist_id) AS mb_artist_id, toNullable(artist_name) AS canonical_name
           FROM artist_metadata_cache
     """)
-    client.command("""
-        CREATE VIEW IF NOT EXISTS release_group_lookup_live AS
-        SELECT release_mbid, toNullable(release_group_mbid) AS group_mbid, notEmpty(title) AS has_title
+    _refresh_release_group_lookup(client)
+
+
+def _refresh_release_group_lookup(client):
+    """Rebuild the release group of each cached release if a release cache changed since the last build.
+
+    The lookup is a Join table: ClickHouse keeps its hash table in memory, so a recomputation joins it
+    without joining the caches and hashing their releases again. Replacing it is atomic.
+    """
+    # Any insert, replacement, truncation or merge of a cache changes the names or times of its parts.
+    caches = client.query("""
+        SELECT sipHash64(arraySort(groupArray((table, name, modification_time)))) FROM system.parts
+         WHERE database = currentDatabase() AND active AND table IN {caches:Array(String)}
+    """, parameters={"caches": list(RELEASE_CACHES)}).first_row[0]
+    if caches == get_import_state(client, RELEASE_GROUP_LOOKUP):
+        return
+    # Also replaces the view that served as the lookup before.
+    client.command(f"""
+        CREATE OR REPLACE TABLE {RELEASE_GROUP_LOOKUP} (release_mbid UUID, group_mbid Nullable(UUID), has_title Bool)
+        ENGINE = Join(ANY, LEFT, release_mbid) AS
+        SELECT release_mbid, toNullable(release_group_mbid), notEmpty(title)
           FROM release_metadata_cache INNER JOIN release_group_metadata_cache USING (release_group_mbid)
     """)
+    # A cache changed during the build changes the parts again, so the next run rebuilds.
+    set_import_state(client, RELEASE_GROUP_LOOKUP, caches)
 
 
 def _initialize_stats(client):
