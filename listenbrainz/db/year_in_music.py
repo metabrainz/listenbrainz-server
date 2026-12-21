@@ -38,7 +38,7 @@ from listenbrainz.db.user_timeline_event import create_user_notification_event
 # total_listen_count
 
 LAST_FM_FOUNDING_YEAR = 2002
-MAX_YEAR_IN_MUSIC_YEAR = 2025
+MAX_YEAR_IN_MUSIC_YEAR = 2026
 
 
 def get(user_id, year: int, legacy: bool = False):
@@ -266,7 +266,7 @@ def notify_yim_users(db_conn, listens_conn, year):
     with open("/static/img/year-in-music/yim-email-header.png", "rb") as img:
         logo = img.read()
 
-    if year not in [2021, 2022, 2023, 2024, 2025]:
+    if year not in [2021, 2022, 2023, 2024, 2025, 2026]:
         return None
 
     table = "statistics.year_in_music_" + str(year)

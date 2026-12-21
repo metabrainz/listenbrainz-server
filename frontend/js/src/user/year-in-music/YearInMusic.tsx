@@ -40,7 +40,7 @@ import Loader from "../../components/Loader";
 import YIMArtistEvolution from "./components/YIMArtistEvolution";
 import YIMGenreActivity from "./components/YIMGenreActivity";
 
-export const LATEST_YEAR_IN_MUSIC_YEAR = 2025;
+export const LATEST_YEAR_IN_MUSIC_YEAR = 2026;
 
 export type YearInMusicProps = {
   user: ListenBrainzUser;

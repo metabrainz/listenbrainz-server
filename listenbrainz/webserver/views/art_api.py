@@ -689,7 +689,7 @@ def _cover_art_yim_overview(user_name, stats, year, options, styles):
 @art_api_bp.get("/year-in-music/<int:year>/<mb_username:user_name>")
 @crossdomain
 @ratelimit()
-def cover_art_yim(user_name, year: int = 2025):
+def cover_art_yim(user_name, year: int = 2026):
     """ Create shareable SVG images using Year In Music stats
     
     :param year: The selected year for which to create the Year In Music cover art.

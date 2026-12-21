@@ -1770,7 +1770,7 @@ def get_sitewide_artist_map():
 @stats_api_bp.get("/user/<mb_username:user_name>/year-in-music/<int:year>")
 @crossdomain
 @ratelimit()
-def year_in_music(user_name: str, year: int = 2025):
+def year_in_music(user_name: str, year: int = 2026):
     """
     Get the Year in Music data for specific user. It returns a JSON object containing all calculated Year in Music
     statistics for the specified user and year.
