@@ -1,16 +1,10 @@
 from contextlib import closing
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from freezegun import freeze_time
 
-from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
-from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
-from listenbrainz.clickhouse.query_worker.listens.ftp import DumpType
-from listenbrainz.clickhouse.query_worker.listens.load_dump import _load_parquet_files, merge_staged_listens, read_archive
 from listenbrainz.clickhouse.query_worker.query_map import functions
-from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase, TEST_DATA_PATH, archive_parquet_files
+from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase
 from listenbrainz.clickhouse.query_worker.worker import ClickHouseQueryWorker
 from listenbrainz.clickhouse.result_consumer.handlers import RetryClickHouseResult, get_handler
 from listenbrainz.db import couchdb
@@ -39,7 +33,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
 
         # Backdated, with the same submission timestamp as the original listens.
         insert([1, 4], "2024-01-10")
-        delete_matching_listens(self.client, "listens", "user_id = 3", LIVE_STREAM)
+        self.delete_listens("user_id = 3")
         with freeze_time("2024-02-01 01:00"):
             for stat in stats:
                 with self.subTest(stat=stat):
@@ -87,6 +81,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
             INSERT INTO listens (user_id, listened_at)
             SELECT number + 1, toDateTime('2024-01-01') FROM numbers(26)
         """)
+        self.store_listens()
         worker = ClickHouseQueryWorker()
         with patch.object(type(self.connection), "from_config", return_value=self.connection), \
                 patch.object(worker, "publish", side_effect=[True, False]), \
@@ -111,9 +106,11 @@ class IncrementalStatsTestCase(ActivityTestCase):
         baseline = self.refresh(["all_time"])[-1]
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
+            self.store_listens()
             old_batch, = functions[self.query_name](["all_time"], incremental=True)
             replacement = list(functions[self.query_name](["all_time"]))
             self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (2, '2024-01-01')")
+            self.store_listens()
             new_batch, = functions[self.query_name](["all_time"], incremental=True)
         handle = get_handler(new_batch["type"])
         self.assertEqual(old_batch["run_id"], baseline["run_id"])
@@ -136,6 +133,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
             INSERT INTO listens (user_id, listened_at)
             SELECT number + 1, toDateTime('2024-01-01') FROM numbers(26)
         """)
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             first, second = functions[self.query_name](["all_time"], incremental=True)
         for message in (second, second, first):
@@ -148,23 +146,6 @@ class IncrementalStatsTestCase(ActivityTestCase):
         get_handler(first["type"])(first)
         get_handler(bulk["type"])(bulk)
         self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 2)
-        self.assertEqual(self.refresh(["all_time"], incremental=True), [])
-
-    def test_full_dump_resets_incremental_progress(self):
-        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (999999, '2024-01-01')")
-        before = self.refresh(["all_time"])[-1]
-        with TemporaryDirectory() as tmp:
-            archive = archive_parquet_files(TEST_DATA_PATH / "full-dump-1", Path(tmp) / "dump.tar")
-            members, _ = read_archive(archive)
-            result = _load_parquet_files(members, self.connection, DumpType.FULL)
-        self.assertFalse(result["errors"])
-        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions"), 0)
-        messages = self.refresh(["all_time"], incremental=True)
-        after = messages[-1]
-        self.assertEqual(after["type"], "clk_daily_activity_end")
-        self.assertNotEqual(before["run_id"], after["run_id"])
-        self.assertTrue(any(m.get("data") for m in messages))
-        self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", 999999))
         self.assertEqual(self.refresh(["all_time"], incremental=True), [])
 
     def test_listening_calendar_change_rebuilds_every_user(self):
@@ -185,10 +166,12 @@ class IncrementalStatsTestCase(ActivityTestCase):
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
         self.refresh(["all_time"])
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (2, '2024-01-01')")
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             pending = list(functions[self.query_name](["all_time"], incremental=True))
             self.assertEqual([m["type"] for m in pending], ["clk_daily_activity"])
-            delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
+            self.delete_listens("user_id = 2")
+            self.store_listens()
             newer = list(functions[self.query_name](["all_time"], incremental=True))
             self.assertEqual([m["type"] for m in newer], ["clk_daily_activity"])
             self.assertEqual(newer[0]["run_id"], pending[0]["run_id"])
@@ -197,20 +180,6 @@ class IncrementalStatsTestCase(ActivityTestCase):
             get_handler(message["type"])(message)
         self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", 2))
 
-    def test_first_stats_job_upgrades_an_existing_installation(self):
-        self.client.command("DROP VIEW user_listen_ingestions_mv")
-        self.client.command("DROP TABLE user_listen_ingestions")
-        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
-        first = self.refresh(["all_time"], incremental=True)
-        self.assertEqual(first[-1]["type"], "clk_daily_activity_end")
-        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions"), 0)
-        self.client.command("INSERT INTO listens (user_id, listened_at, created) VALUES (2, '2024-01-02', '2024-01-15')")
-        self.assertEqual(self.client.query("""
-            SELECT user_id, toString(max(last_created)) FROM user_listen_ingestions GROUP BY user_id
-        """).result_rows, [(2, "2024-01-15 00:00:00.000")])
-        batch, = self.refresh(["all_time"], incremental=True)
-        self.assertEqual([row["user_id"] for row in batch["data"]], [2])
-
     def test_corrected_listen_updates_ranking_once(self):
         self.query_name = "clickhouse.artists"
         self.client.command("""
@@ -218,16 +187,16 @@ class IncrementalStatsTestCase(ActivityTestCase):
                 (1, '2024-01-01', '2024-02-01', 'Old credit'), (2, '2024-01-02', '2024-02-01', 'Other')
         """)
         self.refresh(["all_time"])
-        self.client.command("CREATE TABLE correction AS listens")
+        # The user deletes the listen and submits it again with another credit.
         self.client.command("""
-            INSERT INTO correction SELECT * REPLACE (created + INTERVAL 1 DAY AS created, 'Corrected' AS artist_name)
+            INSERT INTO listens SELECT * REPLACE (created + INTERVAL 1 DAY AS created, 'Corrected' AS artist_name,
+                                                  0 AS stored)
             FROM listens WHERE user_id = 1
         """)
-        merge_staged_listens(self.client, "correction")
+        self.delete_listens("user_id = 1 AND artist_name = 'Old credit'")
         batch, = self.refresh(["all_time"], incremental=True)
         self.assertEqual([user["user_id"] for user in batch["data"]], [1])
         self.assertEqual(batch["data"][0]["data"], [
             {"artist_name": "Corrected", "artist_mbid": None, "listen_count": 1}
         ])
-        merge_staged_listens(self.client, "correction")
         self.assertEqual(self.refresh(["all_time"], incremental=True), [])

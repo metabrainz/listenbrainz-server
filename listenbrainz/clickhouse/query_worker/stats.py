@@ -1,18 +1,20 @@
 """Publish full per-user stats or changes since the last publication for a range."""
 from collections.abc import Callable, Iterable
-from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 
 from more_itertools import chunked, peekable
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS, USER_INGESTIONS
+from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import HOURLY_COUNTS
 from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client
 from listenbrainz.clickhouse.query_worker.listens.import_state import start_stats_epoch
 
 
 BATCH_SIZE = 25
+# Users whose stats one query computes. Each query pays a fixed cost to read the counts, so fewer, larger
+# queries finish sooner.
+USERS_PER_QUERY = 5000
 
 
 @dataclass
@@ -25,7 +27,7 @@ class StatsRange:
 
 def _changed_users(client, previous_epoch, epoch, window):
     users = client.query("""
-        SELECT DISTINCT user_id FROM user_listen_ingestions
+        SELECT DISTINCT user_id FROM {user_listen_ingestions:Identifier}
          WHERE epoch >= {after:UInt64} AND epoch < {through:UInt64}
            AND day >= {start:Date} AND day < {end:Date}
          ORDER BY user_id
@@ -34,7 +36,7 @@ def _changed_users(client, previous_epoch, epoch, window):
 
 
 def _incremental_rows(window, users):
-    for batch in chunked(users, 1000):
+    for batch in chunked(users, USERS_PER_QUERY):
         missing = set(batch)
         for row in window.rows(batch):
             missing.remove(row["user_id"])
@@ -93,7 +95,7 @@ def _range_messages(window, users, progress):
     yield {**message, "type": f"clk_{stat}_end"}
 
 
-def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metadata=nullcontext):
+def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental):
     ranges = ALLOWED_STATISTICS_RANGE if stats_ranges is None else stats_ranges
     if not ranges or any(r not in ALLOWED_STATISTICS_RANGE for r in ranges):
         raise ValueError(f"Invalid {stat} ranges: {ranges}")
@@ -109,23 +111,22 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental, metad
         # New listen changes belong to the next incremental refresh.
         epoch = start_stats_epoch(client)
         generation = f"{as_of:%Y%m%d%H%M%S%f}-{epoch:020d}"
-        source = client.query("""
+        source = client.query(f"""
             SELECT toString(uuid) FROM system.tables WHERE database = currentDatabase()
-               AND name IN ({counts:String}, {ingestions:String}) ORDER BY name
-        """, parameters={"counts": counts.name, "ingestions": USER_INGESTIONS.name}).result_rows
+               AND name IN ({{{counts.name}:String}}, {{user_listen_ingestions:String}}) ORDER BY name
+        """).result_rows
         source = [uuid for (uuid,) in source]
         plan = prepare_ranges(client, as_of)
         pending = peekable(_pending_ranges(client, stat, ranges, plan, source, epoch, generation, incremental))
         if not pending:
             return
-        with metadata(client):
-            for window, users, progress in pending:
-                if users is None:
-                    # An interrupted bulk publication must be rebuilt before applying more deltas.
-                    _save_progress(client, progress, published=False)
-                yield from _range_messages(window, users, progress)
-                # The publisher resumes this generator only after RabbitMQ accepts each message.
-                _save_progress(client, progress, published=True)
+        for window, users, progress in pending:
+            if users is None:
+                # An interrupted bulk publication must be rebuilt before applying more deltas.
+                _save_progress(client, progress, published=False)
+            yield from _range_messages(window, users, progress)
+            # The publisher resumes this generator only after RabbitMQ accepts each message.
+            _save_progress(client, progress, published=True)
 
 
 def refresh_activity(stat, stats_ranges, query_range, incremental):
