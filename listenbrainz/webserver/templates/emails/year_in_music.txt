@@ -1,19 +1,19 @@
 {{user_name}}, your ListenBrainz Year in Music is now available.
 
-The Year in Music report summarises your listening throughout the year of {{year}}. Check out your
-highlights, statistics, most active days of the week, and more! 
-
-New this year: you can now navigate through the years and go on a trip down memory lane.
-You get the same stats and playlists for every year you have data for in ListenBrainz,
-available at any time for when you're feeling nostalgic.
+The Year in Music report summarises your listening throughout the year of {{year}}.
+Check out your highlights, top stats, daily activity, favorite genres, new albums and more!
 
 Meanwhile, jam along with the new playlists that we've generated for you based on your listens.
-See what you discovered throughout the year and what gems you missed out on based on users with similar tastes.
+See what you discovered this year and what gems you missed out on based on users with similar tastes.
 
-Don't forget you can share images of your stats, with the #yearinmusic hashtag.
-We will be re-posting the hashtag on our channels (links are at the bottom of the email),
-come check out what music everyone's been listening to in the past year.
+Share images of your stats with the #YearInMusic hashtag and we will be re-posting them on our channels
+(links at the bottom of the email).
+Come check out what everyone's been listening to.
 
-Thanks for being part of this community.
+ListenBrainz is a non-profit and relies on your generous donations to pay for its running costs.
+If you like what we do, please consider supporting us through a donation.
 
-Wishing you a restful {{year + 1}}, from the ListenBrainz team.
+Thank you for being part of this community, and welcome to everyone who joined us this year!
+We wanted to thank you for your support and your patience in this year of technical difficulties, sudden growth and general strife.
+
+Wishing you a joyful 2027, from the ListenBrainz team.

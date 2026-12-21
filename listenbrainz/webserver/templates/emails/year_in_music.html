@@ -10,15 +10,15 @@
       href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;500&display=swap"
     />
 
-    <title>Your Year in Music {{year}} report</title>
-    <meta property="og:title" content="Your Year in Music {{year}} report" />
+    <title>Your Year in Music 2026 report</title>
+    <meta property="og:title" content="Your Year in Music 2026 report" />
 
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
     <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <style type="text/css">
       body {
-        background: linear-gradient(to right, #447d87, #8c4d89),
+        background: linear-gradient(to right, #EDCE69, #75063A),
           url("data:image/svg+xml,%3Csvg viewBox='0 0 398 398' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='5.77' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
         background-blend-mode: multiply;
         background-attachment: fixed;
@@ -29,7 +29,7 @@
         word-wrap: break-word;
       }
       table {
-        background: linear-gradient(to right, #447d87, #8c4d89),
+        background: linear-gradient(to right, #EDCE69, #75063A),
           url("data:image/svg+xml,%3Csvg viewBox='0 0 398 398' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='5.77' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
         background-blend-mode: multiply;
         background-attachment: fixed;
@@ -90,7 +90,7 @@
                     />
                     <table
                       style="
-                        min-width: min(100%, 520px);
+                        width: min(100%, 520px);
                         background: rgba(0, 0, 0, 0.25);
                         color: #f1f2e1;
                         font-size: 16px;
@@ -105,8 +105,8 @@
                       <tr>
                         <td>
                           <p>
-                            {{ user_name }}, your ListenBrainz Year in Music is
-                            now available:
+                            {{ user_name }}, your Year in Music 2026 is
+                            waiting for you:
                           </p>
                           <a
                             style="
@@ -118,7 +118,7 @@
                               display: inline-block;
                               text-decoration: none;
                             "
-                            href="{{ link_to_year_in_music }}"
+                            href="https://www.listenbrainz.org/my/year-in-music/"
                           >
                             Click here
                           </a>
@@ -138,42 +138,38 @@
                       "
                     >
                       <p style="padding-bottom: 14px;">
-                        The Year in Music report summarises your listening
-                        habits throughout {{ year }}.<br />Check out your
-                        highlights, top statistics, most active day of the week,
+                        Your Year in Music summarises your listening
+                        habits throughout 2026.<br />Check out your
+                        highlights, top stats, daily activity,
                         favorite genres, new albums and more!
-                      </p>
-                      <p style="padding-bottom: 14px;">
-                        New this year: you can now navigate through the years
-                        and go on a trip down memory lane. You get the same
-                        stats and playlists for every year you have data for in
-                        ListenBrainz, available at any time for when you're
-                        feeling nostalgic.
                       </p>
                       <p style="padding-bottom: 14px;">
                         Meanwhile, jam along with the new playlists that we've
                         generated for you based on your listens. See what you
-                        discovered throughout the year and what gems you missed
+                        discovered this year and what gems you missed
                         out on based on users with similar tastes.
                       </p>
                       <p>
-                        Don't forget you can share images of your stats, with
+                        Share images of your stats with
                         the
                         <b
-                          ><a href="https://mastodon.social/tags/yearinmusic"
-                            >#yearinmusic</a
-                          ></b
+                        ><a href="https://mastodon.social/tags/yearinmusic"
+                        >#YearInMusic</a
+                        ></b
                         >
-                        hashtag.
-                        <br />
-                        We will be re-posting the hashtag on our channels (links
-                        are at the bottom of the email), come check out what
-                        music everyone's been listening to in the past year.
-                      </p>
+                        hashtag and we will be re-posting them on our channels (links
+                        at the bottom of the email).
+                        <br/>Come check out what everyone's been listening to.
+                    </p>
+                    <p >
+                        ListenBrainz is a non-profit and relies on your generous donations to pay for its running costs.
+                        If you like what we do, please consider supporting us
+                        through <a href="https://listenbrainz.org/donate/">a donation.</a>
+                    </p>
                     </div>
                     <table
-                      style="
-                        min-width: min(100%, 520px);
+                    style="
+                        width: min(100%, 520px);
                         padding: 1.5em;
                         margin: 0 auto;
                         background: rgba(0, 0, 0, 0.25);
@@ -182,29 +178,31 @@
                         border-top-left-radius: 0;
                         border-top-right-radius: 0;
                         font-size: 16px;
-                      "
+                        "
                     >
-                      <tr>
+                    <tr>
                         <td>
-                          <p>
-                            Thanks for being part of this community.
+                          <p style="margin: 0 1.5em;">
+                            Thank you for being part of this community, and welcome to everyone
+                            who joined us this year!
                             <br />
-                            Wishing you a restful {{year + 1}}, from the
+                            <!-- We know this year wasn't ideal and our growth outpaced our capacity,
+                            and we appreciate your support and your patience. -->
+                            We wanted to thank you for your support and your patience in this year
+                            of technical difficulties, sudden growth and general strife.
+                            <br />
+                            <br />
+                            Wishing you a joyful 2027, from the
                             ListenBrainz team.
                           </p>
-                          <p style="margin-top: 2em; font-size: 12px;">
-                            <a href="https://listenbrainz.org"
-                              >listenbrainz.org</a
-                            >
-                          </p>
-                          <p style="font-size: 12px;">
+                          <p style="font-size: 12px; margin-top: 1.5em;">
                             To discuss, share and feedback:
-                            <a href="https://mastodon.social/@metabrainz"
+                            <a href="https://mastodon.social/@listenbrainz"
                               >Mastodon</a
                             >
                             |
                             <a
-                              href="https://bsky.app/profile/metabrainz.bsky.social"
+                              href="https://bsky.app/profile/listenbrainz.org"
                               >Bluesky</a
                             >
                             |
@@ -215,6 +213,11 @@
                             <a
                               href="https://community.metabrainz.org/c/listenbrainz/18"
                               >forums</a
+                            >
+                        </p>
+                          <p style="font-size: 12px;">
+                            <a href="https://listenbrainz.org"
+                            >listenbrainz.org</a
                             >
                           </p>
                         </td>
