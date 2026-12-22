@@ -295,6 +295,10 @@
       }
     }
 
+    .btn-link.text-danger {
+      color: var(--bs-danger-text-emphasis) !important;
+    }
+
     // TIDAL's black mark disappears against the dark page surface.
     .btn-link.brand-tidal {
       color: #fff !important;

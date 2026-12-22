@@ -289,6 +289,7 @@ body {
 
   .nav.nav-tabs {
     display: flex;
+    height: $secondary-nav-height;
     padding-right: 4rem; // clear of the notification bell
     background-color: $nav-tabs-background-color;
     white-space: nowrap;
@@ -383,6 +384,9 @@ body {
       margin-top: calc(-#{$tabs-height} - 10px);
     }
 
+    .nav.nav-tabs {
+      height: auto;
+    }
     .nav.nav-tabs > li {
       > a,
       &.username > * {
