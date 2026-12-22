@@ -847,9 +847,9 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
 
-                # pass 0 as score value
-        response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_recording_msid",
-                                                       recording_msid=rec_msid_1),
+        # pass 0 as score value
+        response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_recording_mbid",
+                                                       recording_mbid=rec_mbid_1),
                                    query_string={"score": 0})
         self.assert400(response)
         self.assertEqual(response.json["error"], "Score can have a value of 1 or -1.")
