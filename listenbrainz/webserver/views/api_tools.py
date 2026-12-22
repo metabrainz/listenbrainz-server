@@ -322,7 +322,8 @@ def validate_duration_field(listen, key, max_value):
             if value > max_value:
                 raise ListenValidationError(f"Value for {key} is too large, max permitted value is {max_value}", listen)
             additional_info[key] = value
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
+            # OverflowError: int() of an infinite float, e.g. "inf" or "1e400"
             raise ListenValidationError(f"Value for {key} is invalid, should be a positive integer.", listen)
 
 
@@ -513,7 +514,8 @@ def _parse_datetime_arg(name, default=None):
     if value is not None:
         try:
             return datetime.fromtimestamp(int(value), timezone.utc)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError, OSError):
+            # OverflowError / OSError: timestamps beyond what the platform's time_t can hold
             raise APIBadRequest("Incorrect %s timestamp argument: %s" % (name, value))
     else:
         return default

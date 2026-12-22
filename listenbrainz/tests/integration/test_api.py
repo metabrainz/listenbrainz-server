@@ -90,6 +90,13 @@ class APITestCase(ListenAPIIntegrationTestCase):
             url, query_string={'max_ts': '1400000000', 'min_ts': '1500000000'})
         self.assert400(response)
 
+    def test_get_listens_ts_out_of_range(self):
+        """A timestamp too large for the platform should give HTTP 400, not 500"""
+        url = self.custom_url_for('api_v1.get_listens',
+                                  user_name=self.user['musicbrainz_id'])
+        response = self.client.get(url, query_string={'max_ts': '99999999999999999999'})
+        self.assert400(response)
+
     @patch("listenbrainz.webserver.listenstore_connection.store", None)
     def test_get_listens_store_unavailable(self):
         """Check that an error message is returned if the listenstore is unavailable"""
@@ -842,6 +849,18 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(response.json['code'], 400)
         self.assertEqual('Value for duration_played_ms is invalid, should be a positive integer.',
                          response.json['error'])
+
+    def test_infinite_duration(self):
+        """ An infinite duration such as "inf" or "1e400" should give HTTP 400, not 500 """
+        with open(self.path_to_data_file('valid_duration.json'), 'r') as f:
+            payload = json.load(f)
+        payload["payload"][0]["track_metadata"]["additional_info"].pop("duration_ms", None)
+        for duration in ["inf", "1e400"]:
+            payload["payload"][0]["track_metadata"]["additional_info"]["duration"] = duration
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual('Value for duration is invalid, should be a positive integer.',
+                             response.json['error'])
 
     def test_valid_duration(self):
         """ Test for valid submission in which a listen contains a valid duration_ms field
