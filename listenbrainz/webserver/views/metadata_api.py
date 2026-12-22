@@ -19,7 +19,7 @@ from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APIServiceUnavailable
 from listenbrainz.webserver.utils import parse_boolean_arg
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, validate_auth_header, MAX_ITEMS_PER_GET
+from listenbrainz.webserver.views.api_tools import get_json_object, is_valid_uuid, validate_auth_header, MAX_ITEMS_PER_GET
 
 metadata_bp = Blueprint('metadata', __name__)
 
@@ -176,9 +176,7 @@ def metadata_recording_post():
     :statuscode 200: you have data!
     :statuscode 400: invalid recording_mbid arguments
     """
-    data = request.json
-    if not isinstance(data, dict):
-        raise APIBadRequest("Request body must be a JSON object.")
+    data = get_json_object()
 
     incs = parse_incs(data.get("inc"))
 
@@ -445,9 +443,7 @@ def get_mbid_mapping_post():
     # Require a valid auth header for this endpoint
     _ = validate_auth_header()
 
-    data = request.json
-    if not isinstance(data, dict):
-        raise APIBadRequest("Request body must be a JSON object.")
+    data = get_json_object()
 
     recordings = data.get("recordings")
     if not isinstance(recordings, list) or not recordings:
@@ -525,9 +521,7 @@ def submit_manual_mapping():
     """
     user = validate_auth_header()
 
-    data = request.json
-    if not isinstance(data, dict):
-        raise APIBadRequest("Request body must be a JSON object.")
+    data = get_json_object()
 
     recording_msid = data.get("recording_msid")
     recording_mbid = data.get("recording_mbid")

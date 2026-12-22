@@ -1793,6 +1793,23 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["error"], "Request body must be a JSON object.")
 
+    def test_metadata_recording_post_invalid_body(self):
+        """ Test that POST /1/metadata/recording/ returns 400 for non-object, malformed, or empty bodies. """
+        invalid_bodies = (
+            ("[1]", "Request body must be a JSON object."),
+            ("{", "Invalid JSON document submitted."),
+            ("", "Invalid JSON document submitted."),
+        )
+        for body, expected_error in invalid_bodies:
+            with self.subTest(body=body):
+                response = self.client.post(
+                    self.custom_url_for("metadata.metadata_recording_post"),
+                    data=body,
+                    content_type="application/json",
+                )
+                self.assert400(response)
+                self.assertEqual(response.json["error"], expected_error)
+
     def test_metadata_recording_post_null_mbids(self):
         """ Test that POST /1/metadata/recording/ returns 400 when recording_mbids is null."""
         response = self.client.post(

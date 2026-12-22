@@ -275,6 +275,17 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["code"], 400)
 
+    def test_recording_feedback_null_body(self):
+        """ Test that POST /1/feedback/recording-feedback returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("feedback_api_v1.recording_feedback"),
+            data=json.dumps(None),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
     def test_recording_msid_feedback_update_score(self):
         """
         Test to check that score gets updated when a user changes feedback score for a recording_msid
@@ -1913,3 +1924,13 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assertEqual(fb_data["total_count"], 1)
         self.assertEqual(fb_data["feedback"][0]["recording_mbid"], GOOD_MBID)
 
+    def test_import_feedback_null_body(self):
+        """ Test that POST /1/feedback/import returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("feedback_api_v1.import_feedback"),
+            data=json.dumps(None),
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
