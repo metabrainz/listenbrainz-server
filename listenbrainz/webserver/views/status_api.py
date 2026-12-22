@@ -48,12 +48,12 @@ def get_dump_info():
         {
             "id": 1,
             "timestamp": "20190625-165900",
-            "ts": 1561481940,
+            "created_ts": 1561481940,
             "dump_type": "full"
         }
 
     The ``timestamp`` field contains the dump creation time in
-    YYYYMMDD-HHMMSS format. The ``ts`` field contains the dump
+    YYYYMMDD-HHMMSS format. The ``created_ts`` field contains the dump
     creation time as a Unix timestamp in seconds.
 
     The ``dump_type`` field indicates whether the dump is full
@@ -87,7 +87,7 @@ def get_dump_info():
     return jsonify({
         "id": dump["id"],
         "timestamp": _convert_timestamp_to_string_dump_format(dump["created"]),
-        "ts": int(dump["created"].timestamp()),
+        "created_ts": int(dump["created"].timestamp()),
         "dump_type": dump["dump_type"],
     })
 
