@@ -232,6 +232,13 @@ class SynapseTaskEventsTestCase(test_synapse_publish.SynapsePublishTestBase):
         failed_import("failed")
         self.producer.publish.assert_not_called()
 
+        # The import completed and the user was told, so a later failure of the task is not reported to them.
+        import_id = failed_import("completed")
+        self.producer.publish.assert_not_called()
+        status = self.db_conn.execute(text("SELECT metadata->>'status' FROM user_data_import WHERE id = :id"),
+                                      {"id": import_id}).scalar()
+        self.assertEqual(status, "completed")
+
     def test_export_completed(self):
         export_id = user_data_export.request_user_data_export(self.db_conn, self.user["id"])["export_id"]
         export_user(self.db_conn, self.listens_conn, self.user["id"], {"export_id": export_id})

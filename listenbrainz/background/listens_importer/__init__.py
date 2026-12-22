@@ -61,10 +61,13 @@ def import_failed(db_conn, task_row):
         text("SELECT file_path, service, metadata->>'status' AS status FROM user_data_import WHERE id = :import_id"),
         {"import_id": import_id},
     ).first()
-    update_import_task(db_conn, import_id, status="failed", progress="Import failed, please try again.")
     # The user cancelled the import and its row was deleted, so don't notify them.
     if row is None:
         return
+    # The listens were all imported and the user was told, so a later failure doesn't undo that.
+    if row.status == "completed":
+        return
+    update_import_task(db_conn, import_id, status="failed", progress="Import failed, please try again.")
     # If the import marked itself failed, the user was already notified. Only notify them here if the worker died.
     if row.status != "failed":
         synapse_client.publish_listens_import(task_row.user_id, import_id, row.service, "failed",

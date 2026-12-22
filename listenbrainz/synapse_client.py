@@ -221,22 +221,24 @@ def publish_listens_import(user_id: int, import_id: int, service: str, outcome: 
 
 
 @_best_effort
-def publish_data_export(user_id: int, export_id: int, outcome: str, expires_at: int | None = None) -> None:
+def publish_data_export(user_id: int, export_id: int, outcome: str, reason: str | None = None,
+                        expires_at: int | None = None) -> None:
     payload: DataExportEvent = {"subject_id": str(export_id), "outcome": outcome,
                                 "url": f"{_root_url()}/settings/export/"}
-    if outcome == "failed":
-        payload["reason"] = "internal_error"
+    if reason:
+        payload["reason"] = reason
     if expires_at is not None:
         payload["expires_at"] = expires_at
     _publish_task("data_export", user_id, payload)
 
 
 @_best_effort
-def publish_listens_delete(user_id: int, task_id: int, outcome: str) -> None:
+def publish_listens_delete(user_id: int, task_id: int, outcome: str, reason: str | None = None) -> None:
     payload: ListensDeleteEvent = {"subject_id": str(task_id), "outcome": outcome}
+    if reason:
+        payload["reason"] = reason
     # Only a failed delete gets a link, to the page where the user can try again.
     if outcome == "failed":
-        payload["reason"] = "internal_error"
         payload["url"] = f"{_root_url()}/settings/delete-listens/"
     _publish_task("listens_delete", user_id, payload)
 

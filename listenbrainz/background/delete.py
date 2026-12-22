@@ -47,7 +47,7 @@ def delete_user_task(db_conn, listens_conn, task_row):
 
 
 def delete_listens_failed(db_conn, task_row):
-    synapse_client.publish_listens_delete(task_row.user_id, task_row.id, "failed")
+    synapse_client.publish_listens_delete(task_row.user_id, task_row.id, "failed", reason="internal_error")
 
 
 @task("delete_listens", threads=2, max_attempts=DELETE_MAX_ATTEMPTS, timeout=timedelta(minutes=30),

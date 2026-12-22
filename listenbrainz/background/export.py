@@ -261,7 +261,8 @@ def export_info_for_user(export_id, db_conn, tmp_dir, user):
 
 def export_failed(db_conn, task_row):
     if mark_export_failed(db_conn, task_row.metadata["export_id"]):
-        synapse_client.publish_data_export(task_row.user_id, task_row.metadata["export_id"], "failed")
+        synapse_client.publish_data_export(task_row.user_id, task_row.metadata["export_id"], "failed",
+                                          reason="internal_error")
 
 
 @task("export_all_user_data", threads=2, max_attempts=3, timeout=timedelta(hours=6), on_failed=export_failed)
