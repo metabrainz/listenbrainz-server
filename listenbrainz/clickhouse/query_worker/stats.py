@@ -91,7 +91,8 @@ def _pending_ranges(client, stat, counts, ranges, plan, source, epoch, generatio
                    AND {end} AND end_day <= {{end_day:Date}}
             """, parameters=progress).result_rows
             if previous:
-                previous_epoch, progress["run_id"], previous_end = previous[0]
+                # The stat and range are the table's key, so at most one row survives FINAL.
+                (previous_epoch, progress["run_id"], previous_end), = previous
                 users = _changed_users(client, previous_epoch, epoch, window)
                 if previous_end < window.end_day:
                     # The new days may already have been counted. Pending history deletions hide

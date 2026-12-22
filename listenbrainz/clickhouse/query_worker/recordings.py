@@ -43,7 +43,9 @@ def _recording_rows(client, users, start, end):
         invalid = 0
         for (_, total, plays, title, mbid, credit, mbids, album, release,
              matched, artists, caa, cover) in records:
-            if not credit:  # Spark drops ranked entries that fail RecordingRecord's artist name check.
+            # TODO: Spark drops ranked entries that fail RecordingRecord's artist name check, so these
+            # stats do too, for parity. Revisit whether recordings without an artist name should be kept.
+            if not credit:
                 invalid += 1
                 continue
             data.append({"listen_count": plays, "track_name": title, "recording_mbid": mbid,
