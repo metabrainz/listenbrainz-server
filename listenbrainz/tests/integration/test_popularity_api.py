@@ -14,16 +14,34 @@ RELEASE_MBID = "66666666-6666-6666-6666-666666666666"
 
 COUNT_ENTITIES = ("recording", "artist", "release", "release_group")
 TOP_ENTITIES = ("recording", "release_group")
+POPULARITY_TABLES = tuple(
+    f"{prefix}{entity}"
+    for entity in COUNT_ENTITIES
+    for prefix in ("", "mlhd_")
+) + tuple(
+    f"{prefix}{entity}"
+    for entity in TOP_ENTITIES
+    for prefix in ("top_", "mlhd_top_")
+)
 
 
 class PopularityAPITestCase(ListenAPIIntegrationTestCase):
 
+    def _clear_popularity_tables(self, curs):
+        for table_name in POPULARITY_TABLES:
+            curs.execute(
+                SQL("DELETE FROM {table}").format(
+                    table=Identifier("popularity", table_name)
+                )
+            )
+
     def setUp(self):
         super().setUp()
         self.auth_headers = {"Authorization": f"Token {self.user['auth_token']}"}
-        self._created_tables = []
 
         with self.listens_conn.connection.cursor() as curs:
+            self._clear_popularity_tables(curs)
+
             for entity in COUNT_ENTITIES:
                 mbid_col = f"{entity}_mbid"
                 for prefix, rows in (
@@ -31,21 +49,6 @@ class PopularityAPITestCase(ListenAPIIntegrationTestCase):
                     ("mlhd_", [(BOTH_MBID, 100, 20), (MLHD_ONLY_MBID, 50, 5)]),
                 ):
                     table_name = f"{prefix}{entity}"
-                    self._created_tables.append(table_name)
-                    curs.execute(
-                        SQL("DROP TABLE IF EXISTS {table}").format(
-                            table=Identifier("popularity", table_name)
-                        )
-                    )
-                    curs.execute(
-                        SQL(
-                            "CREATE TABLE {table} ({mbid_col} UUID NOT NULL, "
-                            "total_listen_count INTEGER NOT NULL, total_user_count INTEGER NOT NULL)"
-                        ).format(
-                            table=Identifier("popularity", table_name),
-                            mbid_col=Identifier(mbid_col),
-                        )
-                    )
                     execute_values(
                         curs,
                         SQL(
@@ -76,21 +79,6 @@ class PopularityAPITestCase(ListenAPIIntegrationTestCase):
                     ),
                 ):
                     table_name = f"{prefix}{entity}"
-                    self._created_tables.append(table_name)
-                    curs.execute(
-                        SQL("DROP TABLE IF EXISTS {table}").format(
-                            table=Identifier("popularity", table_name)
-                        )
-                    )
-                    curs.execute(
-                        SQL(
-                            "CREATE TABLE {table} (artist_mbid UUID NOT NULL, {mbid_col} UUID NOT NULL, "
-                            "total_listen_count INTEGER NOT NULL, total_user_count INTEGER NOT NULL)"
-                        ).format(
-                            table=Identifier("popularity", table_name),
-                            mbid_col=Identifier(mbid_col),
-                        )
-                    )
                     execute_values(
                         curs,
                         SQL(
@@ -106,12 +94,7 @@ class PopularityAPITestCase(ListenAPIIntegrationTestCase):
 
     def tearDown(self):
         with self.listens_conn.connection.cursor() as curs:
-            for table_name in self._created_tables:
-                curs.execute(
-                    SQL("DROP TABLE IF EXISTS {table}").format(
-                        table=Identifier("popularity", table_name)
-                    )
-                )
+            self._clear_popularity_tables(curs)
         self.listens_conn.connection.commit()
         super().tearDown()
 
