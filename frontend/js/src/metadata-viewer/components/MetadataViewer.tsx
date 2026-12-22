@@ -69,8 +69,13 @@ export default function MetadataViewer(props: MetadataViewerProps) {
   const { auth_token, name: username } = currentUser;
 
   const recordingMBID = getNowPlayingRecordingMBID(recordingData, playingNow);
-  const [currentListenFeedback, setCurrentListenFeedback] = React.useState(0);
+  const [confirmedFeedback, setConfirmedFeedback] = React.useState(0);
+  const [pendingFeedback, setPendingFeedback] = React.useState<
+    ListenFeedBack
+  >();
+  const currentListenFeedback = pendingFeedback ?? confirmedFeedback;
   const feedbackRequest = React.useRef(0);
+  const confirmedRequest = React.useRef(0);
   const [selectedAccordion, setSelectedAccordion] = React.useState("recording");
   const albumArtRef = React.useRef<HTMLImageElement>(null);
   const [albumArtPalette, setAlbumArtPalette] = React.useState<Palette>();
@@ -93,13 +98,16 @@ export default function MetadataViewer(props: MetadataViewerProps) {
   React.useEffect(() => {
     feedbackRequest.current += 1;
     const request = feedbackRequest.current;
-    setCurrentListenFeedback(0);
+    confirmedRequest.current = request;
+    setConfirmedFeedback(0);
+    setPendingFeedback(undefined);
     if (!recordingMBID) return;
 
     getFeedbackForUserForRecordings(username, [recordingMBID])
       .then((result) => {
-        if (request === feedbackRequest.current) {
-          setCurrentListenFeedback(result?.feedback?.[0]?.score ?? 0);
+        // A late read is still a valid fallback until a write succeeds.
+        if (request === confirmedRequest.current) {
+          setConfirmedFeedback(result?.feedback?.[0]?.score ?? 0);
         }
       })
       // eslint-disable-next-line no-console
@@ -109,18 +117,23 @@ export default function MetadataViewer(props: MetadataViewerProps) {
   const submitFeedbackCallback = async (score: ListenFeedBack) => {
     if (!auth_token || !recordingMBID) return;
 
-    // A pending read or an earlier failed submission must not undo this click.
     feedbackRequest.current += 1;
     const request = feedbackRequest.current;
-    setCurrentListenFeedback(score);
+    setPendingFeedback(score);
     try {
       await submitFeedback(auth_token, score, undefined, recordingMBID);
-    } catch (error) {
-      if (request === feedbackRequest.current) {
-        setCurrentListenFeedback(currentListenFeedback);
+      // Keep the most recent successful click, even if a later click fails.
+      if (request > confirmedRequest.current) {
+        confirmedRequest.current = request;
+        setConfirmedFeedback(score);
       }
+    } catch (error) {
       // eslint-disable-next-line no-console
       console.error(error);
+    } finally {
+      if (request === feedbackRequest.current) {
+        setPendingFeedback(undefined);
+      }
     }
   };
 
