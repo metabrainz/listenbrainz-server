@@ -9,12 +9,18 @@ import { Chip } from "@nivo/tooltip";
 import { scaleThreshold } from "d3-scale";
 import { schemeOranges } from "d3-scale-chromatic";
 import { format } from "d3-format";
-import { debounce, isFinite, isUndefined, maxBy } from "lodash";
+import { clamp, debounce, isFinite, isUndefined, maxBy } from "lodash";
 import * as React from "react";
 import { useMediaQuery } from "react-responsive";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { IconProp } from "@fortawesome/fontawesome-svg-core";
-import { faHeadphones, faPlayCircle } from "@fortawesome/free-solid-svg-icons";
+import {
+  faHeadphones,
+  faPlayCircle,
+  faSearchMinus,
+  faSearchPlus,
+  faUndo,
+} from "@fortawesome/free-solid-svg-icons";
 import { Link } from "react-router";
 import * as worldCountries from "../data/world_countries.json";
 import GlobalAppContext from "../../../utils/GlobalAppContext";
@@ -76,6 +82,28 @@ const legends = {
 
 const tooltipWidth = 250;
 
+const maxZoom = 8;
+// Pointer movement in pixels below which a press is a click and not a drag
+const dragThreshold = 5;
+
+// x and y are how far the map was dragged, as a fraction of the container size
+// at zoom 1. Changing only the zoom keeps the same point in the center.
+type MapView = { zoom: number; x: number; y: number };
+const initialView: MapView = { zoom: 1, x: 0, y: 0 };
+
+// Don't let users zoom too far or drag the map out of sight
+const limitView = (view: MapView, container: DOMRect): MapView => {
+  const zoom = clamp(view.zoom, 1, maxZoom);
+  const maxX = (1 - 1 / zoom) / 2;
+  // The map is half as tall as it is wide, but its container can be taller
+  const maxY = (maxX * container.width) / 2 / container.height;
+  return {
+    zoom,
+    x: clamp(view.x, -maxX, maxX),
+    y: clamp(view.y, -maxY, maxY),
+  };
+};
+
 export default function CustomChoropleth(props: ChoroplethProps) {
   const [tooltipPosition, setTooltipPosition] = useState([0, 0]);
   const [selectedCountry, setSelectedCountry] = useState<CountryFeature>();
@@ -115,6 +143,55 @@ export default function CustomChoropleth(props: ChoroplethProps) {
       debouncedResizeHandler.cancel();
     };
   }, []);
+
+  const [mapView, setMapView] = useState(initialView);
+  const isZoomedIn = mapView.zoom > 1;
+  const dragPosition = useRef<{ x: number; y: number } | null>(null);
+  const isDragging = useRef(false);
+
+  const zoomBy = (factor: number) => {
+    const container = refContainer.current!.getBoundingClientRect();
+    setMapView((view) =>
+      limitView({ ...view, zoom: view.zoom * factor }, container)
+    );
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    isDragging.current = false;
+    if (!isZoomedIn || !event.isPrimary || event.button !== 0) return;
+    // The tooltip and the zoom controls are buttons on top of the map
+    if (!(event.target as Element).closest("button")) {
+      dragPosition.current = { x: event.clientX, y: event.clientY };
+    }
+  };
+
+  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragPosition.current || !event.isPrimary) return;
+    const deltaX = event.clientX - dragPosition.current.x;
+    const deltaY = event.clientY - dragPosition.current.y;
+    if (!isDragging.current) {
+      if (Math.hypot(deltaX, deltaY) < dragThreshold) return;
+      isDragging.current = true;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      setSelectedCountry(undefined);
+    }
+    dragPosition.current = { x: event.clientX, y: event.clientY };
+    const container = event.currentTarget.getBoundingClientRect();
+    setMapView((view) =>
+      limitView(
+        {
+          zoom: view.zoom,
+          x: view.x + deltaX / container.width / view.zoom,
+          y: view.y + deltaY / container.height / view.zoom,
+        },
+        container
+      )
+    );
+  };
+
+  const stopDragging = () => {
+    dragPosition.current = null;
+  };
 
   const isMobile = useMediaQuery({ maxWidth: 767 });
 
@@ -161,6 +238,8 @@ export default function CustomChoropleth(props: ChoroplethProps) {
         };
       })}
       {...(isMobile ? legends.mobile : legends.desktop)}
+      // Countries can be behind the legend when zoomed in
+      itemBackground={isZoomedIn ? nivoTheme.background : undefined}
     />
   );
 
@@ -358,6 +437,8 @@ export default function CustomChoropleth(props: ChoroplethProps) {
 
   const showTooltipFromEvent: ChoroplethEventHandler = useCallback(
     (feature: CountryFeature, event: React.MouseEvent<HTMLElement>) => {
+      // Browsers can send a click at the end of a drag
+      if (isDragging.current) return;
       // Cancel other events, such as our handleClickOutside defined above
       event.preventDefault();
       // relative mouse position
@@ -382,6 +463,15 @@ export default function CustomChoropleth(props: ChoroplethProps) {
       ref={refContainer}
       className="stats-full-width-graph user-artist-map"
       data-testid="Choropleth"
+      style={
+        isZoomedIn
+          ? { cursor: "grab", touchAction: "none", userSelect: "none" }
+          : undefined
+      }
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={stopDragging}
+      onPointerLeave={stopDragging}
     >
       <ResponsiveChoropleth
         data={data}
@@ -406,9 +496,12 @@ export default function CustomChoropleth(props: ChoroplethProps) {
         onClick={showTooltipFromEvent}
         unknownColor={theme === "light" ? "#f7f7f7" : "var(--lb-surface-muted)"}
         label={(feature: CountryFeature) => feature.properties.name}
-        projectionScale={containerWidth / 5.5}
+        projectionScale={(containerWidth / 5.5) * mapView.zoom}
         projectionType="naturalEarth1"
-        projectionTranslation={[0.5, 0.53]}
+        projectionTranslation={[
+          0.5 + mapView.zoom * mapView.x,
+          0.5 + mapView.zoom * (0.03 + mapView.y),
+        ]}
         borderWidth={0.5}
         borderColor="var(--lb-map-border)"
         // The typescript definition file for Choropleth is incomplete, so disable typescript
@@ -416,6 +509,39 @@ export default function CustomChoropleth(props: ChoroplethProps) {
         // @ts-ignore
         layers={["features", customLegend]}
       />
+      <div
+        className="btn-group-vertical btn-group-sm position-absolute top-0 end-0"
+        // Year in Music styles set a minimum height on children of the map
+        style={{ minHeight: 0, background: nivoTheme.background }}
+      >
+        <button
+          type="button"
+          onClick={() => zoomBy(2)}
+          disabled={mapView.zoom === maxZoom}
+          className="btn btn-outline-primary"
+          title="Zoom in"
+        >
+          <FontAwesomeIcon icon={faSearchPlus as IconProp} />
+        </button>
+        <button
+          type="button"
+          onClick={() => zoomBy(1 / 2)}
+          disabled={!isZoomedIn}
+          className="btn btn-outline-primary"
+          title="Zoom out"
+        >
+          <FontAwesomeIcon icon={faSearchMinus as IconProp} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setMapView(initialView)}
+          disabled={!isZoomedIn}
+          className="btn btn-outline-primary"
+          title="Reset zoom"
+        >
+          <FontAwesomeIcon icon={faUndo as IconProp} />
+        </button>
+      </div>
       {selectedCountry && (
         <div
           style={{
