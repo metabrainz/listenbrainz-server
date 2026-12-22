@@ -188,7 +188,7 @@ def get_listens(user_name):
     :param max_ts: If you specify a ``max_ts`` timestamp, listens with listened_at less than (but not including) this value will be returned.
     :param min_ts: If you specify a ``min_ts`` timestamp, listens with listened_at greater than (but not including) this value will be returned.
     :param count: Optional, number of listens to return. Default: :data:`~webserver.views.api.DEFAULT_ITEMS_PER_GET` . Max: :data:`~webserver.views.api.MAX_ITEMS_PER_GET`.
-        May be exceeded to include every listen sharing the last returned timestamp.
+        May be exceeded to include every listen sharing the timestamp at the pagination boundary.
     :statuscode 200: Yay, you have data!
     :statuscode 404: The requested user was not found.
     :resheader Content-Type: *application/json*
