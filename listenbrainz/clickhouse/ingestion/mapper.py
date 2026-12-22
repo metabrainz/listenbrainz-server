@@ -122,7 +122,9 @@ class LiveListenMapper(ConsumerMixin):
         if mapped:
             # A confirm timeout is a connection error to ConsumerMixin, which
             # reconnects so RabbitMQ redelivers the batch.
-            publish_confirmed(Producer(deliveries[0][0].channel), self.target, orjson.dumps(mapped))
+            # Each delivery is a (message, listens) pair, and all arrive on the consumer's channel.
+            first_message, _ = deliveries[0]
+            publish_confirmed(Producer(first_message.channel), self.target, orjson.dumps(mapped))
         for message, _ in valid:
             message.ack()
         self.progress.add(deliveries=len(valid), listens=sum(len(listens) for _, listens in valid),
