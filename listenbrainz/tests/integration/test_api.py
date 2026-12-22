@@ -13,6 +13,7 @@ import listenbrainz.db.user as db_user
 from listenbrainz.db import listens as listens_db
 import listenbrainz.db.user_relationship as db_user_relationship
 from data.model.external_service import ExternalServiceType
+from listenbrainz.listenstore.postgres_listenstore import ListenStoreException, RecordingDeletionInProgress
 from listenbrainz.listenstore.utils import delete_listens
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver import redis_connection, listenstore_connection
@@ -1641,6 +1642,30 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(
             response.json["error"], "invalid recording_msid: Recording MSID format invalid.")
 
+    def test_delete_recording_listens_invalid_requests(self):
+        url = self.custom_url_for("api_v1.delete_recording_listens")
+        headers = {"Authorization": f"Token {self.user['auth_token']}"}
+        msid = "2cfad207-3f55-4aec-8120-86cf66e34d59"
+        self.assert401(self.client.post(url, json={"recording_msid": msid}, headers={"Authorization": "Token invalidtoken"}))
+
+        # a request meant for /delete-listen must not delete every listen of the song
+        for data in (
+            {"listened_at": 1486449409, "recording_msid": msid},
+            {"recording_mbid": msid, "recording_msid": msid},
+            {},
+            [msid],
+        ):
+            response = self.client.post(url, json=data, headers=headers)
+            self.assert400(response)
+            self.assertEqual(
+                response.json["error"],
+                "JSON document must contain exactly one key, either recording_mbid or recording_msid.")
+
+        for recording_id in ("invalid", None, 1):
+            response = self.client.post(url, json={"recording_mbid": recording_id}, headers=headers)
+            self.assert400(response)
+            self.assertEqual(response.json["error"], f"{recording_id}: recording_mbid format invalid.")
+
     def test_followers_returns_the_followers_of_a_user(self):
         r = self.client.post(self.follow_user_url, headers=self.follow_user_headers)
         self.assert200(r)
@@ -1924,6 +1949,37 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
         # Cache invalidation forces a fresh fetch from the listens DB, where the listen is deleted.
         self.mock_fetch_listens.assert_called_once()
         self.assertEqual(response.json["payload"]["listens"], [])
+
+    def test_get_listens_caching_recording_deletion(self):
+        headers = {"Authorization": f"Token {self.user['auth_token']}"}
+        response = self.client.post(
+            self.custom_url_for("api_v1.submit_listen"),
+            json={"listen_type": "import", "payload": [
+                {**self.test_listen, "listened_at": self.test_listen["listened_at"] - offset} for offset in range(3)
+            ]},
+            headers=headers,
+        )
+        self.assert200(response)
+        self.wait_for_writer()
+
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=3)
+        data = {"recording_msid": response.json["payload"]["listens"][0]["recording_msid"]}
+        user_cache_key = f"user_listens_cache:{self.user['id']}"
+        self.assertEqual(len(cache.smembers(user_cache_key)), 1)
+
+        delete_url = self.custom_url_for("api_v1.delete_recording_listens")
+        for error, status_code in ((RecordingDeletionInProgress, 429), (ListenStoreException, 503)):
+            with patch.object(listenstore_connection.store, "delete_recording_listens", side_effect=error):
+                self.assertStatus(self.client.post(delete_url, json=data, headers=headers), status_code)
+
+        response = self.client.post(delete_url, json=data, headers=headers)
+        self.assert200(response)
+        self.assertEqual(response.json, {"status": "ok", "count": 3})
+        self.assertEqual(cache.smembers(user_cache_key), set())
+
+        delete_listens()
+        self.assertEqual(self.client.get(url).json["payload"]["listens"], [])
 
     def test_get_listens_caching_manual_mapping(self):
         response = self.client.post(

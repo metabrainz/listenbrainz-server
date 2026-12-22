@@ -1,5 +1,6 @@
 import logging
 import random
+import uuid
 from datetime import datetime, timedelta, timezone
 from time import time
 
@@ -13,7 +14,8 @@ from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 from listenbrainz.listen import Listen
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT, \
-    PostgresListenStore, REDIS_TOTAL_LISTEN_COUNT, EPOCH
+    PostgresListenStore, REDIS_TOTAL_LISTEN_COUNT, EPOCH, DELETE_RECORDING_LISTENS_ADVISORY_LOCK, \
+    RecordingDeletionInProgress
 from listenbrainz.listenstore.utils import add_missing_to_listen_users_metadata, delete_listens
 from listenbrainz.webserver import create_app
 
@@ -354,6 +356,105 @@ class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
         with listens_db.engine.connect() as connection:
             self.assertEqual(connection.execute(text("SELECT count(*) FROM listen")).scalar(), 4)
             self.assertEqual(connection.execute(text("SELECT status FROM listen_delete_metadata")).scalar(), "complete")
+
+    def _insert_song_listens(self, user, listens):
+        """ Insert (listened_at, recording_msid, submitted recording mbid) tuples as listens of the user """
+        self.logstore.insert([
+            Listen(
+                user_id=user["id"],
+                user_name=user["musicbrainz_id"],
+                timestamp=datetime.fromtimestamp(listened_at, timezone.utc),
+                recording_msid=recording_msid,
+                data={
+                    "artist_name": "Portishead",
+                    "track_name": "Strangers",
+                    "additional_info": {"recording_mbid": submitted_mbid} if submitted_mbid else {},
+                },
+            ) for listened_at, recording_msid, submitted_mbid in listens
+        ])
+
+    def _get_listened_at(self, user):
+        return sorted(listen.ts_since_epoch for listen in self.logstore.fetch_listens(user=user))
+
+    def _refresh_top_manual_mappings(self):
+        with listens_db.engine.begin() as connection:
+            connection.execute(text("REFRESH MATERIALIZED VIEW mapping.mbid_manual_mapping_top"))
+
+    def test_delete_recording_listens_by_mbid(self):
+        """ Deletes the listens that are shown as linked to the recording, whichever way they were linked """
+        song, other_song = "2f3d422f-8890-41a1-9762-fbe16f107c31", "2cfad207-3f55-4aec-8120-86cf66e34d59"
+        unmapped, user_mapped, mapped, top_mapped, mapped_to_other_song = (str(uuid.uuid4()) for _ in range(5))
+        other_user = db_user.get_or_create(self.db_conn, 2, "other_test_user")
+
+        # the view outlives the test because resetting the listens database does not refresh it
+        self.addCleanup(self._refresh_top_manual_mappings)
+        with listens_db.engine.begin() as connection:
+            connection.execute(
+                text("INSERT INTO mapping.mbid_mapping (recording_msid, recording_mbid, match_type)"
+                     " VALUES (:msid, :mbid, 'exact_match')"),
+                [
+                    {"msid": user_mapped, "mbid": other_song},
+                    {"msid": mapped, "mbid": song},
+                    {"msid": mapped_to_other_song, "mbid": other_song},
+                ]
+            )
+            connection.execute(
+                text("INSERT INTO mapping.mbid_manual_mapping (recording_msid, recording_mbid, user_id)"
+                     " VALUES (:msid, :mbid, :user_id)"),
+                [
+                    {"msid": user_mapped, "mbid": song, "user_id": self.testuser_id},
+                    {"msid": mapped_to_other_song, "mbid": song, "user_id": other_user["id"]},
+                    *({"msid": top_mapped, "mbid": song, "user_id": user_id} for user_id in (1001, 1002, 1003)),
+                ]
+            )
+        self._refresh_top_manual_mappings()
+
+        self._insert_song_listens(self.testuser, [
+            (1400000000, unmapped, song),
+            (1400000001, user_mapped, None),
+            (1400000002, mapped, None),
+            (1400000003, mapped, None),
+            (1400000004, top_mapped, None),
+            # these are linked to another recording or not linked at all
+            (1400000005, mapped, other_song),
+            (1400000006, mapped_to_other_song, None),
+            (1400000007, unmapped, None),
+        ])
+        self._insert_song_listens(other_user, [(1400000002, mapped, None)])
+
+        self.assertEqual(self.logstore.delete_recording_listens(self.testuser_id, recording_mbid=song), 5)
+        delete_listens()
+
+        self.assertEqual(self._get_listened_at(self.testuser), [1400000005, 1400000006, 1400000007])
+        self.assertEqual(self._get_listen_count(self.testuser_id), 3)
+        self.assertEqual(self._get_listened_at(other_user), [1400000002])
+
+    def test_delete_recording_listens_by_msid_queues_each_listen_once(self):
+        msid, other_msid = str(uuid.uuid4()), str(uuid.uuid4())
+        listens = [(1400000000, msid, None), (1400000001, msid, None)]
+        self._insert_song_listens(self.testuser, [*listens, (1400000002, other_msid, None)])
+        self.logstore.delete_listen(datetime.fromtimestamp(1400000000, timezone.utc), self.testuser_id, msid)
+
+        self.assertEqual(self.logstore.delete_recording_listens(self.testuser_id, recording_msid=msid), 1)
+        self.assertEqual(self.logstore.delete_recording_listens(self.testuser_id, recording_msid=msid), 0)
+        delete_listens()
+        self.assertEqual(self._get_listened_at(self.testuser), [1400000002])
+
+        # listens that are submitted again after the deletion can be deleted again
+        self._insert_song_listens(self.testuser, listens)
+        self.assertEqual(self.logstore.delete_recording_listens(self.testuser_id, recording_msid=msid), 2)
+
+    def test_delete_recording_listens_rejects_parallel_requests_of_a_user(self):
+        msid = str(uuid.uuid4())
+        self._insert_song_listens(self.testuser, [(1400000000, msid, None)])
+        with listens_db.engine.begin() as connection:
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key, :user_id)"),
+                {"lock_key": DELETE_RECORDING_LISTENS_ADVISORY_LOCK, "user_id": self.testuser_id}
+            )
+            with self.assertRaises(RecordingDeletionInProgress):
+                self.logstore.delete_recording_listens(self.testuser_id, recording_msid=msid)
+        self.assertEqual(self.logstore.delete_recording_listens(self.testuser_id, recording_msid=msid), 1)
 
     def _get_listen_count(self, user_id):
         with listens_db.engine.connect() as connection:
