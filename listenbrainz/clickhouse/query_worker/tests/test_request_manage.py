@@ -40,6 +40,7 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
         self.assertEqual(claimed, [
             ("clickhouse.maintain_live_stats", {}),
             ("clickhouse.artists", refresh),
+            ("clickhouse.artist_map", refresh),
             ("clickhouse.release_groups", refresh),
             ("clickhouse.recordings", refresh),
             ("clickhouse.daily_activity", refresh),

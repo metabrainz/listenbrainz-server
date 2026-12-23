@@ -922,6 +922,7 @@ def get_artist_map(user_name: str):
                     }
                 ],
                 "range": "all_time",
+                "source": "clickhouse",
                 "to_ts": 1589155200,
                 "user_id": "ishaanshah"
             }
@@ -959,6 +960,7 @@ def get_artist_map(user_name: str):
             "from_ts": stats.from_ts,
             "to_ts": stats.to_ts,
             "last_updated": stats.last_updated,
+            "source": stats.source,
             "artist_map": [x.dict() for x in stats.data.__root__]
         }
     })

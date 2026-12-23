@@ -89,7 +89,8 @@ class StatsDatabaseTestCase(DatabaseTestCase):
         app = create_app()
         with app.app_context():
             for activity, model in (("daily_activity", DailyActivityRecord),
-                                    ("listening_activity", ListeningActivityRecord), ("artists", EntityRecord),
+                                    ("listening_activity", ListeningActivityRecord),
+                                    ("artist_map", UserArtistMapRecord), ("artists", EntityRecord),
                                     ("release_groups", EntityRecord), ("recordings", EntityRecord)):
                 with self.subTest(activity=activity):
                     fixture = f"top_{activity}" if model is EntityRecord else activity
