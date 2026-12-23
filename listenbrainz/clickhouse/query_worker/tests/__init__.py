@@ -13,8 +13,9 @@ import clickhouse_connect
 import pyarrow.parquet as pq
 import requests
 from flask import Flask
+from sqlalchemy import create_engine
 
-from listenbrainz import config
+from listenbrainz import config, db
 from listenbrainz.clickhouse.ingestion import changes, stats
 from listenbrainz.clickhouse.ingestion.storage import ensure_ingestion_schema
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
@@ -76,6 +77,23 @@ class ClickHouseTestCase(unittest.TestCase):
         if self.mb_artists:
             self.set_artist_cache(self.mb_artists)
         self.initialize_schema(self.client)
+
+    def create_postgres_database(self):
+        url = db.create_test_database_connect_strings()["DB_CONNECT_ADMIN"]
+        admin = create_engine(url, isolation_level="AUTOCOMMIT")
+        self.addCleanup(admin.dispose)
+        database = "test_clickhouse_" + uuid4().hex
+        with admin.connect() as conn:
+            conn.exec_driver_sql(f"CREATE DATABASE {database}")
+
+        def drop_database():
+            with admin.connect() as conn:
+                conn.exec_driver_sql(f"DROP DATABASE {database}")
+
+        self.addCleanup(drop_database)
+        engine = create_engine(admin.url.set(database=database))
+        self.addCleanup(engine.dispose)
+        return engine
 
     def set_artist_cache(self, artists):
         table = ARTIST_METADATA_CACHE

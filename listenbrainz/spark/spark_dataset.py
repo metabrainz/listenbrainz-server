@@ -251,23 +251,25 @@ class DatabaseDataset(SparkDataset, ABC):
         """ Called after the rotate table swap is complete so that the user can execute any post processing steps. """
         pass
 
+    @property
+    def staging_table(self):
+        return self._get_table_name("tmp")
+
     def create_table(self, cursor):
-        tmp_table = self._get_table_name("tmp")
-        query = SQL("DROP TABLE IF EXISTS {table}").format(table=tmp_table)
+        query = SQL("DROP TABLE IF EXISTS {table}").format(table=self.staging_table)
         cursor.execute(query)
 
         query = self.get_table()
         if not isinstance(query, Composable):
-            query = SQL(query).format(table=tmp_table)
+            query = SQL(query).format(table=self.staging_table)
         cursor.execute(query)
 
     def create_indices(self, cursor):
-        tmp_table = self._get_table_name("tmp")
-        # add a random suffix to the index name to avoid issues while renaming
-        suffix = int(time.time())
+        # A retry can start in the same second as the previous table's publication.
+        suffix = time.time_ns() // 1000
 
         for index in self.get_indices():
-            query = SQL(index).format(table=tmp_table, suffix=Literal(suffix))
+            query = SQL(index).format(table=self.staging_table, suffix=Literal(suffix))
             cursor.execute(query)
 
     def rotate_tables(self, cursor):
@@ -278,7 +280,7 @@ class DatabaseDataset(SparkDataset, ABC):
         cursor.execute(query)
 
         query = SQL("ALTER TABLE IF EXISTS {incoming_table} RENAME TO {prod_table} ").format(
-            incoming_table=self._get_table_name("tmp"),
+            incoming_table=self.staging_table,
             prod_table=self._get_table_name(exclude_schema=True)
         )
         cursor.execute(query)
@@ -310,8 +312,7 @@ class DatabaseDataset(SparkDataset, ABC):
         query, template, values = self.get_inserts(message)
 
         if not isinstance(query, Composable):
-            tmp_table = self._get_table_name("tmp")
-            query = SQL(query).format(table=tmp_table)
+            query = SQL(query).format(table=self.staging_table)
 
         if isinstance(template, str):
             template = SQL(template)

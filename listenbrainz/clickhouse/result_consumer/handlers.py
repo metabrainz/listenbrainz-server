@@ -6,6 +6,8 @@ from flask import current_app
 from requests import HTTPError
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
+from listenbrainz.clickhouse import popularity_messages
+from listenbrainz.clickhouse.result_consumer import popularity
 from listenbrainz.db import couchdb, stats
 
 
@@ -94,6 +96,9 @@ def handle_stats_end(message):
 
 RESPONSE_HANDLERS = {
     "clk_schema_initialization": handle_schema_initialized,
+    popularity_messages.START: popularity.handle_start,
+    popularity_messages.BATCH: popularity.handle_batch,
+    popularity_messages.END: popularity.handle_end,
 }
 for _stat in stats.CLICKHOUSE_USER_STATS:
     RESPONSE_HANDLERS[f"clk_{_stat}_start"] = handle_stats_start
