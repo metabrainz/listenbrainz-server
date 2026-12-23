@@ -36,7 +36,7 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, extendab
             def range_rows(users):
                 if users is None:
                     users = users_with_counts(start, query_end.date())
-                return rows(client, users, start, query_end)
+                return rows(client, users, start, query_end, stats_range)
 
             return StatsRange(start, end, query_end.date(), range_rows, extendable)
 

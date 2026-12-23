@@ -747,6 +747,7 @@ def get_artist_evolution_activity(user_name: str):
             "from_ts": 1609459200,
             "to_ts": 1640995200,
             "last_updated": 1640995200,
+            "source": "clickhouse",
             "user_id": "foobar"
           }
         }
@@ -779,6 +780,7 @@ def get_artist_evolution_activity(user_name: str):
         "payload": {
             "user_id": user_name,
             "artist_evolution_activity": stats_unprocessed,
+            "source": stats.source,
             "range": stats_range,
             "from_ts": stats.from_ts,
             "to_ts": stats.to_ts,
