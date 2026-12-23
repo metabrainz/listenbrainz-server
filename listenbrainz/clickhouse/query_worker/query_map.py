@@ -1,11 +1,12 @@
 """Maps request query names to their handlers."""
 
-from listenbrainz.clickhouse.ingestion.stats import maintain_live_stats, trim_live_stats
+from listenbrainz.clickhouse.ingestion.stats import backfill_genre_counts, maintain_live_stats, trim_live_stats
 from listenbrainz.clickhouse.query_worker.artist_evolution_activity import artist_evolution_activity
 from listenbrainz.clickhouse.query_worker.artist_map import artist_map
 from listenbrainz.clickhouse.query_worker.artists import artists
 from listenbrainz.clickhouse.query_worker.daily_activity import daily_activity
 from listenbrainz.clickhouse.query_worker.era_activity import era_activity
+from listenbrainz.clickhouse.query_worker.genre_activity import genre_activity
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity
 from listenbrainz.clickhouse.query_worker.listens import handlers
 from listenbrainz.clickhouse.query_worker.metadata_cache import update_metadata_cache
@@ -21,8 +22,10 @@ functions = {
     'clickhouse.daily_activity': daily_activity,
     'clickhouse.era_activity': era_activity,
     'clickhouse.artist_evolution_activity': artist_evolution_activity,
+    'clickhouse.genre_activity': genre_activity,
     'clickhouse.schema.init': handlers.init_schema,
     'clickhouse.update_metadata_cache': update_metadata_cache,
     'clickhouse.maintain_live_stats': maintain_live_stats,
     'clickhouse.trim_live_stats': trim_live_stats,
+    'clickhouse.backfill_genre_counts': backfill_genre_counts,
 }
