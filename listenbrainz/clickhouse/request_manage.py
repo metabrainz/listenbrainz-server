@@ -39,6 +39,16 @@ def popularity(incremental):
     send_request_to_clickhouse("clickhouse.popularity", incremental=incremental)
 
 
+@cli.command(name="cron_refresh_popularity")
+def cron_refresh_popularity():
+    """Include changes since the last scheduled maintenance run in this week's popularity."""
+    with create_app().app_context():
+        add_job("clickhouse.maintain_live_stats", {})
+        add_job("clickhouse.popularity", {"incremental": True})
+
+    click.echo("Requested live stats maintenance and incremental popularity")
+
+
 @cli.command(name="maintain_live_stats")
 def maintain_live_stats():
     """Recount the live stats from newly ingested listens."""

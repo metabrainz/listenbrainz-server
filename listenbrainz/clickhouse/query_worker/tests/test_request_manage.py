@@ -38,6 +38,14 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
             self.assertEqual(job.params, {"incremental": "--incremental" in flags})
             self.assertIsNone(jobs.claim_job())
 
+    def test_cron_refresh_popularity_includes_recent_changes(self):
+        result = CliRunner().invoke(request_manage.cli, ["cron_refresh_popularity"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        maintenance, refresh = jobs.claim_job(), jobs.claim_job()
+        self.assertEqual((maintenance.query, maintenance.params), ("clickhouse.maintain_live_stats", {}))
+        self.assertEqual((refresh.query, refresh.params), ("clickhouse.popularity", {"incremental": True}))
+        self.assertIsNone(jobs.claim_job())
+
     def test_cron_refresh_live_stats_queues_maintenance_before_incremental_refreshes(self):
         result = CliRunner().invoke(request_manage.cli, ["cron_refresh_live_stats"])
         self.assertEqual(result.exit_code, 0, result.output)
