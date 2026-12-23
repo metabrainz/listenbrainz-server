@@ -64,6 +64,18 @@ def _incremental_rows(window, users):
             yield {"user_id": user_id, "removed": True}
 
 
+def ensure_publications(client):
+    client.command("""
+        CREATE TABLE IF NOT EXISTS stats_publications (
+            stat LowCardinality(String), stats_range LowCardinality(String), source Array(String),
+            from_ts Int64, to_ts Int64, end_day Date, epoch UInt64, run_id String, published Bool,
+            max_created_us Nullable(Int64),
+            version UInt64 MATERIALIZED epoch * 2 + toUInt8(published)
+        ) ENGINE = ReplacingMergeTree(version) ORDER BY (stat, stats_range)
+    """)
+    client.command("ALTER TABLE stats_publications ADD COLUMN IF NOT EXISTS max_created_us Nullable(Int64)")
+
+
 def _save_progress(client, progress, published):
     client.command("""
         INSERT INTO stats_publications (stat, stats_range, source, from_ts, to_ts, end_day, epoch, run_id, published)
@@ -128,13 +140,7 @@ def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental):
         raise ValueError(f"Invalid {stat} ranges: {ranges}")
     as_of = datetime.now(timezone.utc)
     with aggregate_client() as client:
-        client.command("""
-            CREATE TABLE IF NOT EXISTS stats_publications (
-                stat LowCardinality(String), stats_range LowCardinality(String), source Array(String),
-                from_ts Int64, to_ts Int64, end_day Date, epoch UInt64, run_id String, published Bool,
-                version UInt64 MATERIALIZED epoch * 2 + toUInt8(published)
-            ) ENGINE = ReplacingMergeTree(version) ORDER BY (stat, stats_range)
-        """)
+        ensure_publications(client)
         # New listen changes belong to the next incremental refresh.
         epoch = start_stats_epoch(client)
         generation = f"{as_of:%Y%m%d%H%M%S%f}-{epoch:020d}"
