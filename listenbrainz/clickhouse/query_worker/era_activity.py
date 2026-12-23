@@ -32,7 +32,7 @@ YEARS = f"""
 """
 
 
-def _era_activity_rows(client, users, start, end):
+def _era_activity_rows(client, users, start, end, stats_range):
     for user_id, records in query_entity_batches(client, users, start, end, MATCHED_COUNTS, YEARS):
         # As in Spark, a user without a listen of a known year has no era activity. During an incremental
         # refresh, the missing row clears earlier activity.

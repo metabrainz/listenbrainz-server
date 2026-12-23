@@ -1,6 +1,7 @@
 import listenbrainz.db.stats as db_stats
 from listenbrainz.db import couchdb
 from data.model.user_artist_map import UserArtistMapRecord
+from data.model.user_artist_evolution_activity import ArtistEvolutionActivityRecord
 from data.model.user_daily_activity import DailyActivityRecord
 from data.model.user_entity import EntityRecord
 from data.model.user_era_activity import EraActivityRecord
@@ -92,6 +93,7 @@ class StatsDatabaseTestCase(DatabaseTestCase):
             for activity, model in (("daily_activity", DailyActivityRecord),
                                     ("listening_activity", ListeningActivityRecord),
                                     ("artist_map", UserArtistMapRecord), ("era_activity", EraActivityRecord),
+                                    ("artist_evolution_activity", ArtistEvolutionActivityRecord),
                                     ("artists", EntityRecord),
                                     ("release_groups", EntityRecord), ("recordings", EntityRecord)):
                 with self.subTest(activity=activity):
@@ -103,9 +105,10 @@ class StatsDatabaseTestCase(DatabaseTestCase):
                     couchdb.create_database(database)
                     db_stats.insert(database, 100, 200, original[:1])
 
+                    user_id = original[0]["user_id"]
                     app.config["PREFER_CLICKHOUSE_STATS"] = False
-                    self.assertEqual(db_stats.get(1, activity, "week", model).from_ts, spark_start_1)
+                    self.assertEqual(db_stats.get(user_id, activity, "week", model).from_ts, spark_start_1)
                     app.config["PREFER_CLICKHOUSE_STATS"] = True
-                    self.assertEqual(db_stats.get(1, activity, "week", model).from_ts, 100)
+                    self.assertEqual(db_stats.get(user_id, activity, "week", model).from_ts, 100)
                     self.assertIsNone(db_stats.get(2, activity, "week", model))
                     self.assertIsNone(db_stats.get(3, activity, "week", model))
