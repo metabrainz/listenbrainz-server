@@ -4,6 +4,7 @@ import {
   preciseTimestamp,
   searchForSoundcloudTrack,
   searchForSpotifyTrack,
+  searchForYoutubeTrack,
 } from "../../src/utils/utils";
 
 const spotifySearchResponse = require("../__mocks__/spotifySearchResponse.json");
@@ -249,5 +250,65 @@ describe("searchForSoundcloudTrack", () => {
     await expect(
       searchForSoundcloudTrack("foobar", "import", "vs", "star")
     ).resolves.toEqual(null);
+  });
+});
+
+describe("searchForYoutubeTrack", () => {
+  const quotaMessage =
+    "We couldn't play this track because we ran out of Youtube quota, sorry about the inconvenience.";
+
+  const mockFetchResponse = (status: number, body: object) => {
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: status === 200,
+      status,
+      json: () => Promise.resolve(body),
+    });
+  };
+
+  it("returns the video ids from the json response", async () => {
+    mockFetchResponse(200, {
+      items: [{ id: { videoId: "video-1" } }, { id: { videoId: "video-2" } }],
+    });
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).resolves.toEqual(["video-1", "video-2"]);
+  });
+
+  it("throws a friendly error when the quota is exceeded", async () => {
+    mockFetchResponse(403, {
+      error: {
+        code: 403,
+        message:
+          'The request cannot be completed because you have exceeded your <a href="/youtube/v3/getting-started#quota">quota</a>.',
+        errors: [{ domain: "youtube.quota", reason: "quotaExceeded" }],
+      },
+    });
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).rejects.toHaveProperty("message", quotaMessage);
+  });
+
+  it("throws a friendly error for a 429 response", async () => {
+    mockFetchResponse(429, {});
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).rejects.toHaveProperty("message", quotaMessage);
+  });
+
+  it.each([
+    [
+      "another reason",
+      {
+        code: 403,
+        message: "Access forbidden.",
+        errors: [{ domain: "global", reason: "forbidden" }],
+      },
+    ],
+    ["no reason", { code: 403, message: "Access forbidden." }],
+  ])("keeps the original error for a 403 with %s", async (_name, error) => {
+    mockFetchResponse(403, { error });
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).rejects.toEqual(error);
   });
 });
