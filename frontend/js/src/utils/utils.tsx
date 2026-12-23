@@ -337,7 +337,7 @@ const removeFeaturingArtists = (artistName: string): string => {
 
   // MusicBrainz-based regex for featuring artists
   // Matches: feat./ft./featuring with optional punctuation and fullwidth variants
-  const featRegex = /(?:^\s*|[,，－-]\s*|\s+)((?:ft|feat|ｆｔ|ｆｅａｔ)(?:[.．]|(?=\s))|(?:featuring|ｆｅａｔｕｒｉｎｇ)(?=\s))\s*.+$/i;
+  const featRegex = /(?:^\s*|[,，－-]\s*|\s*[[（(]\s+|\s+)((?:ft|feat|ｆｔ|ｆｅａｔ)(?:[.．]|(?=\s))|(?:featuring|ｆｅａｔｕｒｉｎｇ)(?=\s))\s*.+$/i;
 
   let cleaned = artistName.replace(featRegex, "");
 

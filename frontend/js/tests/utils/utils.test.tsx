@@ -262,6 +262,9 @@ describe("removeFeaturingArtists", () => {
     ["Artist [ft. Someone]", "Artist"],
     ["Artist (featuring Guest)", "Artist"],
     ["Artist （ｆｅａｔ． Guest）", "Artist"],
+    ["Artist ( feat. Guest)", "Artist"],
+    ["Artist [ ft. Guest]", "Artist"],
+    ["Artist (feat. Guest) ft. Someone", "Artist"],
   ])("removes the featured artists from %p", (input, expected) => {
     expect(removeFeaturingArtists(input)).toEqual(expected);
   });
