@@ -58,10 +58,10 @@
         {% if scene == "many" %}<clipPath id="many-sleeve6"><polygon points="1012.35,310.67 1242.58,500.23 1057.02,743.31 826.96,553.89" /></clipPath>{% endif %}
         {% if scene == "wood" %}<clipPath id="wood-sleeve2"><polygon points="270.40,296.45 534.55,273.81 545.11,536.80 321.60,555.96 321.00,548.93 281.20,551.73" /></clipPath>{% endif %}
         <radialGradient id="vignette" cx="50%" cy="50%" r="70.71%">
-            <stop offset="0%" stop-color="#000000" stop-opacity="0.01"/>
-            <stop offset="35%" stop-color="#000000" stop-opacity="0.09"/>
-            <stop offset="70%" stop-color="#000000" stop-opacity="0.24"/>
-            <stop offset="100%" stop-color="#000000" stop-opacity="0.35"/>
+            <stop offset="0%" stop-color="#000000" stop-opacity="0.005"/>
+            <stop offset="35%" stop-color="#000000" stop-opacity="0.045"/>
+            <stop offset="70%" stop-color="#000000" stop-opacity="0.12"/>
+            <stop offset="100%" stop-color="#000000" stop-opacity="0.175"/>
         </radialGradient>
     </defs>
 
