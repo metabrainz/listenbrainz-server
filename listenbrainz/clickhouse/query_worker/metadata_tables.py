@@ -31,6 +31,18 @@ ARTIST_METADATA_CACHE = MetadataTable(
     "SELECT id AS artist_id, gid AS artist_mbid, name AS artist_name FROM musicbrainz.artist",
 )
 
+# The ISO 3166-1 alpha-3 country of each artist, as the artist map reports it.
+ARTIST_COUNTRY_CACHE = MetadataTable(
+    "artist_country_cache", "artist_mbid UUID, artist_name String, country_code Nullable(String)", "artist_mbid",
+    f"""
+        SELECT artist_mbid, artist_name, alpha_3 AS country_code
+          FROM ({get_artist_country_cache_query()}) artist_country
+     LEFT JOIN jsonb_each_text(CAST(:iso_codes AS jsonb)) AS iso(alpha_2, alpha_3)
+            ON country_code_alpha_2 = alpha_2
+    """,
+    {"iso_codes": json.dumps({c.alpha_2: c.alpha_3 for c in pycountry.countries})},
+)
+
 RECORDING_ARTIST_CACHE = MetadataTable(
     "recording_artist_cache", f"recording_mbid UUID, artist_mbids Array(UUID), artists {ARTISTS}",
     "recording_mbid", get_recording_artist_cache_query(),
@@ -45,16 +57,7 @@ RELEASE_METADATA_CACHE = MetadataTable(
 
 MUSICBRAINZ_TABLES = (
     ARTIST_METADATA_CACHE,
-    MetadataTable(
-        "artist_country_cache", "artist_mbid UUID, artist_name String, country_code Nullable(String)", "artist_mbid",
-        f"""
-            SELECT artist_mbid, artist_name, alpha_3 AS country_code
-              FROM ({get_artist_country_cache_query()}) artist_country
-         LEFT JOIN jsonb_each_text(CAST(:iso_codes AS jsonb)) AS iso(alpha_2, alpha_3)
-                ON country_code_alpha_2 = alpha_2
-        """,
-        {"iso_codes": json.dumps({c.alpha_2: c.alpha_3 for c in pycountry.countries})},
-    ),
+    ARTIST_COUNTRY_CACHE,
     MetadataTable(
         "artist_credit_cache", "artist_credit_id Int32, artist_mbid UUID, position Int16, join_phrase String",
         "(artist_credit_id, position)", get_artist_credit_cache_query(),

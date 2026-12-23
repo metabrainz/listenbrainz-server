@@ -413,7 +413,7 @@ class StatsAPITestCase(IntegrationTestCase):
                 self.assertEqual(payload[entity], [row])
 
     def test_activity_source(self):
-        for activity in ("daily_activity", "listening_activity"):
+        for activity in ("daily_activity", "listening_activity", "artist_map"):
             with self.subTest(activity=activity):
                 stat = self.non_entity_endpoints[activity]
                 url = self.custom_url_for(stat["endpoint"], user_name=self.user["musicbrainz_id"])

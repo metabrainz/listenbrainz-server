@@ -8,7 +8,7 @@ from listenbrainz.webserver import create_app
 
 cli = click.Group()
 
-STATS = ("artists", "release_groups", "recordings", "daily_activity", "listening_activity")
+STATS = ("artists", "artist_map", "release_groups", "recordings", "daily_activity", "listening_activity")
 
 
 def send_request_to_clickhouse(query, **params):
@@ -111,6 +111,14 @@ def stats_options(command):
 def artists(stats_ranges, incremental):
     """Compute per-user top artists and store the results in CouchDB."""
     send_request_to_clickhouse("clickhouse.artists", stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE,
+                               incremental=incremental)
+
+
+@cli.command(name="artist_map")
+@stats_options
+def artist_map(stats_ranges, incremental):
+    """Compute per-user artist maps and store the results in CouchDB."""
+    send_request_to_clickhouse("clickhouse.artist_map", stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE,
                                incremental=incremental)
 
 
