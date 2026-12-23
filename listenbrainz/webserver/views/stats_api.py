@@ -614,6 +614,7 @@ def get_era_activity(user_name: str):
                 "to_ts": 1735603200,
                 "range": "week",
                 "last_updated": 1735603200,
+                "source": "clickhouse",
                 "user_id": "John Doe"
             }
         }
@@ -645,6 +646,7 @@ def get_era_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "era_activity": era_activity_list,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
