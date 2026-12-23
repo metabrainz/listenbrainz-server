@@ -552,6 +552,7 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
             make_entry(1700000008, "zero_dur", ms_played=10000, reason_end="fwdbtn"),
             make_entry(1700000009, "bool_dur", ms_played=10000, reason_end="fwdbtn"),
             make_entry(1700000010, "normal", include_ms_played=False, reason_end="trackdone"),
+            make_entry(1700000011, "missing_dur", ms_played=None, skipped=True, reason_end="fwdbtn"),
         ]
         # omit reason_end on the missing ms_played entry, matching spotify_skipped_tracks.json
         del batch[9]["reason_end"]
@@ -576,7 +577,7 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         )
         self.assertEqual(
             importer.get_validation_detailed_message(),
-            "Discarded: 4 manually skipped or interrupted, 2 incomplete plays",
+            "Discarded: 5 manually skipped or interrupted, 2 incomplete plays",
         )
 
     def test_import_spotify_uses_cache_duration(self):

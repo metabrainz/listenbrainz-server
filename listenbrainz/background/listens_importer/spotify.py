@@ -57,7 +57,9 @@ class SpotifyListensImporter(ZipBaseListensImporter):
     @staticmethod
     def _is_short_play_fallback(item: dict[str, Any]) -> bool:
         """ Fallback short-play filter when track duration_ms is unavailable. """
-        ms_played = item.get("ms_played", 0)
+        ms_played = item.get("ms_played")
+        if ms_played is None:
+            ms_played = 0
         return (
             _is_number(ms_played)
             and ms_played < SHORT_PLAY_THRESHOLD_MS
