@@ -8,6 +8,8 @@ from listenbrainz.webserver import create_app
 
 cli = click.Group()
 
+STATS = ("artists", "release_groups", "recordings", "daily_activity", "listening_activity")
+
 
 def send_request_to_clickhouse(query, **params):
     """Queue a persistent ClickHouse query job."""
@@ -33,6 +35,20 @@ def update_metadata_cache():
 def maintain_live_stats():
     """Recount the live stats from newly ingested listens."""
     send_request_to_clickhouse("clickhouse.maintain_live_stats")
+
+
+@cli.command(name="cron_refresh_live_stats")
+def cron_refresh_live_stats():
+    """Recount the live stats, then incrementally refresh every stat over every range.
+
+    The worker claims jobs in the order they were queued, so the refreshes see the new counts.
+    """
+    with create_app().app_context():
+        add_job("clickhouse.maintain_live_stats", {})
+        for stat in STATS:
+            add_job(f"clickhouse.{stat}", {"stats_ranges": ALLOWED_STATISTICS_RANGE, "incremental": True})
+
+    click.echo("Requested live stats maintenance and incremental refreshes of " + ", ".join(STATS))
 
 
 @cli.command(name="trim_live_stats")
