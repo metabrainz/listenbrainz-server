@@ -61,7 +61,8 @@ def all_flairs():
                 }
             }
     """
-    users_with_flair = get_all_flairs(db_conn)
+    with db_conn:
+        users_with_flair = get_all_flairs(db_conn)
     eligible_donors = are_users_eligible_donors(meb_conn, [u.musicbrainz_row_id for u in users_with_flair])
 
     if not current_app.config["SQLALCHEMY_METABRAINZ_URI"]:
