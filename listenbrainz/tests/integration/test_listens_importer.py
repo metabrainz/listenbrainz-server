@@ -901,8 +901,8 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
     def test_import_panoscrobbler_skips_malformed_lines(self):
         with open(self.path_to_data_file("panoscrobbler.jsonl"), "rb") as f:
             valid_lines = f.read()
-        # a malformed first line and a line that is not an object
-        contents = b'{"timeMs": 17000\n' + b"[1, 2]\n" + valid_lines
+        # a malformed first line, a line that is not an object and a timestamp that is out of range
+        contents = b'{"timeMs": 17000\n' + b"[1, 2]\n" + b'{"timeMs": 1e30}\n' + valid_lines
         self.assertEqual(self._import_panoscrobbler_file(contents), [1762957898, 1762874400])
 
     def test_import_panoscrobbler_byte_order_mark(self):

@@ -44,7 +44,7 @@ class PanoScrobblerListensImporter(BaseListensImporter):
                     if len(batch) >= self.batch_size:
                         yield batch
                         batch = []
-                except (ValueError, KeyError, TypeError, OSError) as e:
+                except (ValueError, KeyError, TypeError, OSError, OverflowError) as e:
                     current_app.logger.error(
                         f"Error parsing item: {item}. Error: {e}", exc_info=True)
             if batch:
