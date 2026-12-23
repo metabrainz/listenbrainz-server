@@ -41,7 +41,7 @@ from listenbrainz.db.user import get_users_by_id
 SITEWIDE_STATS_USER_ID = 15753
 SITEWIDE_STATS_DB = "sitewide_stats_current"
 CLICKHOUSE_USER_STATS = {"artists", "artist_map", "release_groups", "recordings", "daily_activity",
-                         "listening_activity"}
+                         "listening_activity", "era_activity"}
 
 
 def insert(database: str, from_ts: int, to_ts: int, values: list[dict], key="user_id"):
