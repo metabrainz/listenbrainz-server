@@ -79,7 +79,7 @@ def get(user_id, stats_type, stats_range, stats_model) -> Optional[StatApi]:
                                couchdb.fetch_clickhouse_stats)
         if stats is not None:
             stats.source = "clickhouse"
-            return stats
+        return stats
     return _get_user_stat(prefix, user_id, stats_range, stats_model, couchdb.fetch_data)
 
 

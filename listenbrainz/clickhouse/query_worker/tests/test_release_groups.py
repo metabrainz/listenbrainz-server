@@ -78,10 +78,11 @@ class ReleaseGroupsTestCase(ActivityTestCase):
             self.assertIsNone(couchdb.fetch_exact_data(self.database_for(batch), "2"))
 
         # The user resubmits a listen with another release, and the recount finds no cached group for it.
+        # ClickHouse 26.3 reads an unqualified column in WHERE as its REPLACE expression.
         self.client.command(f"""
             INSERT INTO listens SELECT * REPLACE (created + INTERVAL 1 DAY AS created,
                 toUUID('{UNKNOWN}') AS release_mbid, 'Fallback' AS release_name, 0 AS stored)
-            FROM listens WHERE release_mbid = '{REISSUE}'
+            FROM listens WHERE listens.release_mbid = '{REISSUE}'
         """)
         self.delete_listens(f"release_mbid = '{REISSUE}'")
         self.delete_listens(f"release_mbid = '{EDITION}'")

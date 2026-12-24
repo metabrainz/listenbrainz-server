@@ -44,6 +44,10 @@ MAX_LISTEN_PAYLOAD_SIZE = MAX_LISTEN_SIZE * MAX_LISTENS_PER_REQUEST
 #: The maximum length of a tag
 MAX_TAG_SIZE = 64
 
+#: The maximum length, in UTF-8 bytes, of a metadata field stored in an indexed
+#: MessyBrainz column. PostgreSQL rejects B-tree index rows larger than ~2704 bytes.
+MAX_STRING_SIZE = 2000
+
 #: The maximum number of listens returned in a single GET request.
 MAX_ITEMS_PER_GET = 1000
 
@@ -228,6 +232,12 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
                     raise ListenValidationError("JSON document may not contain track_metadata.additional_info.tags "
                                                 "longer than %d characters." % MAX_TAG_SIZE, listen)
 
+        # the listen writer stores str(track_number) in MessyBrainz
+        track_number = listen['track_metadata']['additional_info'].get('track_number')
+        if track_number and len(str(track_number).encode('utf-8')) > MAX_STRING_SIZE:
+            raise ListenValidationError("field track_metadata.additional_info.track_number is too long, must be at "
+                                        f"most {MAX_STRING_SIZE} bytes.", listen)
+
         # if both duration and duration_ms are given and valid, an error will be raised.
         if 'duration' in listen['track_metadata']['additional_info'] and 'duration_ms' in listen['track_metadata']['additional_info']:
             raise ListenValidationError("JSON document should not contain both duration and duration_ms.", listen)
@@ -272,6 +282,9 @@ def validate_basic_metadata(listen, key, required=True):
             if required:
                 raise ListenValidationError(f"field track_metadata.{key} is empty.", listen)
             del listen['track_metadata'][key]
+        elif len(listen['track_metadata'][key].encode('utf-8')) > MAX_STRING_SIZE:
+            raise ListenValidationError(f"field track_metadata.{key} is too long, must be at most "
+                                        f"{MAX_STRING_SIZE} bytes.", listen)
     elif required:
         raise ListenValidationError(f"JSON document does not contain required field track_metadata.{key}.", listen)
 
@@ -322,7 +335,8 @@ def validate_duration_field(listen, key, max_value):
             if value > max_value:
                 raise ListenValidationError(f"Value for {key} is too large, max permitted value is {max_value}", listen)
             additional_info[key] = value
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
+            # OverflowError: int() of an infinite float, e.g. "inf" or "1e400"
             raise ListenValidationError(f"Value for {key} is invalid, should be a positive integer.", listen)
 
 
@@ -513,7 +527,8 @@ def _parse_datetime_arg(name, default=None):
     if value is not None:
         try:
             return datetime.fromtimestamp(int(value), timezone.utc)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError, OSError):
+            # OverflowError / OSError: timestamps beyond what the platform's time_t can hold
             raise APIBadRequest("Incorrect %s timestamp argument: %s" % (name, value))
     else:
         return default

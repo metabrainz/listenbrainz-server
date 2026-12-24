@@ -188,12 +188,15 @@ def is_user_eligible_donor(meb_conn, musicbrainz_row_id: int) -> Optional[bool]:
 def are_users_eligible_donors(meb_conn, musicbrainz_row_ids: list[int]):
     """ Check if the users with the given musicbrainz row ids are donors and have enough recent
     donations to be eligible for flair """
+    if not musicbrainz_row_ids:
+        return {}
+
     eligibility_map = {}
     pending_ids = []
 
+    cached = cache.get_many([ELIGIBLE_DONOR_CACHE_KEY % row_id for row_id in musicbrainz_row_ids])
     for musicbrainz_row_id in musicbrainz_row_ids:
-        cache_key = ELIGIBLE_DONOR_CACHE_KEY % musicbrainz_row_id
-        is_eligible = cache.get(cache_key)
+        is_eligible = cached[ELIGIBLE_DONOR_CACHE_KEY % musicbrainz_row_id]
         if is_eligible is None:
             pending_ids.append(musicbrainz_row_id)
         else:
