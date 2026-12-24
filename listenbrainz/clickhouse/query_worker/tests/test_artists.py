@@ -69,6 +69,30 @@ class ArtistsTestCase(ActivityTestCase):
             """), january["to_ts"])
             self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_artists_month_", 1))
 
+    @freeze_time("2024-02-10")
+    def test_full_refresh_reads_the_users_with_counts_in_the_range(self):
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name) VALUES
+            (1, '2024-01-31 23:59:59', 'January'), (2, '2024-02-01', 'First day'),
+            (3, '2024-02-02', 'Deleted'), (4, '2024-02-10 23:59:59', 'Today'), (5, '2024-02-11', 'Tomorrow')
+        """)
+        # Keep the older positive count for user 3 until both queries have run.
+        self.client.command("SYSTEM STOP MERGES listen_stat_artists_counts")
+        self.addCleanup(self.client.command, "SYSTEM START MERGES listen_stat_artists_counts")
+        self.store_listens()
+        self.delete_listens("user_id = 3")
+        _, batch, _ = self.refresh(["this_month"])
+        self.assertEqual([row["user_id"] for row in batch["data"]], [2, 4])
+
+        # Ranking filters the dates again, so check the candidate query itself. Only users 2, 3 and 4 qualify.
+        self.client.command("SYSTEM FLUSH LOGS query_log")
+        candidates = self.client.query("""
+            SELECT result_rows FROM system.query_log
+             WHERE type = 'QueryFinish' AND current_database = currentDatabase() AND query_kind = 'Select'
+               AND tables = [concat(currentDatabase(), '.listen_stat_artists_counts')]
+        """).result_rows
+        self.assertEqual(candidates, [(3,)])
+
     def test_invalid_ranked_artist_does_not_pull_in_next_artist(self):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at, artist_name)

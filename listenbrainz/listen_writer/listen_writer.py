@@ -17,6 +17,7 @@ from more_itertools import chunked
 from listenbrainz import messybrainz
 from listenbrainz.listen import Listen
 from listenbrainz.rabbitmq import create_rabbitmq_connection, get_incoming_exchange, get_incoming_queue
+from listenbrainz.utils import ProgressLog
 from listenbrainz.webserver import create_app, redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP
@@ -40,6 +41,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
         self.incoming_listens = 0
         self.unique_listens = 0
         self.metric_submission_time = monotonic() + METRIC_UPDATE_INTERVAL
+        self.progress = ProgressLog(current_app.logger, "Listen writer", ("incoming_listens", "unique_listens"))
 
     def get_consumers(self, _, channel):
         return [
@@ -50,6 +52,12 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
                 prefetch_count=500
             )
         ]
+
+    def on_consume_ready(self, connection, channel, consumers, **kwargs):
+        current_app.logger.info("Listen writer consuming %s", self.incoming_queue.name)
+
+    def on_iteration(self):
+        self.progress.maybe_log()
 
     def callback(self, message: Message):
         """ Process a message from the incoming queue.
@@ -130,6 +138,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
             return 0
 
         self.incoming_listens += len(data)
+        self.progress.add(incoming_listens=len(data))
 
         rows_inserted = listenstore_connection.store.insert(data)
         if not rows_inserted:
@@ -160,6 +169,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
         except Exception:
             current_app.logger.error("Unable to update recent listens", exc_info=True)
         self.unique_listens += len(rows_inserted)
+        self.progress.add(unique_listens=len(rows_inserted))
 
         if monotonic() > self.metric_submission_time:
             self.metric_submission_time += METRIC_UPDATE_INTERVAL

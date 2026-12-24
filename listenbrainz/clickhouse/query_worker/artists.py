@@ -6,7 +6,7 @@ from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, r
 LABELS = """
     SELECT artist_id, toNullable(min(display_name)) AS artist_name, min(artist_mbid) AS mbid
       FROM {artist_metadata:Identifier}
-     WHERE artist_id IN (SELECT artist_id FROM ranked WHERE position <= 1000)
+     WHERE artist_id IN (SELECT artist_id FROM entity_counts)
      GROUP BY artist_id
 """
 

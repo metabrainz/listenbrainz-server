@@ -1,0 +1,47 @@
+from click.testing import CliRunner
+from sqlalchemy import text
+
+from data.model.common_stat import ALLOWED_STATISTICS_RANGE
+from listenbrainz.clickhouse import jobs, request_manage
+from listenbrainz.webserver import create_app, db_conn
+from listenbrainz.webserver.testing import ServerTestCase
+
+
+class ClickHouseRequestManageTestCase(ServerTestCase):
+
+    @classmethod
+    def create_app(cls):
+        app = create_app()
+        app.config["TESTING"] = True
+        return app
+
+    def setUp(self):
+        super().setUp()
+        self.ctx = self.app.app_context()
+        self.ctx.push()
+        db_conn.execute(text("DELETE FROM clickhouse_query_jobs"))
+        db_conn.commit()
+
+    def tearDown(self):
+        db_conn.rollback()
+        db_conn.execute(text("DELETE FROM clickhouse_query_jobs"))
+        db_conn.commit()
+        self.ctx.pop()
+        super().tearDown()
+
+    def test_cron_refresh_live_stats_queues_maintenance_before_incremental_refreshes(self):
+        result = CliRunner().invoke(request_manage.cli, ["cron_refresh_live_stats"])
+        self.assertEqual(result.exit_code, 0, result.output)
+
+        claimed = []
+        while job := jobs.claim_job():
+            claimed.append((job.query, job.params))
+        refresh = {"stats_ranges": ALLOWED_STATISTICS_RANGE, "incremental": True}
+        self.assertEqual(claimed, [
+            ("clickhouse.maintain_live_stats", {}),
+            ("clickhouse.artists", refresh),
+            ("clickhouse.release_groups", refresh),
+            ("clickhouse.recordings", refresh),
+            ("clickhouse.daily_activity", refresh),
+            ("clickhouse.listening_activity", refresh),
+        ])
