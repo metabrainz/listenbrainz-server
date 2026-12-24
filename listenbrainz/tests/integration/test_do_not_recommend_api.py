@@ -35,6 +35,23 @@ class DoNotRecommendAPITestCase(IntegrationTestCase):
             }
         ]
 
+    def test_do_not_recommend_post_null_body(self):
+        """ Test that add and remove return 400 when the body is null. """
+        endpoints = (
+            "add_do_not_recommend",
+            "delete_do_not_recommend",
+        )
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    self.custom_url_for(f"do_not_recommend_api_v1.{endpoint}"),
+                    data="null",
+                    headers={"Authorization": f"Token {self.user['auth_token']}"},
+                    content_type="application/json",
+                )
+                self.assert400(response)
+                self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
     def insert_test_data(self, limit: int = None):
         if limit is None:
             limit = len(self.items)

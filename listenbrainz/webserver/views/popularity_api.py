@@ -1,11 +1,11 @@
 from brainzutils.ratelimit import ratelimit
-from flask import Blueprint, request, current_app, jsonify
+from flask import Blueprint, current_app, jsonify
 
 from listenbrainz.db import popularity
 from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, MAX_ITEMS_PER_GET, ensure_user_token_for_expensive_endpoint
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, MAX_ITEMS_PER_GET, ensure_user_token_for_expensive_endpoint, get_json_object
 
 popularity_api_bp = Blueprint('popularity_api_v1', __name__)
 
@@ -123,9 +123,8 @@ def top_release_groups_for_artist(artist_mbid):
 def fetch_entity_popularity_counts(entity):
     """ Validate API request and retrieve popularity counts for the requested entities """
     entity_mbid_key = f"{entity}_mbids"
-    try:
-        entity_mbids = request.json[entity_mbid_key]
-    except (KeyError, TypeError):
+    entity_mbids = get_json_object().get(entity_mbid_key)
+    if not isinstance(entity_mbids, list):
         raise APIBadRequest(f"{entity_mbid_key} JSON element must be present and contain a list of {entity_mbid_key}")
 
     for mbid in entity_mbids:

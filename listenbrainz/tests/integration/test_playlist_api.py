@@ -1666,3 +1666,36 @@ class PlaylistAPITestCase(IntegrationTestCase):
         )
         self.assertStatus(response, 502)
         self.assertEqual(response.json["error"], "Apple Music did not return an exported playlist URL.")
+
+    def test_playlist_post_null_body(self):
+        """ Test that playlist POST endpoints return 400 when the body is null. """
+        headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=get_test_data(),
+            headers=headers,
+        )
+        self.assert200(response)
+        mbid = response.json["playlist_mbid"]
+
+        endpoints = (
+            ("create_playlist", {}),
+            ("edit_playlist", {"playlist_mbid": mbid}),
+            ("add_playlist_item", {"playlist_mbid": mbid}),
+            ("move_playlist_item", {"playlist_mbid": mbid}),
+            ("delete_playlist_item", {"playlist_mbid": mbid}),
+            ("add_playlist_tags", {"playlist_mbid": mbid}),
+            ("export_playlist_jspf", {"service": "apple_music"}),
+        )
+
+        with mock.patch.dict(playlist_api.supported_services, {"apple_music": mock.Mock()}):
+            for endpoint, kwargs in endpoints:
+                with self.subTest(endpoint=endpoint):
+                    response = self.client.post(
+                        self.custom_url_for(f"playlist_api_v1.{endpoint}", **kwargs),
+                        data="null",
+                        content_type="application/json",
+                        headers=headers,
+                    )
+                    self.assert400(response)
+                    self.assertEqual(response.json["error"], "Request body must be a JSON object.")

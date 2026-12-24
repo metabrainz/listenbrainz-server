@@ -1642,6 +1642,17 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(
             response.json["error"], "invalid recording_msid: Recording MSID format invalid.")
 
+    def test_delete_listen_null_body(self):
+        """ Test the POST /1/delete-listen returns 400 when body is null. """
+        response = self.client.post(
+            self.custom_url_for("api_v1.delete_listen"),
+            data="null",
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
+
     def test_followers_returns_the_followers_of_a_user(self):
         r = self.client.post(self.follow_user_url, headers=self.follow_user_headers)
         self.assert200(r)

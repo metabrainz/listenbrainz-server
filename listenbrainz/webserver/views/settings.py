@@ -36,7 +36,7 @@ from listenbrainz.webserver.utils import CONNECT_SERVICES_WITHOUT_EMAIL_ERROR
 from listenbrainz.domain.funkwhale import FunkwhaleService
 from listenbrainz.domain.navidrome import NavidromeService
 from listenbrainz.db import funkwhale as db_funkwhale
-
+from listenbrainz.webserver.views.api_tools import get_json_object
 
 
 def validate_funkwhale_url(url: str) -> str:
@@ -650,7 +650,7 @@ def music_services_connect(service_name: str):
     if service_name.lower() not in {"lastfm", "librefm"}:
         raise APINotFound("Service %s is invalid." % (service_name,))
 
-    data = request.json
+    data = get_json_object()
 
     if "external_user_id" not in data:
         raise APIBadRequest("Missing 'external_user_id' in request.")

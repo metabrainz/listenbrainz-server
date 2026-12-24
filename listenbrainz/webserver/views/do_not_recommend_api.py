@@ -1,5 +1,5 @@
 from brainzutils.ratelimit import ratelimit
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify
 
 import listenbrainz.db.user as db_user
 from listenbrainz.db import do_not_recommend
@@ -8,7 +8,7 @@ from listenbrainz.webserver import db_conn
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APINotFound, APIBadRequest
 from listenbrainz.webserver.views.api_tools import get_non_negative_param, DEFAULT_ITEMS_PER_GET, MAX_ITEMS_PER_GET, \
-    validate_auth_header, is_valid_uuid
+    validate_auth_header, is_valid_uuid, get_json_object
 
 allowed_entity_types = ['artist', 'release', 'release_group', 'recording']
 
@@ -126,7 +126,7 @@ def delete_do_not_recommend():
 
 def _parse_json_params():
     user = validate_auth_header()
-    data = request.json
+    data = get_json_object()
 
     if "entity" not in data:
         raise APIBadRequest("Required `entity` key is missing")

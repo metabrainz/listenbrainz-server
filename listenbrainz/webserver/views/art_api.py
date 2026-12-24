@@ -16,7 +16,7 @@ from listenbrainz.art.cover_art_generator import CoverArtGenerator
 from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, _parse_bool_arg, validate_auth_header
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, _parse_bool_arg, validate_auth_header, get_json_object
 from listenbrainz.webserver.views.playlist_api import PLAYLIST_TRACK_EXTENSION_URI, fetch_playlist_recording_metadata
 from listenbrainz.webserver.views.playlist import get_cover_art_options
 from listenbrainz.webserver.views.legacy_year_in_music_api import cover_art_yim_legacy
@@ -91,7 +91,7 @@ def cover_art_grid_post():
     See the bottom of this document for constants relating to this method.
     """
 
-    r = request.json
+    r = get_json_object()
 
     if "tiles" in r:
         tiles = r["tiles"]

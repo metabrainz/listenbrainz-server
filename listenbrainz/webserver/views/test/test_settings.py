@@ -474,3 +474,16 @@ class SettingsViewsTestCase(IntegrationTestCase):
             response.json["error"],
             "Invalid host_url 'demo.navidrome.org' for Navidrome connect."
         )
+
+    def test_music_services_connect_null_body(self):
+        """ Test that connecting Last.fm or Libre.fm returns 400 when the body is null. """
+        self.temporary_login(self.user["login_id"])
+        for service in ("lastfm", "librefm"):
+            with self.subTest(service=service):
+                response = self.client.post(
+                    self.custom_url_for("settings.music_services_connect", service_name=service),
+                    data="null",
+                    content_type="application/json",
+                )
+                self.assert400(response)
+                self.assertEqual(response.json["error"], "Request body must be a JSON object.")

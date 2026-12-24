@@ -691,3 +691,23 @@ class PinnedRecAPITestCase(IntegrationTestCase):
             content_type="application/json",
         )
         self.assert403(response)
+
+    def test_pin_post_null_body(self):
+        """ Test that pin and update pin return 400 when the body is null. """
+        self.pin_single_sample(self.user["id"])
+        pin = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+
+        endpoints = (
+            ("pin_recording_for_user", {}),
+            ("update_blurb_content_pinned_recording", {"row_id": pin.row_id}),
+        )
+        for endpoint, kwargs in endpoints:
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    self.custom_url_for(f"pinned_rec_api_bp_v1.{endpoint}", **kwargs),
+                    data="null",
+                    headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+                    content_type="application/json",
+                )
+                self.assert400(response)
+                self.assertEqual(response.json["error"], "Request body must be a JSON object.")
