@@ -101,6 +101,32 @@ def delete(db_conn, feedback: Feedback):
     db_conn.commit()
 
 
+def update_feedback_recording_mbid_for_msid(db_conn, user_id: int, recording_msid: str, recording_mbid: str) -> int:
+    """ Updates recording_mbid on all feedback by the user that matches the given recording_msid.
+
+        Args:
+            db_conn: database connection
+            user_id: the row ID of the user
+            recording_msid: the recording MSID to match
+            recording_mbid: the new recording MBID to set
+
+        Returns:
+            Number of rows updated
+    """
+    result = db_conn.execute(text("""
+        UPDATE recording_feedback
+           SET recording_mbid = :recording_mbid
+         WHERE user_id = :user_id
+           AND recording_msid = :recording_msid
+    """), {
+        "user_id": user_id,
+        "recording_msid": recording_msid,
+        "recording_mbid": recording_mbid,
+    })
+    db_conn.commit()
+    return result.rowcount
+
+
 def get_feedback_for_user(db_conn, listens_conn, user_id: int, limit: int, offset: int,
                           score: int = None, metadata: bool = False) -> List[Feedback]:
     """ Get a list of recording feedback given by the user in descending order of their creation

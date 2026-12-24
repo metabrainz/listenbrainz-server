@@ -209,6 +209,38 @@ class FeedbackDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
         self.assertEqual(len(result), 1)
         self.assertNotIn(self.sample_feedback[3]["recording_mbid"], [x.recording_mbid for x in result])
 
+    def test_update_feedback_recording_mbid_for_msid(self):
+        self.insert_test_data(self.user["id"])
+        msid = self.sample_feedback[0]["recording_msid"]
+        new_mbid = "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+
+        other_user = db_user.get_or_create(self.db_conn, 2, "other_feedback_user")
+        db_feedback.insert(
+            self.db_conn,
+            Feedback(user_id=other_user["id"], recording_msid=msid, score=1)
+        )
+
+        updated = db_feedback.update_feedback_recording_mbid_for_msid(
+            self.db_conn, self.user["id"], msid, new_mbid
+        )
+        self.assertEqual(updated, 1)
+
+        result = db_feedback.get_feedback_for_user(
+            self.db_conn, self.listens_conn, user_id=self.user["id"], limit=25, offset=0
+        )
+        by_msid = {fb.recording_msid: fb for fb in result if fb.recording_msid}
+        self.assertEqual(by_msid[msid].recording_mbid, new_mbid)
+        self.assertEqual(by_msid[msid].score, 1)
+        # other feedback of the same user is unchanged
+        self.assertIsNone(by_msid[self.sample_feedback[1]["recording_msid"]].recording_mbid)
+
+        # feedback of another user for the same msid is not touched
+        other_result = db_feedback.get_feedback_for_user(
+            self.db_conn, self.listens_conn, user_id=other_user["id"], limit=25, offset=0
+        )
+        self.assertEqual(len(other_result), 1)
+        self.assertIsNone(other_result[0].recording_mbid)
+
     def test_get_feedback_for_user(self):
         count = self.insert_test_data(self.user["id"])
         result = db_feedback.get_feedback_for_user(
