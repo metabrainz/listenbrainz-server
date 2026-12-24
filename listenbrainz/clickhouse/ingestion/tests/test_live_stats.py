@@ -406,7 +406,8 @@ class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
         # User 65537 is in the second partition, which the installation counts separately.
         other_partition = changes.USERS_PER_PARTITION + 1
         changes.store_listens(self.client, [
-            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track", None, [])
+            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track", None, [],
+             "")
             for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff), (other_partition, cutoff))
         ])
 

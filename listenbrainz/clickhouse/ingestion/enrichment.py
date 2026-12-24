@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.engine import Connection
 
+from listenbrainz.clickhouse.ingestion.listen_source import listen_source
 from listenbrainz.db.listen_mapping import LISTEN_MAPPING_QUERY, RECORDING_LOOKUP_QUERY, normalize_lookup
 
 
@@ -43,6 +44,7 @@ def _submitted_row(listen, *, require_event_id):
             "artist_credit_mbids": [],
             "release_mbid": _optional_uuid(extra.get("release_mbid")),
             "recording_mbid": _optional_uuid(extra.get("recording_mbid")),
+            "listen_source": listen_source(extra),
         }
         if not all(type(row[field]) is int for field in ("user_id", "listened_at_us", "created_us")):
             raise ValueError("integer user and timestamp fields required")

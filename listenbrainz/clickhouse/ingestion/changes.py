@@ -28,7 +28,7 @@ EVENTS = "listen_stat_events"
 INSTANCE = "user_id, day, listened_at, recording_msid, created"
 INSTANCE_COLUMNS = ("user_id", "listened_at", "recording_msid", "created")
 METADATA_COLUMNS = ("artist_name", "artist_credit_id", "release_name", "release_mbid",
-                    "recording_name", "recording_mbid", "artist_credit_mbids")
+                    "recording_name", "recording_mbid", "artist_credit_mbids", "listen_source")
 PAYLOAD_COLUMNS = INSTANCE_COLUMNS + METADATA_COLUMNS
 
 # A deletion (2) wins even if its listen arrives later. A live listen (1) keeps its
@@ -41,7 +41,8 @@ CREATE_EVENTS = f"""
         deleted UInt8, backfilled UInt8 DEFAULT 0, {EVENT_VERSION},
         artist_name String, artist_credit_id Nullable(Int64), artist_credit_mbids Array(UUID),
         release_name Nullable(String), release_mbid Nullable(UUID), recording_name String,
-        recording_mbid Nullable(UUID), inserted_at DateTime DEFAULT now(),
+        recording_mbid Nullable(UUID), listen_source LowCardinality(String) DEFAULT '',
+        inserted_at DateTime DEFAULT now(),
         -- Finds the recently stored rows without reading whole parts.
         INDEX inserted_at_index inserted_at TYPE minmax GRANULARITY 1
     ) ENGINE = ReplacingMergeTree(version, deleted) {PARTITION} ORDER BY ({INSTANCE})
@@ -50,6 +51,8 @@ CREATE_EVENTS = f"""
 
 def create_change_tables(client):
     client.command(CREATE_EVENTS)
+    # Listens stored before the source was kept get '' until the stored listens are backfilled again.
+    client.command(f"ALTER TABLE {EVENTS} ADD COLUMN IF NOT EXISTS listen_source LowCardinality(String) DEFAULT ''")
     if not client.command(f"SELECT hasColumnInTable(currentDatabase(), '{EVENTS}', 'backfilled')"):
         # Existing parts store version = deleted. Recompute those values before a
         # backfill can tie a live listen or a replay can tie a deletion.

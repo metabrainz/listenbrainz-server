@@ -44,4 +44,5 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
             ("clickhouse.recordings", refresh),
             ("clickhouse.daily_activity", refresh),
             ("clickhouse.listening_activity", refresh),
+            ("clickhouse.listen_sources", refresh),
         ])

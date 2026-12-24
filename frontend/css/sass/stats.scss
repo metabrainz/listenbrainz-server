@@ -113,7 +113,8 @@ $bar-height: 4.5em;
   grid-template-columns: repeat(auto-fit, minmax(160px, max-content));
   place-content: space-evenly;
 }
-.custom-tooltip-genre-stats {
+.custom-tooltip-genre-stats,
+.listen-sources-tooltip {
   background: white;
   padding: 12px;
   border: 1px solid #ccc;
@@ -121,4 +122,44 @@ $bar-height: 4.5em;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
   text-align: center;
   opacity: 0.9;
+}
+
+.listen-sources-graph {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  padding-top: 1rem;
+
+  .listen-sources-chart {
+    flex: 1 1 260px;
+    max-width: 360px;
+    min-width: 0;
+  }
+
+  .listen-sources-legend {
+    flex: 1 1 220px;
+    max-width: 360px;
+
+    li {
+      display: flex;
+      align-items: baseline;
+      padding: 2px 0;
+    }
+
+    .listen-source-name {
+      margin-right: 8px;
+    }
+  }
+
+  .listen-source-swatch {
+    display: inline-block;
+    flex: none;
+    width: 12px;
+    height: 12px;
+    margin-right: 8px;
+    border-radius: 2px;
+    align-self: center;
+  }
 }

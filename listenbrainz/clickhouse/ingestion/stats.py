@@ -15,8 +15,8 @@ from clickhouse_connect.driver.external import ExternalData
 
 from listenbrainz.clickhouse.ingestion import changes, storage
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
-    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RECORDING_COUNTS, DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS,
-    RECORDING_METADATA, RELEASE_GROUP_METADATA, USER_INGESTIONS,
+    ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_LISTEN_SOURCE_COUNTS, DAILY_RECORDING_COUNTS,
+    DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS, RECORDING_METADATA, RELEASE_GROUP_METADATA, USER_INGESTIONS,
 )
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
@@ -27,7 +27,7 @@ from listenbrainz.clickhouse.query_worker.metadata_tables import ARTISTS, MUSICB
 
 SCHEMA_VERSION = "live_stats_schema"
 # Bump when existing installations need to rebuild the derived tables from the event store.
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 HISTORY_APPLIED = "listen_stat_history_applied"
 # The time of the previous run, in seconds on the ClickHouse server's clock.
 RECOUNTED = "live_stats_recounted"
@@ -71,6 +71,8 @@ COUNTS = {
     "listen_stat_artists": (DAILY_ARTIST_COUNTS, ("artist_id",)),
     "listen_stat_release_groups": (DAILY_RELEASE_GROUP_COUNTS, ("release_group_id",)),
     "listen_stat_recordings": (DAILY_RECORDING_COUNTS, ("recording_id", "release_group_id")),
+    # Counted as submitted. The stats job normalizes the names.
+    "listen_stat_listen_sources": (DAILY_LISTEN_SOURCE_COUNTS, ("listen_source",)),
 }
 # The stored count table behind each table that the stats read.
 STORED_COUNTS = {table.name: f"{name}_counts" for name, (table, _) in COUNTS.items()}

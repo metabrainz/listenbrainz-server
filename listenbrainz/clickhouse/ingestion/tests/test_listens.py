@@ -15,7 +15,7 @@ def backfilled(row):
     """A listen as the backfill stores it: a payload in changes.PAYLOAD_COLUMNS order."""
     return (row["user_id"], row["listened_at_us"], row["recording_msid"], row["created_us"], row["artist_name"],
             row["artist_credit_id"], row["release_name"], row["release_mbid"], row["recording_name"],
-            row["recording_mbid"], row["artist_credit_mbids"])
+            row["recording_mbid"], row["artist_credit_mbids"], row.get("listen_source", ""))
 
 
 class LiveListenStorageTest(IngestionTestCase):
