@@ -303,7 +303,7 @@ class PostgresListenStore:
             from_ts: seconds since epoch, in float. if specified, listens will be returned in ascending order. otherwise
                 listens will be returned in descending order
             to_ts: seconds since epoch, in float
-            limit: the number of items to return, exceeded only to finish the last timestamp
+            limit: the maximum number of items to return, exceeded only to finish the last timestamp
         """
         if from_ts and to_ts and from_ts >= to_ts:
             raise ValueError("from_ts should be less than to_ts")
