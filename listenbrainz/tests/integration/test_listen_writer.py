@@ -2,14 +2,18 @@ import json
 import time
 from datetime import datetime, timezone
 from random import randint
+from unittest.mock import Mock, patch
 
 import amqp
 import orjson
+import sqlalchemy
 from flask import current_app
 from kombu.entity import PERSISTENT_DELIVERY_MODE
+from redis.exceptions import RedisError
 
 import listenbrainz.db.user as db_user
 from listenbrainz.listen import Listen
+from listenbrainz.listen_writer.listen_writer import ListenWriterSubscriber
 from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.tests.integration import NonAPIIntegrationTestCase
@@ -192,3 +196,39 @@ class ListenWriterTestCase(NonAPIIntegrationTestCase):
             self.assert200(r)
             listens = self.ls.fetch_listens(user, to_ts=datetime.now(timezone.utc))
             self.assertEqual(len(listens), 1)
+
+    def test_skips_listens_of_paused_and_deleted_users(self):
+        active = db_user.get_or_create(self.db_conn, 1, 'activeuser')
+        paused = db_user.get_or_create(self.db_conn, 2, 'pauseduser')
+        self.db_conn.execute(sqlalchemy.text('UPDATE "user" SET is_paused = true WHERE id = :id'), {"id": paused["id"]})
+        self.db_conn.commit()
+        deleted_id = paused["id"] + 1000
+
+        writer = ListenWriterSubscriber()
+
+        def saved_user_ids(*user_ids):
+            message = Mock(body=orjson.dumps([
+                {
+                    "user_id": user_id,
+                    "user_name": "user",
+                    "listened_at": 1486449409,
+                    "track_metadata": {"artist_name": "Kanye West", "track_name": "Fade"},
+                } for user_id in user_ids
+            ]))
+            with patch.object(writer, "insert_to_listenstore") as insert:
+                writer.callback(message)
+            message.ack.assert_called_once()
+            return [listen.user_id for listen in insert.call_args.args[0]]
+
+        self.assertEqual(saved_user_ids(active["id"], paused["id"], deleted_id), [active["id"]])
+
+        with patch("listenbrainz.listen_writer.listen_writer.db_user.get",
+                   side_effect=sqlalchemy.exc.OperationalError("SELECT", {}, Exception("down"))) as get:
+            # users checked before come from the cache
+            self.assertEqual(saved_user_ids(active["id"], paused["id"], deleted_id), [active["id"]])
+            get.assert_not_called()
+            # listens must not be lost when the user cannot be checked
+            self.assertEqual(saved_user_ids(deleted_id + 1), [deleted_id + 1])
+
+        with patch("listenbrainz.listen_writer.listen_writer.cache.get", side_effect=RedisError):
+            self.assertEqual(saved_user_ids(active["id"]), [active["id"]])

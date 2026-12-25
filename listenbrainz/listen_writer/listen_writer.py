@@ -7,14 +7,16 @@ import psycopg2
 import sqlalchemy.exc
 import orjson
 import sqlalchemy
-from brainzutils import metrics
+from brainzutils import cache, metrics
 from flask import current_app
 from kombu import Exchange, Queue, Consumer, Message
 from kombu.entity import PERSISTENT_DELIVERY_MODE
 from kombu.mixins import ConsumerProducerMixin
 from more_itertools import chunked
+from redis.exceptions import RedisError
 
-from listenbrainz import messybrainz
+import listenbrainz.db.user as db_user
+from listenbrainz import db, messybrainz
 from listenbrainz.listen import Listen
 from listenbrainz.rabbitmq import create_rabbitmq_connection, get_incoming_exchange, get_incoming_queue
 from listenbrainz.webserver import create_app, redis_connection, listenstore_connection
@@ -22,6 +24,8 @@ from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP
 
 METRIC_UPDATE_INTERVAL = 60  # seconds
+USER_ACTIVE_CACHE_KEY = "listen_writer_user_active:%d"
+USER_ACTIVE_CACHE_TTL = 60  # seconds
 
 
 class ListenWriterSubscriber(ConsumerProducerMixin):
@@ -54,6 +58,8 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
     def callback(self, message: Message):
         """ Process a message from the incoming queue.
 
+            Listens of paused and deleted users are dropped, they can be in the queue from before that.
+
             1. Commit each new listen with its outbox event, then ack the incoming message.
             2. If a listen fails to insert, send it to the rejection queue. Ack the incoming message. If
                adding the message to the rejection queue fails, bubble up the error to cause a service
@@ -62,7 +68,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
                the error to cause a service restart.
         """
         try:
-            listens = orjson.loads(message.body)
+            listens = self.skip_inactive_users(orjson.loads(message.body))
 
             msb_listens = []
             for chunk in chunked(listens, MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP):
@@ -90,6 +96,30 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
                 raise
 
         message.ack()
+
+    def skip_inactive_users(self, listens):
+        """ Return the listens without those of paused and deleted users. """
+        active = {user_id for user_id in {listen["user_id"] for listen in listens} if self.is_user_active(user_id)}
+        return [listen for listen in listens if listen["user_id"] in active]
+
+    def is_user_active(self, user_id):
+        """ Check that the user exists and is not paused. If that cannot be checked, the user counts as active
+            because skipped listens are lost.
+        """
+        try:
+            key = USER_ACTIVE_CACHE_KEY % user_id
+            active = cache.get(key)
+            if active is None:
+                with db.engine.connect() as conn:
+                    user = db_user.get(conn, user_id)
+                active = user is not None and not user["is_paused"]
+                cache.set(key, active, USER_ACTIVE_CACHE_TTL)
+                if not active:
+                    current_app.logger.warning("Skipping listens of paused or deleted user %s", user_id)
+            return active
+        except (sqlalchemy.exc.SQLAlchemyError, RedisError):
+            current_app.logger.error("Unable to check user %s, saving their listens:", user_id, exc_info=True)
+            return True
 
     def messybrainz_lookup(self, listens):
         msb_listens = []
@@ -194,7 +224,8 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
 
 if __name__ == "__main__":
     # The consul sizes are per uwsgi worker and bypass_pgbouncer makes them direct backends.
-    # This consumer is single threaded and never touches db / meb, so one connection each.
+    # This consumer is single threaded, only uses db to check users and never touches meb, so one
+    # connection each.
     app = create_app(
         bypass_pgbouncer=True,
         use_pool=True,
