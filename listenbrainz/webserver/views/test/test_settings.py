@@ -146,6 +146,20 @@ class SettingsViewsTestCase(IntegrationTestCase):
         finally:
             self.app.config["REJECT_LISTENS_WITHOUT_USER_EMAIL"] = old_reject_setting
 
+    def test_music_services_details_spotify_account(self):
+        self.temporary_login(self.user['login_id'])
+        response = self.client.post(self.custom_url_for("settings.music_services_details"))
+        self.assert200(response)
+        self.assertNotIn("current_spotify_settings", response.json)
+
+        db_oauth.save_token(self.db_conn, user_id=self.user['id'], service=ExternalServiceType.SPOTIFY,
+                            access_token='token', refresh_token='refresh-token',
+                            token_expires_ts=int(time.time()) + 1000, record_listens=True,
+                            scopes=['user-read-recently-played'], external_user_id='spotify-account-id')
+        response = self.client.post(self.custom_url_for("settings.music_services_details"))
+        self.assert200(response)
+        self.assertEqual(response.json["current_spotify_settings"], {"external_user_id": "spotify-account-id"})
+
     def test_music_services_connect_requires_verified_email(self):
         self.temporary_login(self.user['login_id'])
         old_reject_setting = self.app.config["REJECT_LISTENS_WITHOUT_USER_EMAIL"]
