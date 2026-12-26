@@ -16,7 +16,15 @@ from listenbrainz.clickhouse.query_worker.tests import ClickHouseTestCase
 
 
 COUNTS = ("hourly_listen_counts", "user_artist_stats_daily", "user_release_group_stats_daily",
-          "user_recording_stats_daily")
+          "user_recording_stats_daily", "user_genre_stats_hourly")
+# The recording of the test listens, with a genre so that every count table counts them.
+RECORDING = "5c5c3cd4-6b9e-4a40-9f8b-3f0b0d0c0e11"
+
+
+def add_genre(client):
+    client.command("CREATE TABLE IF NOT EXISTS recording_genre_cache "
+                   "(recording_mbid UUID, genre String, genre_count Int64) ENGINE = MergeTree ORDER BY recording_mbid")
+    client.insert("recording_genre_cache", [(UUID(RECORDING), "rock", 1)])
 
 
 class LiveStatsTestMixin:
@@ -50,7 +58,8 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
     def setUp(self):
         super().setUp()
         stats.ensure_stats(self.client)
-        self.row = live_listen()
+        add_genre(self.client)
+        self.row = dict(live_listen(), recording_mbid=RECORDING)
 
     def test_maintenance_counts_what_changed_since_its_previous_run(self):
         storage.insert_listens(self.client, [self.row])
@@ -371,7 +380,8 @@ class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
         self.client.command(CREATE_IMPORT_STATE)
         set_import_state(self.client, SCHEMA_VERSION, 1)
         changes.create_change_tables(self.client)
-        storage.insert_listens(self.client, [live_listen()])
+        add_genre(self.client)
+        storage.insert_listens(self.client, [dict(live_listen(), recording_mbid=RECORDING)])
         self.client.command(f"""
             CREATE TABLE listen_stat_hours_counts ({stats.HOURLY_COUNTS.columns}, version UInt64, deleted UInt8)
             ENGINE = ReplacingMergeTree(version, deleted) ORDER BY (user_id, day, hour)
@@ -402,11 +412,13 @@ class ExistingLiveStatsTest(LiveStatsTestMixin, ClickHouseTestCase):
         self.client.command("CREATE VIEW hourly_listen_counts_live AS SELECT 0 AS old_count")
         cutoff = self.client.command("SELECT toUnixTimestamp64Micro(max_created) FROM deleted_user_history_live")
         row = live_listen()
+        add_genre(self.client)
         changes.create_change_tables(self.client)
         # User 65537 is in the second partition, which the installation counts separately.
         other_partition = changes.USERS_PER_PARTITION + 1
         changes.store_listens(self.client, [
-            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track", None, [])
+            (user, row["listened_at_us"], UUID(str(uuid4())), created, "Artist", None, "Album", None, "Track",
+             UUID(RECORDING), [])
             for user, created in ((7, cutoff), (7, cutoff + 1), (8, cutoff), (other_partition, cutoff))
         ])
 
