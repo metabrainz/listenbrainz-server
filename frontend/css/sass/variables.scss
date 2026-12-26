@@ -13,6 +13,17 @@ $turquoise: #36b5b2;
 $yellow: #ea9d11;
 $red: #c64040;
 $asphalt: #46433a;
+
+$event-type-colors: (
+  recording_recommendation: $orange,
+  listen: $blue,
+  like: $red,
+  follow: $green,
+  notification: $turquoise,
+  recording_pin: $yellow,
+  thanks: $purple,
+);
+
 $white: #fff;
 $black: #262626;
 $cream: #fffedb;
@@ -88,6 +99,7 @@ $tertiary-nav-vertical-width: 250px;
 $offscreen-sidenav-breakpoint: map.get($grid-breakpoints, "lg");
 $very-wide-screen-breakpoint: 1950px;
 $navbar-height: 72px;
+$secondary-nav-height: 50px;
 $max-content-width: 1400px;
 $nav-background-color: #f3f3f3;
 $nav-tabs-border-radius: 0;

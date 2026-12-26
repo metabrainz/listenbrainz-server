@@ -35,6 +35,7 @@ jest.mock("react-router", () => ({
 
 jest.mock("../../src/components/Footer", () => () => null);
 jest.mock("../../src/components/Navbar", () => () => null);
+jest.mock("../../src/inbox/NotificationBell", () => () => null);
 jest.mock("../../src/utils/ProtectedRoutes", () => () => null);
 
 let Layout: typeof import("../../src/layout").default;

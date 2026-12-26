@@ -3,7 +3,7 @@ from flask import current_app
 from data.model.external_service import ExternalServiceType
 from listenbrainz.domain.apple import AppleService
 from listenbrainz.domain.funkwhale import FunkwhaleService
-from listenbrainz.domain.musicbrainz import get_musicbrainz_service_type
+from listenbrainz.domain.musicbrainz import SYNAPSE_SCOPES, get_musicbrainz_service_type
 from listenbrainz.domain.navidrome import NavidromeService
 
 # Each function below builds the props of one music service for an HTML page. data is the result of
@@ -54,6 +54,21 @@ def get_current_musicbrainz_user(data):
     linked their musicbrainz account for submitting tags/ratings,
     returns empty dict."""
     return _access_token_only(data, get_musicbrainz_service_type())
+
+
+def get_synapse_url(data):
+    """Returns Synapse's URL for the notification bell if the current user's
+    MusicBrainz token can read their inbox, else None. Tokens stored before
+    ListenBrainz requested the Synapse scope have none."""
+
+    synapse_url = current_app.config.get("SYNAPSE_URL")
+
+    token = data and data["oauth_tokens"].get(get_musicbrainz_service_type().value)
+
+    if not synapse_url or not token or not set(SYNAPSE_SCOPES).issubset(token["scopes"] or []):
+        return None
+
+    return synapse_url
 
 
 def get_current_soundcloud_user(data):

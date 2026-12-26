@@ -48,26 +48,10 @@
           border: 7px solid $white;
           left: -6px;
           top: -6px;
-          &.recording_recommendation {
-            color: $orange;
-          }
-          &.listen {
-            color: $blue;
-          }
-          &.like {
-            color: $red;
-          }
-          &.follow {
-            color: $green;
-          }
-          &.notification {
-            color: $turquoise;
-          }
-          &.recording_pin {
-            color: $yellow;
-          }
-          &.thanks {
-            color: $purple;
+          @each $type, $color in $event-type-colors {
+            &.#{$type} {
+              color: $color;
+            }
           }
         }
 

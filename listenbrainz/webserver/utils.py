@@ -8,7 +8,7 @@ from flask_login import current_user
 from listenbrainz.webserver import db_conn, meb_conn
 from listenbrainz.webserver.views.views_utils import get_current_spotify_user, get_current_youtube_user, \
     get_current_critiquebrainz_user, get_current_musicbrainz_user, get_current_soundcloud_user, get_current_apple_music_user, \
-    get_current_funkwhale_user, get_current_navidrome_user
+    get_current_funkwhale_user, get_current_navidrome_user, get_synapse_url
 import listenbrainz.db.donation as db_donation
 from listenbrainz.db.global_props import get_global_props_data
 
@@ -123,6 +123,10 @@ def get_global_props():
     }
 
     if current_user.is_authenticated:
+        synapse_url = get_synapse_url(data)
+        if synapse_url:
+            props["synapse_url"] = synapse_url
+
         user_setting = data["user_setting"]
         if user_setting is not None:
             props["user_preferences"] = {"brainzplayer": user_setting["brainzplayer"]}
