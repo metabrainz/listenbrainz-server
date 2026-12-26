@@ -3,7 +3,7 @@ certifi==2026.10.19
 pytest==9.0.3
 pytest-cov==6.1.1
 psycopg2-binary==2.9.10
-ujson==5.13.0
+ujson==6.0.0
 typesense==1.0.3
 unidecode>=1.4.0
 python-dateutil==2.9.0.post0
