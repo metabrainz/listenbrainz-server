@@ -127,6 +127,55 @@ class TestDumpListenStore(NonAPIIntegrationTestCase):
         self.assertEqual(unmapped["recording_name"], "Crack Rock")
         self.assertEqual(unmapped["artist_name"], "Frank Ocean")
 
+    def test_spark_dump_prefers_submitted_recording_mbid(self):
+        """ Test that the spark dump prefers the recording mbid submitted with the listen over the mbid mapping,
+        so that different recordings with the same name are not merged in stats (LB-1775) """
+        base = 1500000000
+        listens = generate_data(self.testuser_id, self.testuser_name, base, 2, base)
+        submitted_mbid = "140ea23f-28fb-4692-8744-e890e65e0fce"
+        mapped_mbid = "2f3d422f-8890-41a1-9762-fbe16f107c31"
+        listens[0].data["additional_info"]["recording_mbid"] = submitted_mbid
+        self._insert_with_created(listens)
+
+        with listens_db.engine.begin() as connection:
+            for recording_id, mbid in enumerate([submitted_mbid, mapped_mbid]):
+                connection.execute(text("""
+                    INSERT INTO mapping.mb_metadata_cache
+                               (recording_mbid, recording_id, artist_mbids, artist_ids, release_mbid, release_id,
+                                recording_data, artist_data, tag_data, release_data, dirty)
+                        VALUES (:mbid, :id, '{8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11}'::UUID[], '{1}'::INTEGER[],
+                                '76df3287-6cda-33eb-8e9a-044b5e15ffdd', 1, '{"name": "[untitled]"}',
+                                '{"name": "Chuck Person", "artist_credit_id": 204, "artists": []}',
+                                '{"artist": [], "recording": [], "release_group": []}',
+                                '{"mbid": "76df3287-6cda-33eb-8e9a-044b5e15ffdd", "name": "Eccojams"}', 'f')
+                """), {"mbid": mbid, "id": recording_id})
+            # the mapper matched both listens to the same recording by name
+            connection.execute(text("""
+                INSERT INTO mapping.mbid_mapping (recording_msid, recording_mbid, match_type)
+                     VALUES (:msid_0, :mapped_mbid, 'exact_match'), (:msid_1, :mapped_mbid, 'exact_match')
+            """), {"msid_0": listens[0].recording_msid, "msid_1": listens[1].recording_msid, "mapped_mbid": mapped_mbid})
+
+        with TemporaryDirectory() as temp_dir:
+            archive_path = self.dumpstore.dump_listens_for_spark(
+                location=temp_dir,
+                dump_id=1,
+                dump_type="full",
+                start_time=datetime.fromtimestamp(base - 1, timezone.utc),
+                end_time=datetime.fromtimestamp(base + 10, timezone.utc),
+            )
+            with tarfile.open(archive_path) as tar:
+                tar.extractall(temp_dir, filter="data")
+            parquet_files = [
+                os.path.join(root, name)
+                for root, _, names in os.walk(temp_dir)
+                for name in names if name.endswith(".parquet")
+            ]
+            rows = [row for file in sorted(parquet_files) for row in pq.read_table(file).to_pylist()]
+
+        rows = {row["recording_msid"]: row for row in rows}
+        self.assertEqual(rows[listens[0].recording_msid]["recording_mbid"], submitted_mbid)
+        self.assertEqual(rows[listens[1].recording_msid]["recording_mbid"], mapped_mbid)
+
     def test_spark_full_dump_includes_start_time(self):
         """ Test that a spark full dump includes listens listened at exactly the start time, which the API accepts """
         start = int(LISTEN_MINIMUM_DATE.timestamp())
