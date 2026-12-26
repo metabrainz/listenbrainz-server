@@ -1,0 +1,34 @@
+{% extends 'admin/model/list.html' %}
+
+{% block body %}
+  {% if publication_states %}
+    <div class="panel panel-info">
+      <div class="panel-heading"><strong>Statistics Freshness (Latest Published Calculations)</strong></div>
+      <div class="panel-body" style="padding: 10px;">
+        <table class="table table-condensed table-bordered" style="margin-bottom: 0; font-size: 12px;">
+          <thead>
+            <tr>
+              <th>Entity Type</th>
+              <th>Range</th>
+              <th>Published Generation</th>
+              <th>Latest Generation</th>
+              <th>Last Published Time (UTC)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for state in publication_states %}
+              <tr>
+                <td><code>{{ state.entity_type }}</code></td>
+                <td><code>{{ state.stats_range }}</code></td>
+                <td><span class="label label-success">{{ state.published_generation }}</span></td>
+                <td><span class="label label-default">{{ state.latest_generation }}</span></td>
+                <td>{{ state.last_published_at or 'Never' }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+  {{ super() }}
+{% endblock %}
