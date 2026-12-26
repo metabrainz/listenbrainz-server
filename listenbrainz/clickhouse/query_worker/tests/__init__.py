@@ -39,7 +39,8 @@ CREATE_TEST_LISTENS = """
         listened_at DateTime64(3), created DateTime64(3) DEFAULT now64(3), user_id UInt32,
         recording_msid UUID DEFAULT generateUUIDv4(), artist_name String, artist_credit_id Nullable(Int64),
         release_name Nullable(String), release_mbid Nullable(UUID), recording_name String,
-        recording_mbid Nullable(UUID), artist_credit_mbids Array(UUID), stored UInt8 DEFAULT 0
+        recording_mbid Nullable(UUID), artist_credit_mbids Array(UUID), listen_source String DEFAULT '',
+        stored UInt8 DEFAULT 0
     ) ENGINE = MergeTree ORDER BY (user_id, listened_at, recording_msid)
 """
 
@@ -101,7 +102,7 @@ class ListensTestCase(ClickHouseTestCase):
 
     def store_listens(self):
         """Store the listens added to the test table since the last call, then count them."""
-        columns = ", ".join(LISTEN_COLUMN_NAMES)
+        columns = ", ".join([*LISTEN_COLUMN_NAMES, "listen_source"])
         self.client.command(f"INSERT INTO {changes.EVENTS} (deleted, {columns}) "
                             f"SELECT 0, {columns} FROM listens WHERE NOT stored", settings={"async_insert": 0})
         self.client.command("ALTER TABLE listens UPDATE stored = 1 WHERE NOT stored", settings={"mutations_sync": 2})

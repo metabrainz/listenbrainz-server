@@ -14,6 +14,7 @@ from typing import NamedTuple
 from sqlalchemy import create_engine, text
 
 from listenbrainz.clickhouse.ingestion.changes import store_listens
+from listenbrainz.clickhouse.ingestion.listen_source import listen_source_sql
 from listenbrainz.clickhouse.ingestion.storage import ensure_ingestion_schema
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.db.listens import ListenKey, partition_page_query
@@ -84,6 +85,7 @@ def mapped_page_query(page_query):
                AS recording_mbid
          , {pick(_submitted_mbids("p.data->'additional_info'->'artist_mbids'"), "mbc.artist_mbids::TEXT[]")}
                AS artist_credit_mbids
+         , {listen_source_sql("p.data")} AS listen_source
       FROM page p
  -- prefer the user's own mapping, then the mbid mapper's mapping, finally other users' mappings
  LEFT JOIN mapping.mbid_manual_mapping user_mm

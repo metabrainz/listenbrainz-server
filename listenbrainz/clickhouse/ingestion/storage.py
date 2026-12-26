@@ -88,9 +88,13 @@ def _metadata(row):
         raise ValueError("Expected an array of artist_credit_mbids")
     release_mbid = row["release_mbid"]
     recording_mbid = row["recording_mbid"]
+    # Deliveries queued before the source was added have none.
+    source = row.get("listen_source", "")
+    if not isinstance(source, str):
+        raise ValueError("Expected a string listen_source")
     return (artist, credit_id, release, UUID(str(release_mbid)) if release_mbid is not None else None,
             recording, UUID(str(recording_mbid)) if recording_mbid is not None else None,
-            [UUID(str(mbid)) for mbid in credits])
+            [UUID(str(mbid)) for mbid in credits], source)
 
 
 def insert_listens(client, rows):
