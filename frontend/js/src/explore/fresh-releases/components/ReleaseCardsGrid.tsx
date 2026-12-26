@@ -25,6 +25,18 @@ const getMapping = (
   }, new Map<string, Array<FreshReleaseItem>>());
 };
 
+function getReleaseLink(release: FreshReleaseItem): string | undefined {
+  const {
+    album_page_available: albumPageAvailable,
+    release_group_mbid: mbid,
+  } = release;
+  if (albumPageAvailable === undefined || !mbid) return undefined;
+
+  return albumPageAvailable
+    ? `/album/${mbid}/`
+    : `https://musicbrainz.org/release-group/${mbid}`;
+}
+
 export default function ReleaseCardsGrid(props: ReleaseCardReleaseProps) {
   const { filteredList, displaySettings, order, direction } = props;
 
@@ -77,6 +89,7 @@ export default function ReleaseCardsGrid(props: ReleaseCardReleaseProps) {
                 key={release.release_mbid}
                 releaseDate={release.release_date}
                 releaseMBID={release.release_mbid}
+                releaseLink={getReleaseLink(release)}
                 releaseName={release.release_name}
                 releaseTypePrimary={release.release_group_primary_type}
                 releaseTypeSecondary={release.release_group_secondary_type}

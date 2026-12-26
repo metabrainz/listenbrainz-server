@@ -1,5 +1,8 @@
+from uuid import UUID
+
 import psycopg2
 import psycopg2.extras
+from sqlalchemy import text
 
 from listenbrainz.db.model.metadata import RecordingMetadata, ArtistMetadata, ReleaseGroupMetadata
 from listenbrainz.webserver.views.api_tools import MAX_ITEMS_PER_GET
@@ -74,6 +77,18 @@ def get_metadata_for_release_group(listens_conn, release_group_mbid_list: List[s
             row = fixup_mbids_to_artists(row)
             data.append(ReleaseGroupMetadata(**row))
         return data
+
+
+def get_cached_release_group_mbids(listens_conn, mbids: list[UUID]) -> set[UUID]:
+    """Return the IDs which can be opened on a ListenBrainz album page."""
+    if not mbids:
+        return set()
+
+    return set(listens_conn.execute(text("""
+        SELECT release_group_mbid
+          FROM mapping.mb_release_group_cache
+         WHERE release_group_mbid = ANY(CAST(:mbids AS uuid[]))
+    """), {"mbids": mbids}).scalars())
 
 
 def get_metadata_for_artist(listens_conn, artist_mbid_list: List[str]) -> List[ArtistMetadata]:
