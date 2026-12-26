@@ -35,7 +35,7 @@ import {
   playerPausedAtom,
 } from "../common/brainzplayer/BrainzPlayerAtoms";
 
-type Recording = {
+export type Recording = {
   artist_credit_id: number;
   artist_credit_mbids: string[];
   artist_credit_name: string;
