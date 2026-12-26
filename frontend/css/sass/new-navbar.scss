@@ -46,12 +46,10 @@ body {
         display: block;
         font-weight: normal;
         &,
-        &:visited {
-          color: $blue;
-        }
+        &:visited,
         &:hover,
         &:visited:hover {
-          color: var(--lb-hover-text);
+          color: $blue;
         }
         &.active {
           text-decoration: underline;
@@ -106,7 +104,7 @@ body {
 
           &:hover {
             background-color: transparent;
-            color: var(--lb-hover-text);
+            color: color.adjust($blue, $lightness: 12%);
           }
         }
 
