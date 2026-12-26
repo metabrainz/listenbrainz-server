@@ -30,8 +30,8 @@ def load_instant():
     for each valid recording MBID.
 
     .. note::
-        We recommend that you do not send more than 50 recording_mbids in one request -- our
-        server infrastructure will likely give you a gateway error (502) if you do.
+        We recommend that you do not send more than 200 recording_mbids in one request -- longer
+        URLs are rejected with a 414 (URI Too Long) error.
 
     :param recording_mbids: A comma separated list of recording MBIDs (query string).
     :type recording_mbids: ``str``
