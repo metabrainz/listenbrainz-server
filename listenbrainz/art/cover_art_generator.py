@@ -132,13 +132,16 @@ class CoverArtGenerator:
         self.skip_missing = skip_missing
         self.show_caa_image_for_missing_covers = show_caa_image_for_missing_covers
         self.show_caption = show_caption
-        self.tile_size = image_size // dimension  # This will likely need more cafeful thought due to round off errors
+        if isinstance(image_size, int) and not isinstance(image_size, bool) and isinstance(dimension, int) and not isinstance(dimension, bool) and dimension > 0:
+            self.tile_size = image_size // dimension  # This will likely need more cafeful thought due to round off errors
+        else:
+            self.tile_size = None
         self.placeholder_image_url = f'{server_root_url}/static/img/cover-art-placeholder-grid.png'
 
     def parse_color_code(self, color_code):
         """ Parse an HTML color code that starts with # and return a tuple(red, green, blue) """
 
-        if not color_code.startswith("#"):
+        if not isinstance(color_code, str) or not color_code.startswith("#"):
             return None
 
         try:
@@ -161,14 +164,14 @@ class CoverArtGenerator:
     def validate_parameters(self):
         """ Validate the parameters for the cover art designs. """
 
-        if self.dimension not in list(range(MIN_DIMENSION, MAX_DIMENSION + 1)):
-            return "dimension must be between {MIN_DIMENSION} and {MAX_DIMENSION}, inclusive."
+        if isinstance(self.dimension, bool) or not isinstance(self.dimension, int) or self.dimension not in range(MIN_DIMENSION, MAX_DIMENSION + 1):
+            return f"dimension must be between {MIN_DIMENSION} and {MAX_DIMENSION}, inclusive."
 
         bg_color = self.parse_color_code(self.background)
         if self.background not in ("transparent", "white", "black") and bg_color is None:
             return f"background must be one of transparent, white, black or a color code #rrggbb, not {self.background}"
 
-        if self.image_size < MIN_IMAGE_SIZE or self.image_size > MAX_IMAGE_SIZE or self.image_size is None:
+        if isinstance(self.image_size, bool) or not isinstance(self.image_size, int) or self.image_size < MIN_IMAGE_SIZE or self.image_size > MAX_IMAGE_SIZE:
             return f"image size must be between {MIN_IMAGE_SIZE} and {MAX_IMAGE_SIZE}, inclusive."
 
         if not isinstance(self.skip_missing, bool):
@@ -270,6 +273,7 @@ class CoverArtGenerator:
             placed. Return an array of dicts containing the image coordinates and the URL of the image. """
 
         results = {}
+        mbids = []
         if release_mbids:
             mbids = [mbid for mbid in release_mbids if mbid]
             results = self.load_release_caa_ids(mbids)
