@@ -3,6 +3,7 @@ from listenbrainz.db import couchdb
 from data.model.user_artist_map import UserArtistMapRecord
 from data.model.user_daily_activity import DailyActivityRecord
 from data.model.user_entity import EntityRecord
+from data.model.user_era_activity import EraActivityRecord
 from data.model.user_listening_activity import ListeningActivityRecord
 from listenbrainz.db.testing import DatabaseTestCase
 from listenbrainz.db.tests.utils import insert_test_stats, delete_all_couch_databases
@@ -90,7 +91,8 @@ class StatsDatabaseTestCase(DatabaseTestCase):
         with app.app_context():
             for activity, model in (("daily_activity", DailyActivityRecord),
                                     ("listening_activity", ListeningActivityRecord),
-                                    ("artist_map", UserArtistMapRecord), ("artists", EntityRecord),
+                                    ("artist_map", UserArtistMapRecord), ("era_activity", EraActivityRecord),
+                                    ("artists", EntityRecord),
                                     ("release_groups", EntityRecord), ("recordings", EntityRecord)):
                 with self.subTest(activity=activity):
                     fixture = f"top_{activity}" if model is EntityRecord else activity
