@@ -9,7 +9,17 @@
 
   .add-listen-header {
     display: flex;
+    flex-wrap: wrap;
     margin-bottom: 1em;
+  }
+
+  .manual-listen-details > summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+
+  .manual-listen-details .listen-payload-preview {
+    margin-bottom: 0;
   }
 
   .option-active {
