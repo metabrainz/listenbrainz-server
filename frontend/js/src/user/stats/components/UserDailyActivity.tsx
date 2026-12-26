@@ -76,45 +76,34 @@ export default function UserDailyActivity(props: UserDailyActivityProps) {
     }
 
     const tzOffset = -Math.floor(new Date().getTimezoneOffset() / 60);
+    // Stats are bucketed by UTC weekday and hour. Shifting the hour to local
+    // time can move a listen to the previous or next day.
+    const hoursByDay = weekdays.map(() => Array(24).fill(0));
+    weekdays.forEach((day, dayIndex) => {
+      unProcessedData.payload.daily_activity[day].forEach((elem) => {
+        const shiftedHour = elem.hour + tzOffset;
+        const hour = (shiftedHour + 24) % 24;
+        const localDay = (dayIndex + Math.floor(shiftedHour / 24) + 7) % 7;
+        hoursByDay[localDay][hour] += elem.listen_count;
+      });
+    });
 
-    weekdays.forEach((day) => {
-      const dayData = unProcessedData.payload.daily_activity[day];
-      let hourData: any = [];
-
-      hourData = dayData
-        .map((elem) => {
-          const hour = (elem.hour + tzOffset + 24) % 24;
-          return {
-            x: hour,
-            y: elem.listen_count,
-          };
-        })
-        .sort((a, b) => a.x - b.x);
-
+    weekdays.forEach((day, dayIndex) => {
       result.push({
         id: day,
-        data: hourData,
-      });
-    });
-
-    const average = Array(24).fill(0);
-    Object.values(unProcessedData.payload.daily_activity).forEach((dayData) => {
-      dayData.forEach((hourData) => {
-        average[hourData.hour] += hourData.listen_count;
-      });
-    });
-
-    let averageData: any = [];
-    averageData = average
-      .map((elem, index) => {
-        const hour = (index + tzOffset + 24) % 24;
-        return {
+        data: hoursByDay[dayIndex].map((count, hour) => ({
           x: hour,
-          y: Math.ceil(elem / 7),
-        };
-      })
-      .sort((a, b) => a.x - b.x);
+          y: count,
+        })),
+      });
+    });
 
+    const averageData = Array.from({ length: 24 }, (_, hour) => ({
+      x: hour,
+      y: Math.ceil(
+        hoursByDay.reduce((total, counts) => total + counts[hour], 0) / 7
+      ),
+    }));
     result.unshift({
       id: "Average",
       data: averageData,
