@@ -2183,7 +2183,8 @@
       color: var(--lb-text);
     }
 
-    #brainz-player {
+    #brainz-player,
+    .brainzplayer-progress {
       border-top-color: var(--lb-border);
 
       // Transport controls, utility controls and playback feedback use one
