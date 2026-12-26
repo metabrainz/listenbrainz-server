@@ -19,12 +19,19 @@
       color: $white;
     }
   }
-  &:visited,
-  &:hover,
-  &:visited:hover {
+  &:visited {
     color: $gray-600;
     &.active {
       color: $white;
+    }
+  }
+  &:not(.active):not(.disabled):not([disabled]) {
+    transition: color 160ms ease;
+
+    &:hover,
+    &:visited:hover,
+    &:focus-visible {
+      color: var(--lb-accent-hover);
     }
   }
   button {
