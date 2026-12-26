@@ -26,7 +26,7 @@ API_PREFIX = '/1'
 deploy_env = os.environ.get('DEPLOY_ENV', '')
 
 CONSUL_CONFIG_FILE_RETRY_COUNT = 10
-API_LISTENED_AT_ALLOWED_SKEW = 60 * 60  # allow a skew of 1 hour in listened_at submissions
+API_LISTENED_AT_ALLOWED_SKEW = 3 * 60 * 60  # allow for clock skew and manual album submissions
 RATELIMIT_PER_TOKEN = 100000  # a very high limit so that troi can make virtually unlimited requests
 
 
