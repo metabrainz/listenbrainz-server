@@ -4,12 +4,11 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import {
   has as _has,
   isEqual as _isEqual,
-  isNil as _isNil,
-  isString as _isString,
   throttle as _throttle,
   debounce,
   omit,
   union,
+  upperFirst,
 } from "lodash";
 import * as React from "react";
 import { toast } from "react-toastify";
@@ -34,6 +33,7 @@ import AppleMusicPlayer from "./AppleMusicPlayer";
 import InternetArchivePlayer from "./InternetArchivePlayer";
 import FunkwhalePlayer from "./FunkwhalePlayer";
 import NavidromePlayer from "./NavidromePlayer";
+import { getProviderErrorMessage } from "./providerErrors";
 import {
   DataSourceKey,
   defaultDataSourcesPriority,
@@ -117,6 +117,7 @@ export type DataSourceProps = {
     dataSource?: DataSourceTypes,
     message?: string | JSX.Element
   ) => void;
+  onQuotaExceeded: (dataSource: DataSourceTypes) => void;
 };
 
 /**
@@ -388,6 +389,8 @@ export default function BrainzPlayer() {
   }, [sortedDataSources]);
 
   const playerStateTimerID = React.useRef<NodeJS.Timeout | null>(null);
+  // Names of the services that ran out of quota, until the page is reloaded
+  const outOfQuotaRef = React.useRef(new Set<string>());
 
   // Functions
   const alertBeforeClosingPage = (event: BeforeUnloadEvent) => {
@@ -407,11 +410,7 @@ export default function BrainzPlayer() {
     if (!error) {
       return;
     }
-    const message = _isString(error)
-      ? error
-      : `${!_isNil(error.status) ? `Error ${error.status}:` : ""} ${
-          error.message || error.statusText
-        }`;
+    const message = getProviderErrorMessage(error);
     toast.error(<ToastMsg title={title} message={message} />, {
       toastId: title,
     });
@@ -442,6 +441,19 @@ export default function BrainzPlayer() {
     toast.info(<ToastMsg title={title} message={message} />, {
       toastId: title,
     });
+  };
+
+  const handleQuotaExceeded = (dataSource: DataSourceTypes): void => {
+    const { name } = dataSource;
+    if (outOfQuotaRef.current.has(name)) {
+      return;
+    }
+    outOfQuotaRef.current.add(name);
+    const displayName = upperFirst(name);
+    handleWarning(
+      `We ran out of ${displayName} quota, so we will not search ${displayName} again until you reload the page. Sorry about the inconvenience.`,
+      `${displayName} quota exceeded`
+    );
   };
 
   // Hooks
@@ -536,6 +548,24 @@ export default function BrainzPlayer() {
       selectedDatasourceIndex = datasourceIndex;
     }
 
+    // We skipped past the last data source, none of them can play this listen
+    if (
+      dataSourceRefs.length > 0 &&
+      selectedDatasourceIndex >= dataSourceRefs.length
+    ) {
+      // Do not go through the whole queue in a single call stack
+      await new Promise((resolve) => {
+        setTimeout(resolve, 200);
+      });
+      // Stop the previous listen, it may still be playing
+      if (!getPlayerPaused()) {
+        dataSourceRefs[getCurrentDataSourceIndex()]?.current?.stop();
+      }
+      // eslint-disable-next-line @typescript-eslint/no-use-before-define
+      skipUnplayableListen();
+      return;
+    }
+
     const dataSource = dataSourceRefs[selectedDatasourceIndex]?.current;
     if (!dataSource) {
       await new Promise((resolve) => {
@@ -549,7 +579,8 @@ export default function BrainzPlayer() {
     // This prevents rendering datasource iframes when we can't use the datasource
     if (
       !isListenFromDatasource(listen, dataSource) &&
-      !dataSource.canSearchAndPlayTracks()
+      (!dataSource.canSearchAndPlayTracks() ||
+        outOfQuotaRef.current.has(dataSource.name))
     ) {
       playListen(listen, nextListenIndex, datasourceIndex + 1);
       return;
@@ -694,6 +725,20 @@ export default function BrainzPlayer() {
     updatePlayerProgressBar,
   ]);
 
+  const skipUnplayableListen = (): void => {
+    handleWarning(
+      <>
+        We tried searching for this track on the music services you are
+        connected to, but did not find a match to play.
+        <br />
+        To enable more music services please go to the{" "}
+        <Link to="/settings/brainzplayer/">music player preferences.</Link>
+      </>,
+      "Could not find a match"
+    );
+    playNextTrack();
+  };
+
   const failedToPlayTrack = (): void => {
     if (!isActivatedRef.current) {
       // Player has not been activated by the user, do nothing.
@@ -715,17 +760,7 @@ export default function BrainzPlayer() {
         currDataSourceIndex + 1
       );
     } else {
-      handleWarning(
-        <>
-          We tried searching for this track on the music services you are
-          connected to, but did not find a match to play.
-          <br />
-          To enable more music services please go to the{" "}
-          <Link to="/settings/brainzplayer/">music player preferences.</Link>
-        </>,
-        "Could not find a match"
-      );
-      playNextTrack();
+      skipUnplayableListen();
     }
   };
 
@@ -1165,6 +1200,7 @@ export default function BrainzPlayer() {
                 volume={volume}
                 refreshSpotifyToken={refreshSpotifyToken}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={spotifyPlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
@@ -1182,6 +1218,7 @@ export default function BrainzPlayer() {
               <YoutubePlayer
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={youtubePlayerRef}
                 youtubeUser={youtubeAuth}
                 refreshYoutubeToken={refreshYoutubeToken}
@@ -1201,6 +1238,7 @@ export default function BrainzPlayer() {
               <SoundcloudPlayer
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={soundcloudPlayerRef}
                 refreshSoundcloudToken={refreshSoundcloudToken}
                 playerPaused={playerPaused}
@@ -1219,6 +1257,7 @@ export default function BrainzPlayer() {
               <FunkwhalePlayer
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={funkwhalePlayerRef}
                 refreshFunkwhaleToken={refreshFunkwhaleToken}
                 playerPaused={playerPaused}
@@ -1237,6 +1276,7 @@ export default function BrainzPlayer() {
               <AppleMusicPlayer
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={appleMusicPlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
@@ -1254,6 +1294,7 @@ export default function BrainzPlayer() {
               <NavidromePlayer
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
                 ref={navidromePlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
@@ -1282,6 +1323,7 @@ export default function BrainzPlayer() {
                 handleWarning={handleWarning}
                 handleSuccess={handleSuccess}
                 onInvalidateDataSource={invalidateDataSource}
+                onQuotaExceeded={handleQuotaExceeded}
               />
             )}
           </>

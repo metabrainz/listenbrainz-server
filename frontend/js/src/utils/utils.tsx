@@ -124,22 +124,14 @@ const searchForYoutubeTrack = async (
     }
   }
 
-  const quotaErrorMessage =
-    "We couldn't play this track because we ran out of Youtube quota, sorry about the inconvenience.";
   if (response.status === 429) {
-    throw new Error(quotaErrorMessage);
+    // The body of a 429 response is not always JSON
+    // eslint-disable-next-line no-throw-literal
+    throw { status: 429 };
   }
 
   const responseBody = await response.json();
   if (!response.ok) {
-    // Youtube uses the 403 status for several errors, only the reason tells us the quota is exceeded
-    // See https://developers.google.com/youtube/v3/docs/errors
-    if (
-      response.status === 403 &&
-      _.some(responseBody.error?.errors, { reason: "quotaExceeded" })
-    ) {
-      throw new Error(quotaErrorMessage);
-    }
     throw responseBody.error;
   }
   const tracks: Array<any> = _.get(responseBody, "items");
