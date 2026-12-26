@@ -311,7 +311,9 @@ def album_entity(release_group_mbid: str):
     for medium in mediums:
         for track in medium["tracks"]:
             recording_mbids.append(track["recording_mbid"])
-    popularity_data, popularity_index = popularity.get_counts(listens_conn, "recording", recording_mbids)
+    popularity_data, popularity_index = popularity.get_counts(
+        listens_conn, "recording", recording_mbids, include_mlhd=False
+    )
 
     for medium in mediums:
         for track in medium["tracks"]:
