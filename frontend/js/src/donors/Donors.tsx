@@ -1,14 +1,9 @@
 import * as React from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import {
-  faCalendar,
-  faListAlt,
-  faMusic,
-} from "@fortawesome/free-solid-svg-icons";
+import { faCalendar } from "@fortawesome/free-solid-svg-icons";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { useQuery } from "@tanstack/react-query";
 import Pill from "../components/Pill";
-import { formatListenCount } from "../explore/fresh-releases/utils";
 import Pagination from "../common/Pagination";
 import { getObjectForURLSearchParams } from "../utils/utils";
 import { RouteQuery } from "../utils/Loader";
@@ -16,6 +11,7 @@ import Loader from "../components/Loader";
 import Blob from "../home/Blob";
 import Username from "../common/Username";
 import FlairsExplanationButton from "../common/flairs/FlairsExplanationButton";
+import DonorCounts from "./DonorCounts";
 
 type DonorLoaderData = {
   data: DonationInfo[];
@@ -171,30 +167,11 @@ function Donors() {
                 {donor.donation}
               </p>
               {donor.musicbrainz_id && donor.is_listenbrainz_user ? (
-                <div className="recent-listens">
-                  {donor.listenCount ? (
-                    <Link
-                      className="listen-item"
-                      to={`/user/${encodeURIComponent(
-                        donor.musicbrainz_id
-                      )}/stats/?range=all_time`}
-                    >
-                      <FontAwesomeIcon icon={faMusic} />
-                      {formatListenCount(donor.listenCount)} Listens
-                    </Link>
-                  ) : null}
-                  {donor.playlistCount ? (
-                    <Link
-                      className="listen-item"
-                      to={`/user/${encodeURIComponent(
-                        donor.musicbrainz_id
-                      )}/playlists/`}
-                    >
-                      <FontAwesomeIcon icon={faListAlt} />
-                      {formatListenCount(donor.playlistCount)} Playlists
-                    </Link>
-                  ) : null}
-                </div>
+                <DonorCounts
+                  username={donor.musicbrainz_id}
+                  listenCount={donor.listenCount}
+                  playlistCount={donor.playlistCount}
+                />
               ) : null}
             </div>
           </div>
