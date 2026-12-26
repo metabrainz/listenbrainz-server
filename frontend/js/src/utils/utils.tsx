@@ -535,6 +535,15 @@ const getArtistName = (
   );
 };
 
+/**
+ * The artist's sort name if it differs from the given name, e.g. "Fujii, Shiho" for 藤井志帆.
+ * Shown on hover like in MusicBrainz, it helps with names in an unfamiliar script.
+ */
+const getArtistSortNameIfDifferent = (
+  name?: string,
+  sortName?: string
+): string | undefined => (sortName && sortName !== name ? sortName : undefined);
+
 const getMBIDMappingArtistLink = (artists: MBIDMappingArtist[]) => {
   return (
     <>
@@ -542,7 +551,12 @@ const getMBIDMappingArtistLink = (artists: MBIDMappingArtist[]) => {
         <React.Fragment key={artist.artist_mbid}>
           <Link
             to={`/artist/${artist.artist_mbid}/`}
-            title={artist.artist_credit_name}
+            title={
+              getArtistSortNameIfDifferent(
+                artist.artist_credit_name,
+                artist.sort_name
+              ) ?? artist.artist_credit_name
+            }
           >
             {artist.artist_credit_name}
           </Link>
@@ -1464,6 +1478,7 @@ export {
   searchForSoundcloudTrack,
   searchForFunkwhaleTrack,
   searchForNavidromeTrack,
+  getArtistSortNameIfDifferent,
   getMBIDMappingArtistLink,
   getStatsArtistLink,
   getArtistLink,

@@ -77,10 +77,12 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
         }
         artists_rels = []
         artist_mbids = []
-        for mbid, ac_name, ac_jp, begin_year, end_year, artist_type, gender, area, rels in row["artist_data"]:
+        for (mbid, ac_name, ac_jp, sort_name,
+             begin_year, end_year, artist_type, gender, area, rels) in row["artist_data"]:
             data = {
                 "name": ac_name,
-                "join_phrase": ac_jp
+                "join_phrase": ac_jp,
+                "sort_name": sort_name
             }
             if begin_year is not None:
                 data["begin_year"] = begin_year
@@ -159,12 +161,13 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
                 recording_artist_mbids = []
                 recording_artists = []
 
-                for artist_mbid, ac_name, ac_jp in ac_parts:
+                for artist_mbid, ac_name, ac_jp, sort_name in ac_parts:
                     recording_artist_mbids.append(artist_mbid)
                     recording_artists.append({
                         "artist_mbid": artist_mbid,
                         "artist_credit_name": ac_name,
-                        "join_phrase": ac_jp
+                        "join_phrase": ac_jp,
+                        "sort_name": sort_name
                     })
 
                 recordings.append({
@@ -251,6 +254,7 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
                                         a.gid
                                       , acn.name
                                       , acn.join_phrase
+                                      , a.sort_name
                                       , a.begin_date_year
                                       , a.end_date_year
                                       , at.name
@@ -363,6 +367,7 @@ class MusicBrainzReleaseGroupCache(MusicBrainzEntityMetadataCache):
                                         a.gid::TEXT
                                       , acn.name
                                       , acn.join_phrase
+                                      , a.sort_name
                                     )
                                     ORDER BY acn.position
                                    ) AS artists

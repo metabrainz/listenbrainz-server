@@ -27,6 +27,7 @@ import { RouteQuery } from "../utils/Loader";
 import {
   generateAlbumArtThumbnailLink,
   getAlbumArtFromReleaseGroupMBID,
+  getArtistSortNameIfDifferent,
   getReviewEventContent,
 } from "../utils/utils";
 import {
@@ -325,7 +326,12 @@ export default function AlbumPage(): JSX.Element {
             <div>
               {artist.artists.map((ar) => (
                 <span key={ar.artist_mbid}>
-                  <Link to={`/artist/${ar.artist_mbid}/`}>{ar?.name}</Link>
+                  <Link
+                    to={`/artist/${ar.artist_mbid}/`}
+                    title={getArtistSortNameIfDifferent(ar.name, ar.sort_name)}
+                  >
+                    {ar?.name}
+                  </Link>
                   {ar.join_phrase}
                 </span>
               ))}
