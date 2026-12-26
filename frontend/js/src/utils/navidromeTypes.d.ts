@@ -2,6 +2,10 @@ declare type NavidromeUser = {
   md5_auth_token?: string;
   instance_url: string;
   salt?: string;
+  // OpenSubsonic API key, set instead of md5_auth_token and salt
+  // when the user connected with an API key
+  api_key?: string;
+  auth_method?: "password" | "api_key";
   username: string;
 };
 
@@ -58,14 +62,23 @@ declare type NavidromeSearchResult = {
   song?: NavidromeTrack[];
 };
 
-declare type NavidromeAuthParams = {
-  u: string; // username
-  t: string; // token (MD5 hash)
-  s: string; // salt
+type NavidromeCommonParams = {
   v: string; // version
   c: string; // client
   f: string; // format
 };
+
+declare type NavidromeAuthParams =
+  | (NavidromeCommonParams & {
+      u: string; // username
+      t: string; // token (MD5 hash)
+      s: string; // salt
+    })
+  | (NavidromeCommonParams & {
+      // OpenSubsonic API key, sent without u, t and s
+      // https://opensubsonic.github.io/docs/extensions/apikeyauth/
+      apiKey: string;
+    });
 
 declare type NavidromeResponse<T> = {
   "subsonic-response": {
