@@ -1,9 +1,11 @@
-from datetime import datetime
+from datetime import date, datetime
 import json
 import time
+from types import SimpleNamespace
 from uuid import UUID
 from unittest import mock
 from listenbrainz.db import couchdb
+from listenbrainz.db.model.fresh_releases import ReleaseGroupSecondaryType
 from listenbrainz.db.model.playlist import PLAYLIST_EXTENSION_URI, PLAYLIST_URI_PREFIX
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.webserver.views.atom import RECOMMENDATION_TYPES
@@ -101,6 +103,69 @@ class AtomFeedsTestCase(ListenAPIIntegrationTestCase):
         self.assert400(response)
         response = self.client.get(fresh_releases_url, query_string={"days": "91"})
         self.assert400(response)
+
+    def test_fresh_release_feeds_apply_optional_filters(self):
+        today = date.today()
+        regular_artist = "7dd77bc8-31da-42c9-9b16-ca0cbafc3793"
+        releases = []
+        for name, artist_mbid, secondary_type in (
+            ("Regular album", regular_artist, None),
+            ("Various Artists album", "89ad4ac3-39f7-470e-963a-56509c546377", None),
+            ("Single-artist compilation", regular_artist, "Compilation"),
+            ("Anonymous album", "f731ccc4-e22a-43af-a747-64213329e088", None),
+        ):
+            releases.append({
+                "release_name": name,
+                "artist_credit_name": name,
+                "release_mbid": "bbe1dbe5-eeab-4951-af26-5353f4d7d09b",
+                "release_date": today.isoformat(),
+                "artist_mbids": [artist_mbid],
+                "release_group_secondary_type": secondary_type,
+            })
+        sitewide = [
+            SimpleNamespace(**dict(
+                release,
+                release_date=today,
+                artist_mbids=[UUID(mbid) for mbid in release["artist_mbids"]],
+                release_group_secondary_type=(
+                    ReleaseGroupSecondaryType(release["release_group_secondary_type"])
+                    if release["release_group_secondary_type"] else None
+                ),
+            ))
+            for release in releases
+        ]
+        exclusions = {
+            "exclude_various_artists": "Various Artists album",
+            "exclude_compilations": "Single-artist compilation",
+            "exclude_special_purpose_artists": "Anonymous album",
+        }
+        options = {option: "true" for option in exclusions}
+        sitewide_url = self.custom_url_for("atom.get_fresh_releases")
+        user_url = self.custom_url_for("atom.get_user_fresh_releases", user_name=self.user["musicbrainz_id"])
+        with mock.patch("listenbrainz.webserver.views.atom.get_sitewide_fresh_releases", return_value=(sitewide, 4)), \
+                mock.patch("listenbrainz.webserver.views.atom.db_get_fresh_releases", return_value={"releases": releases}):
+            for url in (sitewide_url, user_url):
+                with self.subTest(url=url):
+                    unfiltered = self.client.get(url)
+                    self.assert200(unfiltered)
+                    self.assertEqual(len(etree.fromstring(unfiltered.data).findall(f"{self.nsAtom}entry")), 4)
+
+                    for option, excluded_name in exclusions.items():
+                        response = self.client.get(url, query_string={option: "true"})
+                        self.assert200(response)
+                        entries = etree.fromstring(response.data).findall(f"{self.nsAtom}entry/{self.nsAtom}title")
+                        self.assertEqual(len(entries), 3)
+                        self.assertFalse(any(excluded_name in entry.text for entry in entries))
+
+                    response = self.client.get(url, query_string=options)
+                    self.assert200(response)
+                    feed = etree.fromstring(response.data)
+                    titles = feed.findall(f"{self.nsAtom}entry/{self.nsAtom}title")
+                    self.assertEqual([entry.text for entry in titles], ["Regular album by Regular album"])
+                    self_link = feed.find(f'{self.nsAtom}link[@rel="self"]').get("href")
+                    for option in options:
+                        self.assertIn(f"{option}=true", self_link)
+                    self.assert400(self.client.get(url, query_string={"exclude_compilations": "invalid"}))
 
     def test_get_stats_invalid_params(self):
         """
