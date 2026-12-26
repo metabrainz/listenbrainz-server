@@ -1,5 +1,6 @@
 /* eslint-disable no-console */
 import * as React from "react";
+import { isEqual } from "lodash";
 import { toast } from "react-toastify";
 import { io } from "socket.io-client";
 import { useLoaderData } from "react-router";
@@ -11,28 +12,100 @@ import { ToastMsg } from "../notifications/Notifications";
 
 export type PlayingNowPageProps = {
   playingNow?: Listen;
+  requestedAt?: number;
 };
 
-export default function PlayingNowPage(props: PlayingNowPageProps) {
-  const { playingNow } = props;
+function UserPlayingNow({ playingNow, requestedAt }: PlayingNowPageProps) {
   const { APIService, currentUser } = React.useContext(GlobalAppContext);
+  const { name: username, auth_token: token } = currentUser;
+  const lastLiveUpdate = React.useRef(0);
+  const failedLookup = React.useRef<Listen>();
   const [currentListen, setCurrentListen] = React.useState(playingNow);
-  const [recordingData, setRecordingData] = React.useState<MetadataLookup>();
+  const [recording, setRecording] = React.useState<{
+    listen: Listen;
+    data: MetadataLookup;
+  }>();
 
-  /** Metadata lookup and storage */
-  const onNewPlayingNow = React.useCallback(
-    async (playingNowListen: Listen) => {
-      setCurrentListen(playingNowListen);
+  // Only a refresh started after the last live update can supersede it.
+  React.useLayoutEffect(() => {
+    if (requestedAt !== undefined && requestedAt > lastLiveUpdate.current) {
+      const failedListen = failedLookup.current;
+      setCurrentListen((current) => {
+        if (!isEqual(current, playingNow)) return playingNow;
+        // Restart the lookup only if it failed for this listen.
+        return current && current === failedListen ? { ...current } : current;
+      });
+    }
+  }, [playingNow, requestedAt]);
+
+  React.useEffect(() => {
+    if (!username) return undefined;
+
+    const socket = io(`${window.location.origin}`, { path: "/socket.io/" });
+    socket.on("connect", () => {
+      socket.emit("json", { user: username });
+    });
+    socket.on("playing_now", (data: string) => {
       try {
-        const metadata = await APIService.lookupRecordingMetadata(
-          currentUser?.auth_token || "",
-          playingNowListen.track_metadata.track_name,
-          playingNowListen.track_metadata.artist_name
-        );
-        if (metadata) {
-          setRecordingData(metadata);
-        }
+        const listen = JSON.parse(data) as Listen;
+        listen.playing_now = true;
+        lastLiveUpdate.current = performance.now();
+        setCurrentListen(listen);
       } catch (error) {
+        toast.error(<ToastMsg title="Something went wrong" message={error} />, {
+          toastId: "error",
+        });
+      }
+    });
+
+    return () => {
+      socket.close();
+    };
+  }, [username]);
+
+  React.useEffect(() => {
+    if (!username || currentListen || playingNow) return undefined;
+
+    let cancelled = false;
+    APIService.getPlayingNowForUser(username)
+      .then((listen) => {
+        if (!cancelled && listen) {
+          setCurrentListen((current) => current ?? listen);
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        toast.error(
+          <ToastMsg
+            title="Error fetching your currently playing track"
+            message={error.message ?? error}
+          />,
+          { toastId: "playing-now-error" }
+        );
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [APIService, username, currentListen, playingNow, requestedAt]);
+
+  React.useEffect(() => {
+    if (!currentListen?.track_metadata || !username) return undefined;
+
+    failedLookup.current = undefined;
+    let cancelled = false;
+    APIService.lookupRecordingMetadata(
+      token || "",
+      currentListen.track_metadata.track_name,
+      currentListen.track_metadata.artist_name
+    )
+      .then((metadata) => {
+        if (!cancelled && metadata) {
+          setRecording({ listen: currentListen, data: metadata });
+        }
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        failedLookup.current = currentListen;
         toast.error(
           <ToastMsg
             title="Could not load currently playing track"
@@ -40,61 +113,25 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
           />,
           { toastId: "load-playback-error" }
         );
-      }
-    },
-    [setCurrentListen, setRecordingData, currentUser?.auth_token]
-  );
-
-  /** Websockets connection */
-  React.useEffect(() => {
-    const socket = io(`${window.location.origin}`, { path: "/socket.io/" });
-    socket.on("connect", () => {
-      socket.emit("json", { user: currentUser.name });
-    });
-    socket.on("playing_now", async (data: string) => {
-      try {
-        const newPlayingNow = JSON.parse(data) as Listen;
-        newPlayingNow.playing_now = true;
-        await onNewPlayingNow(newPlayingNow);
-      } catch (error) {
-        toast.error(<ToastMsg title="Something went wrong" message={error} />, {
-          toastId: "error",
-        });
-      }
-    });
+      });
     return () => {
-      socket.close();
+      cancelled = true;
     };
-  }, []);
+  }, [APIService, username, token, currentListen]);
 
-  /** On page load, hit the API to get the user's most recent playing-now (if any) */
-  React.useEffect(() => {
-    // Only run this if no playing-now was present in the props on load
-    if (!currentListen || !recordingData) {
-      const fetchPlayingNow = async () => {
-        if (!recordingData && currentUser) {
-          try {
-            const propOrFetchedPlayingNow =
-              currentListen ??
-              (await APIService.getPlayingNowForUser(currentUser.name));
-            if (propOrFetchedPlayingNow) {
-              await onNewPlayingNow(propOrFetchedPlayingNow);
-            }
-          } catch (error) {
-            toast.error(
-              <ToastMsg
-                title="Error fetching your currently playing track"
-                message={error.message ?? error}
-              />,
-              { toastId: "playing-now-error" }
-            );
-          }
-        }
-      };
-      fetchPlayingNow();
-    }
-  }, []);
+  // Never render the previous recording while the new lookup is pending.
+  return (
+    <MetadataViewer
+      recordingData={
+        recording?.listen === currentListen ? recording?.data : undefined
+      }
+      playingNow={currentListen}
+    />
+  );
+}
 
+export default function PlayingNowPage(props: PlayingNowPageProps) {
+  const { currentUser } = React.useContext(GlobalAppContext);
   if (!currentUser) {
     return (
       <div>
@@ -103,12 +140,15 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
     );
   }
 
-  return (
-    <MetadataViewer recordingData={recordingData} playingNow={currentListen} />
-  );
+  return <UserPlayingNow key={currentUser.name} {...props} />;
 }
 
 export function PlayingNowPageWrapper() {
-  const { playingNow } = useLoaderData() as PlayingNowPageProps;
-  return <PlayingNowPage playingNow={playingNow} />;
+  const { playingNow, requestedAt } = useLoaderData() as PlayingNowPageProps;
+  return (
+    <PlayingNowPage
+      playingNow={playingNow ?? undefined}
+      requestedAt={requestedAt}
+    />
+  );
 }
