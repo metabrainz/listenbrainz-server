@@ -3,8 +3,7 @@ from typing import Any
 
 from listenbrainz.background.background_tasks import add_task
 from listenbrainz.db import user as db_user
-from listenbrainz.webserver import db_conn
-from listenbrainz.webserver.timescale_connection import _ts as ts
+from listenbrainz.webserver import db_conn, listenstore_connection
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +29,7 @@ def handle_user_created(payload: dict[str, Any], delivery_id: str) -> None:
         musicbrainz_row_id=payload["user_id"],
         musicbrainz_id=payload["name"],
     )
-    ts.set_empty_values_for_user(lb_user_id)
+    listenstore_connection.store.set_empty_values_for_user(lb_user_id)
 
 
 def handle_user_updated(payload: dict[str, Any], delivery_id: str) -> None:

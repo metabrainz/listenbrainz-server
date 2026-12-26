@@ -2,11 +2,28 @@
 # directory that this file is in (`docker/`) and so probably need to start with
 # `../` to refer to a directory in the main code checkout
 
+volumes:
+  postgres14_test:
+
 services:
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.3
+    environment:
+      CLICKHOUSE_USER: listenbrainz
+      CLICKHOUSE_PASSWORD: listenbrainz
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--user", "listenbrainz", "--password", "listenbrainz", "--query", "SELECT 1"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   lb_db:
-    image: timescale/timescaledb:latest-pg14
+    image: postgres:14
     command: postgres -F
+    volumes:
+      - postgres14_test:/var/lib/postgresql/data
     environment:
       POSTGRES_PASSWORD: 'postgres'
 
@@ -24,6 +41,32 @@ services:
   rabbitmq:
     image: rabbitmq:3.8.16
 
+  typesense:
+    image: typesense/typesense:0.25.2
+    command: --data-dir=/data --api-key=listenbrainz-test --thread-pool-size=4
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8108; printf 'GET /health HTTP/1.0\\r\\n\\r\\n' >&3; grep -q '200 OK' <&3"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  garage:
+    build:
+      context: ./garage
+    environment:
+      GARAGE_ACCESS_KEY: GK1e5b4c3a2d0f9e8b7a6c5d40
+      GARAGE_SECRET_KEY: 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0
+      GARAGE_BUCKETS: listenbrainz-user-data-exports listenbrainz-user-data-imports
+    healthcheck:
+      # the S3 api port is open long before the layout is applied and the buckets exist,
+      # the entrypoint only writes this file once provisioning is complete
+      test: ["CMD", "test", "-f", "/tmp/garage-provisioned"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   listenbrainz:
     build:
       context: ..
@@ -38,13 +81,24 @@ services:
       PYTHON_TESTS_RUNNING: 1
     user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
     depends_on:
-      - redis
-      - lb_db
-      - rabbitmq
+      clickhouse:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      lb_db:
+        condition: service_started
+      rabbitmq:
+        condition: service_started
+      garage:
+        condition: service_healthy
+      typesense:
+        condition: service_healthy
 
-  timescale_writer:
+  listen_writer: &listen-worker
     image: listenbrainz
-    command: python3 -m "listenbrainz.timescale_writer.timescale_writer"
+    command: python3 -m "listenbrainz.listen_writer.listen_writer"
+    volumes:
+      - ..:/code/listenbrainz:z
     depends_on:
       - redis
       - lb_db
@@ -53,15 +107,36 @@ services:
     environment:
       PYTHON_TESTS_RUNNING: 1
 
+  listen_outbox:
+    <<: *listen-worker
+    restart: on-failure
+    command: python3 -m "listenbrainz.listen_writer.outbox"
+
+  clickhouse_mapper:
+    <<: *listen-worker
+    command: python3 -m listenbrainz.clickhouse.ingestion.mapper
+
+  clickhouse_writer:
+    <<: *listen-worker
+    command: python3 -m listenbrainz.clickhouse.ingestion.writer
+    depends_on:
+      - clickhouse
+      - rabbitmq
+      - lb_db
+      - redis
+
   background_tasks:
     image: listenbrainz
     command: python3 -m "listenbrainz.background.background_tasks"
     depends_on:
-      - redis
-      - lb_db
+      redis:
+        condition: service_started
+      lb_db:
+        condition: service_started
+      garage:
+        condition: service_healthy
     environment:
       PYTHON_TESTS_RUNNING: 1
-    restart: unless-stopped
     user: "${LB_DOCKER_USER:-root}:${LB_DOCKER_GROUP:-root}"
     volumes:
       - ..:/code/listenbrainz:z

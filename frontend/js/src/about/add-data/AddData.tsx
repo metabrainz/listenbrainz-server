@@ -42,6 +42,13 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://cassettecat.caffeinelabs.in/">CassetteCat</a>
+          </em>
+          , a music player for local files and media servers on Android,
+          Windows, macOS and Linux
+        </li>
+        <li>
+          <em>
             <a href="https://github.com/ciderapp">Cider</a>
           </em>
           , a cross-platform Apple Music player:{" "}
@@ -73,6 +80,31 @@ export default function AddData() {
           <a href="https://github.com/phw/foo_listenbrainz2">
             <code>foo_listenbrainz2</code>
           </a>
+        </li>
+        <li>
+          <em>
+            <a href="https://fooyin.org/">fooyin</a>
+          </em>
+          , a customisable music player
+        </li>
+        <li>
+          <em>
+            <a href="https://github.com/Nokse22/high-tide">High Tide</a>
+          </em>
+          , a Linux client for the TIDAL streaming service
+        </li>
+        <li>
+          <em>
+            <a href="https://icanhazapps.d7.wtf/music">iCanHazMusic</a>
+          </em>
+          , an old-school music player for macOS &ge; 15.4
+        </li>
+        <li>
+          <em>
+            <a href="https://jellybox.app/">JellyBox</a>
+          </em>
+          , a music player for Jellyfin, Emby and Navidrome on desktop and
+          mobile
         </li>
         <li>
           <em>
@@ -150,6 +182,22 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/rufin-app/rufin">Rufin</a>
+          </em>
+          , a music player for local & remote files, Jellyfin, Emby, Navidrome,
+          and Plex on desktop and Android
+        </li>
+        <li>
+          <em>
+            <a href="https://github.com/ColinTenaguillo/sonora-tui">
+              sonora-tui
+            </a>
+          </em>
+          , a terminal music player for streaming services, Jellyfin, Plex,
+          Subsonic servers and local files
+        </li>
+        <li>
+          <em>
             <a href="https://www.strawberrymusicplayer.org/">Strawberry</a>
           </em>
           , a cross-platform music player
@@ -179,6 +227,12 @@ export default function AddData() {
           <a href="https://github.com/Inrixia/neptune-plugins?tab=readme-ov-file#listenbrainz">
             <code>ListenBrainz plugin</code>
           </a>
+        </li>
+        <li>
+          <em>
+            <a href="https://codeberg.org/dergs/Tonearm">Tonearm</a>
+          </em>
+          , a native GTK client for the TIDAL streaming service
         </li>
         <li>
           <em>
@@ -233,6 +287,15 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/snw-mint/fluent-scrobbler">
+              Fluent Scrobbler
+            </a>
+          </em>
+          , a native Windows scrobbler that submits system media playback to
+          ListenBrainz
+        </li>
+        <li>
+          <em>
             <a href="https://docs.funkwhale.audio/users/builtinplugins.html#listenbrainz-plugin">
               Funkwhale
             </a>
@@ -284,6 +347,12 @@ export default function AddData() {
             <a href="https://koito.io/">Koito</a>
           </em>
           , a self-hosted themeable LB-compatible scrobbler
+        </li>
+        <li>
+          <em>
+            <a href="https://github.com/Arthi-chaud/Meelo">Meelo</a>
+          </em>
+          , a self-hosted music server for music collectors
         </li>
         <li>
           <em>
@@ -346,6 +415,12 @@ export default function AddData() {
           </em>
           , a Mac menu bar utility for displaying the current track, submits
           Apple Music and Spotify listens
+        </li>
+        <li>
+          <em>
+            <a href="https://turntable.geopjr.dev/">Turntable</a>
+          </em>
+          , a Linux scrobbler for MPRIS enabled players
         </li>
         <li>
           <em>

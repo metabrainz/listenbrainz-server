@@ -15,11 +15,16 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import DOMPurify from "dompurify";
 import { toast } from "react-toastify";
 import { Link, useNavigate } from "react-router";
+import { Dropdown } from "react-bootstrap";
 import Card from "../../../components/Card";
 import { ToastMsg } from "../../../notifications/Notifications";
 import GlobalAppContext from "../../../utils/GlobalAppContext";
 import PlaylistMenu from "../../../playlists/components/PlaylistMenu";
-import { getPlaylistExtension, getPlaylistId } from "../../../playlists/utils";
+import {
+  getPlaylistExtension,
+  getPlaylistId,
+  getPlaylistTags,
+} from "../../../playlists/utils";
 import PlaylistView from "../playlistView.d";
 
 export type PlaylistCardProps = {
@@ -47,7 +52,14 @@ export default function PlaylistCard({
   const navigate = useNavigate();
 
   const playlistId = getPlaylistId(playlist);
+  const dropdownToggleId = React.useId();
   const customFields = getPlaylistExtension(playlist);
+  const playlistTags = getPlaylistTags(playlist);
+  const visibleTags = playlistTags.slice(0, 3);
+  const remainingTagsCount =
+    playlistTags.length > visibleTags.length
+      ? playlistTags.length - visibleTags.length
+      : 0;
 
   const onCopyPlaylist = React.useCallback(async (): Promise<void> => {
     if (!currentUser?.auth_token) {
@@ -129,6 +141,20 @@ export default function PlaylistCard({
                   {playlist.title}
                 </Link>
               </div>
+              {playlistTags.length > 0 && (
+                <div className="playlist-tags-row">
+                  {visibleTags.map((tag) => (
+                    <span key={tag} className="playlist-tag-badge">
+                      {tag}
+                    </span>
+                  ))}
+                  {remainingTagsCount > 0 && (
+                    <span className="playlist-tag-more">
+                      +{remainingTagsCount} more
+                    </span>
+                  )}
+                </div>
+              )}
               {playlist.annotation && (
                 <div
                   className="description text-summary"
@@ -154,16 +180,14 @@ export default function PlaylistCard({
             </div>
           </div>
         </div>
-        <div className="playlist-actions dropdown playlist-card-action-dropdown">
-          <FontAwesomeIcon
-            icon={faEllipsisVertical}
-            fixedWidth
-            id="playlistOptionsDropdown"
-            data-bs-toggle="dropdown"
-            aria-haspopup="true"
-            aria-expanded="false"
-            type="button"
-          />
+        <Dropdown className="playlist-actions playlist-card-action-dropdown">
+          <Dropdown.Toggle
+            as="span"
+            id={dropdownToggleId}
+            style={{ cursor: "pointer" }}
+          >
+            <FontAwesomeIcon icon={faEllipsisVertical} fixedWidth />
+          </Dropdown.Toggle>
           {showOptions ? (
             <PlaylistMenu
               playlist={playlist}
@@ -172,10 +196,7 @@ export default function PlaylistCard({
               onPlaylistCopied={onSuccessfulCopy}
             />
           ) : (
-            <ul
-              className="dropdown-menu dropdown-menu-right"
-              aria-labelledby="playlistOptionsDropdown"
-            >
+            <Dropdown.Menu renderOnMount={false} align="end">
               <button
                 className="dropdown-item"
                 onClick={onCopyPlaylist}
@@ -187,9 +208,9 @@ export default function PlaylistCard({
                 />
                 &nbsp;Save
               </button>
-            </ul>
+            </Dropdown.Menu>
           )}
-        </div>
+        </Dropdown>
       </div>
     );
   }
@@ -209,31 +230,42 @@ export default function PlaylistCard({
           &nbsp;Save
         </button>
       ) : (
-        <div className="dropup playlist-card-action-dropdown">
-          <button
-            className="dropdown-toggle playlist-card-action-button"
-            type="button"
-            id="playlistOptionsDropdown"
-            data-bs-toggle="dropdown"
-            aria-haspopup="true"
-            aria-expanded="false"
+        <Dropdown drop="up" className="playlist-card-action-dropdown">
+          <Dropdown.Toggle
+            as="button"
+            className="playlist-card-action-button"
+            id={dropdownToggleId}
           >
             <FontAwesomeIcon icon={faCog as IconProp} title="More options" />
             &nbsp;Options
-          </button>
+          </Dropdown.Toggle>
           <PlaylistMenu
             playlist={playlist}
             onPlaylistSaved={onPlaylistEdited}
             onPlaylistDeleted={onPlaylistDeleted}
             onPlaylistCopied={onSuccessfulCopy}
           />
-        </div>
+        </Dropdown>
       )}
       <Link
         className="info"
         to={`/playlist/${DOMPurify.sanitize(playlistId)}/`}
       >
         <h4>{playlist.title}</h4>
+        {playlistTags.length > 0 && (
+          <div className="playlist-tags-row">
+            {visibleTags.map((tag) => (
+              <span key={tag} className="playlist-tag-badge">
+                {tag}
+              </span>
+            ))}
+            {remainingTagsCount > 0 && (
+              <span className="playlist-tag-more">
+                +{remainingTagsCount} more
+              </span>
+            )}
+          </div>
+        )}
         {playlist.annotation && (
           <div
             className="description text-summary"

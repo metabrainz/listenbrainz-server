@@ -21,7 +21,7 @@ from typing import NoReturn
 from flask import current_app, jsonify, request
 
 from listenbrainz.listenstore import LISTEN_MINIMUM_TS
-from listenbrainz.webserver import API_LISTENED_AT_ALLOWED_SKEW, db_conn
+from listenbrainz.webserver import API_LISTENED_AT_ALLOWED_SKEW, auth_db_connection
 from listenbrainz.webserver.errors import APIServiceUnavailable, APIBadRequest, APIUnauthorized, \
     ListenValidationError
 
@@ -44,6 +44,10 @@ MAX_LISTEN_PAYLOAD_SIZE = MAX_LISTEN_SIZE * MAX_LISTENS_PER_REQUEST
 #: The maximum length of a tag
 MAX_TAG_SIZE = 64
 
+#: The maximum length, in UTF-8 bytes, of a metadata field stored in an indexed
+#: MessyBrainz column. PostgreSQL rejects B-tree index rows larger than ~2704 bytes.
+MAX_STRING_SIZE = 2000
+
 #: The maximum number of listens returned in a single GET request.
 MAX_ITEMS_PER_GET = 1000
 
@@ -58,7 +62,7 @@ MAX_DURATION_MS_LIMIT = MAX_DURATION_LIMIT * 1000
 
 MAX_ITEMS_PER_MESSYBRAINZ_LOOKUP = 100
 
-MAX_LISTENS_PER_RMQ_MESSAGE = 100  # internal limit on number of listens per RMQ message to avoid timeouts in TS writer
+MAX_LISTENS_PER_RMQ_MESSAGE = 100  # internal limit on number of listens per RMQ message to avoid timeouts in listen writer
 
 
 # Define the values for types of listens
@@ -167,6 +171,8 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
 
     if listen is None:
         raise ListenValidationError("Listen is empty and cannot be validated.")
+    if not isinstance(listen, dict):
+        raise ListenValidationError("Listen must be an object.")
 
     if listen_type in (LISTEN_TYPE_SINGLE, LISTEN_TYPE_IMPORT):
         validate_listened_at(listen)
@@ -175,7 +181,7 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
             raise ListenValidationError("JSON document must contain the key track_metadata"
                                         " at the top level.", listen)
 
-        if len(listen) > 2:
+        if set(listen) - {"listened_at", "track_metadata"}:
             raise ListenValidationError("JSON document may only contain listened_at and "
                                         "track_metadata top level keys", listen)
 
@@ -199,6 +205,8 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
 
     if listen["track_metadata"] is None:
         raise ListenValidationError("JSON document may not have track_metadata with null value.", listen)
+    if not isinstance(listen["track_metadata"], dict):
+        raise ListenValidationError("track_metadata must be an object.", listen)
 
     # Basic metadata
     validate_basic_metadata(listen, "track_name")
@@ -206,16 +214,29 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
     validate_basic_metadata(listen, "release_name", required=False)
 
     if 'additional_info' in listen['track_metadata']:
+        if not isinstance(listen['track_metadata']['additional_info'], dict):
+            raise ListenValidationError("track_metadata.additional_info must be an object.", listen)
+
         # Tags
         if 'tags' in listen['track_metadata']['additional_info']:
             tags = listen['track_metadata']['additional_info']['tags']
+            if not isinstance(tags, list):
+                raise ListenValidationError("track_metadata.additional_info.tags must be an array.", listen)
             if len(tags) > MAX_TAGS_PER_LISTEN:
                 raise ListenValidationError("JSON document may not contain more than %d items in "
                                             "track_metadata.additional_info.tags." % MAX_TAGS_PER_LISTEN, listen)
             for tag in tags:
+                if not isinstance(tag, str):
+                    raise ListenValidationError("track_metadata.additional_info.tags entries must be strings.", listen)
                 if len(tag) > MAX_TAG_SIZE:
                     raise ListenValidationError("JSON document may not contain track_metadata.additional_info.tags "
                                                 "longer than %d characters." % MAX_TAG_SIZE, listen)
+
+        # the listen writer stores str(track_number) in MessyBrainz
+        track_number = listen['track_metadata']['additional_info'].get('track_number')
+        if track_number and len(str(track_number).encode('utf-8')) > MAX_STRING_SIZE:
+            raise ListenValidationError("field track_metadata.additional_info.track_number is too long, must be at "
+                                        f"most {MAX_STRING_SIZE} bytes.", listen)
 
         # if both duration and duration_ms are given and valid, an error will be raised.
         if 'duration' in listen['track_metadata']['additional_info'] and 'duration_ms' in listen['track_metadata']['additional_info']:
@@ -223,6 +244,16 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
         # check duration validity
         validate_duration_field(listen, "duration", MAX_DURATION_LIMIT)
         validate_duration_field(listen, "duration_ms", MAX_DURATION_MS_LIMIT)
+
+        # if both duration_played and duration_played_ms are given and valid, an error will be raised.
+        if (
+            'duration_played' in listen['track_metadata']['additional_info']
+            and 'duration_played_ms' in listen['track_metadata']['additional_info']
+        ):
+            raise ListenValidationError("JSON document should not contain both duration_played and duration_played_ms.", listen)
+        # check duration_played validity
+        validate_duration_field(listen, "duration_played", MAX_DURATION_LIMIT)
+        validate_duration_field(listen, "duration_played_ms", MAX_DURATION_MS_LIMIT)
 
         # MBIDs, both of the mbid validation methods mutate the listen payload if needed.
         single_mbid_keys = ['release_mbid', 'recording_mbid', 'release_group_mbid', 'track_mbid']
@@ -251,6 +282,9 @@ def validate_basic_metadata(listen, key, required=True):
             if required:
                 raise ListenValidationError(f"field track_metadata.{key} is empty.", listen)
             del listen['track_metadata'][key]
+        elif len(listen['track_metadata'][key].encode('utf-8')) > MAX_STRING_SIZE:
+            raise ListenValidationError(f"field track_metadata.{key} is too long, must be at most "
+                                        f"{MAX_STRING_SIZE} bytes.", listen)
     elif required:
         raise ListenValidationError(f"JSON document does not contain required field track_metadata.{key}.", listen)
 
@@ -301,7 +335,8 @@ def validate_duration_field(listen, key, max_value):
             if value > max_value:
                 raise ListenValidationError(f"Value for {key} is too large, max permitted value is {max_value}", listen)
             additional_info[key] = value
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
+            # OverflowError: int() of an infinite float, e.g. "inf" or "1e400"
             raise ListenValidationError(f"Value for {key} is invalid, should be a positive integer.", listen)
 
 
@@ -341,14 +376,16 @@ def validate_multiple_mbids_field(listen, key):
     """
     if key in listen['track_metadata']['additional_info']:
         mbids = listen['track_metadata']['additional_info'][key]
-        if not mbids:  # empty list or None, drop the field and return
+        if not mbids:  # Preserve the existing cleanup of empty values.
             del listen['track_metadata']['additional_info'][key]
             return
+        if not isinstance(mbids, list):
+            raise ListenValidationError(f"track_metadata.additional_info.{key} must be an array.", listen)
 
         mbids = [x for x in mbids if x]  # drop None and "" from list of mbids if any
 
         for mbid in mbids:
-            if not is_valid_uuid(mbid):   # if the mbid is invalid raise an error
+            if not isinstance(mbid, str) or not is_valid_uuid(mbid):
                 raise ListenValidationError("%s MBID format invalid." % (key,), listen)
 
         listen['track_metadata']['additional_info'][key] = mbids  # set the filtered in the listen payload
@@ -430,6 +467,25 @@ def get_non_negative_param(param, default=None):
     return value
 
 
+def get_positive_param(param, default=None):
+    """ Gets the value of a request parameter, validating that it is a positive integer (> 0).
+
+    Args:
+        param (str): the parameter to get
+        default: the value to return if the parameter doesn't exist in the request
+    """
+    value = request.args.get(param, default)
+    if value is not None:
+        try:
+            value = int(value)
+        except ValueError:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
+
+        if value <= 0:
+            raise APIBadRequest("'{}' should be a positive integer".format(param))
+    return value
+
+
 def parse_param_list(params: str) -> list:
     """ Splits a string of comma separated values into a list """
     param_list = []
@@ -471,7 +527,8 @@ def _parse_datetime_arg(name, default=None):
     if value is not None:
         try:
             return datetime.fromtimestamp(int(value), timezone.utc)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError, OSError):
+            # OverflowError / OSError: timestamps beyond what the platform's time_t can hold
             raise APIBadRequest("Incorrect %s timestamp argument: %s" % (name, value))
     else:
         return default
@@ -566,9 +623,18 @@ def validate_auth_header(*, optional: bool = False, fetch_email: bool = False, s
                 if scope not in token_scopes:
                     raise APIUnauthorized("Insufficient scope.")
 
-        user = db_user.get_by_mb_id(db_conn, token["sub"], fetch_email=fetch_email)
+        # The introspection response identifies the user with the numeric
+        # MetaBrainz account id in "sub" and carries the MusicBrainz username in
+        # "username". get_by_mb_id() matches against the musicbrainz_id column,
+        # so it needs the username.
+        username = token.get("username")
+        if not username:
+            raise APIUnauthorized("Invalid authorization token.")
+        with auth_db_connection() as conn:
+            user = db_user.get_by_mb_id(conn, username, fetch_email=fetch_email)
     else:
-        user = db_user.get_by_token(db_conn, auth_token, fetch_email=fetch_email)
+        with auth_db_connection() as conn:
+            user = db_user.get_by_token(conn, auth_token, fetch_email=fetch_email)
 
     if user is None:
         raise APIUnauthorized("Invalid authorization token.")

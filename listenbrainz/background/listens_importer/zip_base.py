@@ -1,3 +1,4 @@
+import os
 import zipfile
 from abc import ABC, abstractmethod
 from datetime import datetime
@@ -16,8 +17,8 @@ FILE_SIZE_LIMIT = 524288000  # 500 MB
 class ZipBaseListensImporter(BaseListensImporter, ABC):
     """Abstract base class for zip based listens importers."""
 
-    def __init__(self, db_conn, ts_conn):
-        super().__init__(db_conn, ts_conn)
+    def __init__(self, db_conn, listens_conn):
+        super().__init__(db_conn, listens_conn)
         self.file_size_limit = FILE_SIZE_LIMIT
 
     @abstractmethod
@@ -54,6 +55,8 @@ class ZipBaseListensImporter(BaseListensImporter, ABC):
         """
         import_files = []
         for file in zip_file.namelist():
+            if file.startswith("__MACOSX/") or os.path.basename(file).startswith("._"):
+                continue
             if self.filter_zip_file(file):
                 info = zip_file.getinfo(file)
                 self._validate_file_size(info, import_id)

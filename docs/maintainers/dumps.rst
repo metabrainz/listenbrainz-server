@@ -14,7 +14,7 @@ Twice monthly dumps
 The twice monthly dumps are created by two independent cron jobs, both publishing into the :file:`fullexport` directory
 on the FTP server:
 
-* the **db** dump job creates the public and private postgres and timescale dumps into a
+* the **db** dump job creates the public and private PostgreSQL dumps and the public mapping dump into a
   :file:`listenbrainz-dump-<id>-<timestamp>-db` directory.
 * the **full** dump job creates the listens, spark and statistics dumps into a
   :file:`listenbrainz-dump-<id>-<timestamp>-full` directory.
@@ -28,7 +28,7 @@ Logs
 Looking at the logs is a good starting point to debug dump failures. Database, incremental, feedback, and canonical dump
 jobs run in the :code:`listenbrainz-cron-prod` container. Full dump jobs run in the
 :code:`listenbrainz-full-dumps-cron-prod` container. The output of dump-related jobs is redirected in the crontab files
-under :file:`docker/services/cron/`.
+under :file:`docker/services-rootfs/etc/listenbrainz-crontabs/`.
 
 For full dumps, inspect :file:`/logs/full_dumps.log` inside the full-dumps cron container:
 :code:`docker exec -it listenbrainz-full-dumps-cron-prod bash`. For other dump jobs, open a bash shell in the regular

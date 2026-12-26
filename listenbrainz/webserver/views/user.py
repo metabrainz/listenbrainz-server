@@ -8,19 +8,26 @@ import listenbrainz.db.user_relationship as db_user_relationship
 
 from flask import Blueprint, render_template, request, url_for, jsonify, current_app
 from flask_login import current_user, login_required
-import psycopg2
+import sqlalchemy
 from psycopg2.extras import DictCursor
 
 from listenbrainz import webserver
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
-from listenbrainz.db.playlist import get_playlists_for_user, get_recommendation_playlists_for_user, get_playlists_collaborated_on
+from listenbrainz.db.playlist import (
+    get_playlists_for_user,
+    get_recommendation_playlists_for_user,
+    get_playlists_collaborated_on,
+    search_playlists_for_user,
+    SEARCH_PLAYLIST_SORTS,
+)
 from listenbrainz.db.pinned_recording import get_current_pin_for_user, get_pin_count_for_user, get_pin_history_for_user
 from listenbrainz.db.feedback import get_feedback_count_for_user, get_feedback_for_user
 from listenbrainz.db import year_in_music as db_year_in_music
 from listenbrainz.db.genre import get_tag_hierarchy_data
 from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
+from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
 from listenbrainz.webserver.decorators import web_listenstore_needed
-from listenbrainz.webserver import timescale_connection, db_conn, ts_conn
+from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
 from listenbrainz.webserver.errors import APIBadRequest
 from listenbrainz.webserver.login import User, api_login_required
 from listenbrainz.webserver.views.api import DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL
@@ -47,7 +54,7 @@ def index(path):
 @web_listenstore_needed
 def profile(user_name):
     # Which database to use to showing user listens.
-    ts_conn = webserver.timescale_connection._ts
+    store = listenstore_connection.store
     # Which database to use to show playing_now stream.
     playing_now_conn = webserver.redis_connection._redis
 
@@ -64,7 +71,7 @@ def profile(user_name):
         args["to_ts"] = max_ts
     elif min_ts := _parse_datetime_arg("min_ts"):
         args["from_ts"] = min_ts
-    data = ts_conn.fetch_listens_with_cache(
+    data = store.fetch_listens_with_cache(
         user.to_dict(), **args
     )
 
@@ -78,12 +85,13 @@ def profile(user_name):
 
     pin = get_current_pin_for_user(db_conn, user_id=user.id)
     if pin:
-        pin = fetch_track_metadata_for_items(webserver.ts_conn, [pin])[0].to_api()
+        pin = fetch_track_metadata_for_items(webserver.listens_conn, [pin])[0].to_api()
 
     data = {
         "user": {
             "id": user.id,
             "name": user.musicbrainz_id,
+            "created": int(user.created.timestamp()),
         },
         "listens": data["listens"],
         "latestListenTs": data["latest_listen_ts"],
@@ -141,12 +149,14 @@ def stats(user_name: str):
 
 
 @user_bp.post("/<mb_username:user_name>/playlists/")
-@web_listenstore_needed
 def playlists(user_name: str):
     """ Show user playlists """
 
     page = get_non_negative_param("page", default=1)
     type = request.args.get("type", "")
+    search_query = (request.args.get("search") or "").strip()
+    sort = request.args.get("sort", "relevance")
+    tags = request.args.getlist("tag")
 
     user = _get_user(user_name)
     if not user:
@@ -158,20 +168,48 @@ def playlists(user_name: str):
     }
 
     include_private = current_user.is_authenticated and current_user.id == user.id
-
-    playlists = []
     offset = (page - 1) * DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL
 
-    if type == "collaborative":
+    if search_query and len(search_query) >= 3:
+        if sort not in SEARCH_PLAYLIST_SORTS:
+            raise APIBadRequest(
+                "Invalid sort value. Must be one of: %s" % ", ".join(SEARCH_PLAYLIST_SORTS)
+            )
+
+        if include_private:
+            viewer_id = user.id
+        elif current_user.is_authenticated:
+            viewer_id = current_user.id
+        else:
+            viewer_id = None
+
+        playlist_type = "collaborative" if type == "collaborative" else "owned"
+        user_playlists, playlist_count = search_playlists_for_user(
+            db_conn,
+            user.id,
+            search_query,
+            DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL,
+            offset,
+            viewer_id=viewer_id,
+            playlist_type=playlist_type,
+            sort=sort,
+            tags=tags,
+            include_tags=True,
+        )
+    elif type == "collaborative":
         user_playlists, playlist_count = get_playlists_collaborated_on(
-            db_conn, ts_conn, user.id, include_private=include_private,
-            load_recordings=True, count=DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL, offset=offset
+            db_conn, user.id, include_private=include_private,
+            load_recordings=True, count=DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL, offset=offset,
+            tags=tags, include_tags=True,
         )
     else:
         user_playlists, playlist_count = get_playlists_for_user(
-            db_conn, ts_conn, user.id, include_private=include_private,
-            load_recordings=True, count=DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL, offset=offset
+            db_conn, user.id, include_private=include_private,
+            load_recordings=True, count=DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL, offset=offset,
+            tags=tags, include_tags=True,
         )
+
+    playlists = []
     for playlist in user_playlists:
         playlists.append(playlist.serialize_jspf())
 
@@ -187,7 +225,6 @@ def playlists(user_name: str):
 
 
 @user_bp.post("/<mb_username:user_name>/recommendations/")
-@web_listenstore_needed
 def recommendation_playlists(user_name: str):
     """ Show playlists created for user """
 
@@ -214,7 +251,7 @@ def recommendation_playlists(user_name: str):
     }
 
     playlists = []
-    user_playlists = get_recommendation_playlists_for_user(db_conn, ts_conn, user.id)
+    user_playlists = get_recommendation_playlists_for_user(db_conn, user.id)
     for playlist in user_playlists:
         playlists.append(playlist.serialize_jspf())
 
@@ -301,12 +338,12 @@ def taste(user_name: str):
 
     feedback_count = get_feedback_count_for_user(db_conn, user.id, score)
     feedback = get_feedback_for_user(
-        db_conn, ts_conn, user_id=user.id, limit=DEFAULT_NUMBER_OF_FEEDBACK_ITEMS_PER_CALL,
+        db_conn, listens_conn, user_id=user.id, limit=DEFAULT_NUMBER_OF_FEEDBACK_ITEMS_PER_CALL,
         offset=0, score=score, metadata=True
     )
     
     pins = get_pin_history_for_user(db_conn, user_id=user.id, count=25, offset=0)
-    pins = [pin.to_api() for pin in fetch_track_metadata_for_items(ts_conn, pins)]
+    pins = [pin.to_api() for pin in fetch_track_metadata_for_items(listens_conn, pins)]
     pin_count = get_pin_count_for_user(db_conn, user_id=user.id)
 
     data = {
@@ -604,7 +641,7 @@ def embed_pin(user_name):
         )
 
     pin = fetch_track_metadata_for_items(
-        webserver.ts_conn, [pin])[0].to_api()
+        webserver.listens_conn, [pin])[0].to_api()
 
     metadata = pin.get("track_metadata", {})
     mbid_mapping = metadata.get("mbid_mapping", {})
@@ -676,9 +713,9 @@ def index(user_name, path):
     else:
         listen_count = None
         try:
-            listen_count = timescale_connection._ts.get_listen_count_for_user(user.id)
-        except psycopg2.OperationalError as err:
-            current_app.logger.error("cannot fetch user listen count: ", str(err))
+            listen_count = listenstore_connection.store.get_listen_count_for_user(user.id)
+        except (sqlalchemy.exc.OperationalError, ListenStoreException) as err:
+            current_app.logger.error("cannot fetch user listen count: %s", str(err))
         og_meta_tags = {
             "title": f"{user_name} on ListenBrainz",
             "description": f'User{f" — {number_readable(listen_count)} listens" if listen_count else ""} — ListenBrainz',

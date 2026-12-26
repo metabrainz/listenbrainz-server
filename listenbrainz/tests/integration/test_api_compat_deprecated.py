@@ -27,9 +27,9 @@ from werkzeug.exceptions import BadRequest
 
 import listenbrainz.db.user as db_user
 from listenbrainz.db.lastfm_session import Session
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.tests.integration import APICompatIntegrationTestCase
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
 from listenbrainz.webserver.views.api_compat_deprecated import _get_audioscrobbler_auth_token, _get_session, \
     _to_native_api
@@ -42,7 +42,7 @@ class APICompatDeprecatedTestCase(APICompatIntegrationTestCase):
         self.user = db_user.get_or_create(self.db_conn, 1, 'apicompatoldtestuser')
 
         self.log = logging.getLogger(__name__)
-        self.ls = timescale_connection._ts
+        self.ls = listenstore_connection.store
 
     def handshake(self, user_name, auth_token, timestamp):
         """ Makes a request to the handshake endpoint of the AudioScrobbler API and
@@ -156,7 +156,7 @@ class APICompatDeprecatedTestCase(APICompatIntegrationTestCase):
         recalculate_all_user_data()
         to_ts = datetime.now(timezone.utc)
         with self.app.app_context():
-            listens, _, _ = self.ls.fetch_listens(self.user, to_ts=to_ts)
+            listens = self.ls.fetch_listens(self.user, to_ts=to_ts)
         self.assertEqual(len(listens), 1)
 
     def test_submit_listen_invalid_sid(self):

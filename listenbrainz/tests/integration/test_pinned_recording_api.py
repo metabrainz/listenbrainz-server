@@ -14,7 +14,7 @@ from listenbrainz.db.model.pinned_recording import (
 import json
 
 
-def fetch_track_metadata_for_pins(ts_conn, pins: List[PinnedRecording]) -> List[PinnedRecording]:
+def fetch_track_metadata_for_pins(listens_conn, pins: List[PinnedRecording]) -> List[PinnedRecording]:
     return pins
 
 
@@ -651,6 +651,32 @@ class PinnedRecAPITestCase(IntegrationTestCase):
 
         pin_to_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
         self.assertEqual(pin_to_update.blurb_content, "new comment")
+
+    def test_update_pin_invalid_blurb_content(self):
+        """ Tests that update pin returns 400 and keeps the old blurb if the new one is too long """
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.pin_recording_for_user"),
+            data=json.dumps(self.pinned_rec_samples[0]),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+        self.assert200(response)
+
+        pin_to_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+        invalid_blurb_content = "a" * (MAX_BLURB_CONTENT_LENGTH + 1)
+
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.update_blurb_content_pinned_recording",
+                                row_id=pin_to_update.row_id),
+            data=json.dumps({"blurb_content": invalid_blurb_content}),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["code"], 400)
+
+        pin_after_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+        self.assertEqual(pin_after_update.blurb_content, self.pinned_rec_samples[0]["blurb_content"])
 
     def test_update_pin_404(self):
         """ Test that update pin returns 404 if pin not found """

@@ -10,11 +10,10 @@ from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
-from listenbrainz.db import external_service_oauth as db_oauth, timescale
-from listenbrainz.listenstore.tests.util import create_test_data_for_timescalelistenstore
-from listenbrainz.listenstore.timescale_listenstore import EPOCH
+from listenbrainz.db import external_service_oauth as db_oauth, listens as listens_db
+from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.tests.integration import IntegrationTestCase
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import listenstore_connection
 from listenbrainz.webserver.login import User
 
 
@@ -23,7 +22,7 @@ class UserViewsTestCase(IntegrationTestCase):
         super(UserViewsTestCase, self).setUp()
 
         self.log = logging.getLogger(__name__)
-        self.logstore = timescale_connection._ts
+        self.logstore = listenstore_connection.store
 
         user = db_user.get_or_create(self.db_conn, 1, 'iliekcomputers')
         db_user.agree_to_gdpr(self.db_conn, user['musicbrainz_id'])
@@ -38,10 +37,10 @@ class UserViewsTestCase(IntegrationTestCase):
 
         abuser = db_user.get_or_create(self.db_conn, 3, 'abuser')
         self.abuser = User.from_dbrow(abuser)
-        self.ts_conn = timescale.engine.connect()
+        self.listens_conn = listens_db.engine.connect()
 
     def tearDown(self):
-        self.ts_conn.close()
+        self.listens_conn.close()
         self.logstore = None
         super().tearDown()
 
@@ -129,7 +128,7 @@ class UserViewsTestCase(IntegrationTestCase):
     def _create_test_data(self, user_name):
         min_ts = -1
         max_ts = -1
-        self.test_data = create_test_data_for_timescalelistenstore(user_name, 1)
+        self.test_data = create_test_data_for_listenstore(user_name, 1)
         for listen in self.test_data:
             if min_ts < 0 or listen.ts_since_epoch < min_ts:
                 min_ts = listen.ts_since_epoch
@@ -168,33 +167,32 @@ class UserViewsTestCase(IntegrationTestCase):
         self.assert200(response)
         parsed_response = orjson.loads(response.data)
         # Check username is equal to unencoded name
-        self.assertDictEqual(parsed_response['user'], {
-                             'id': self.weirduser.id, 'name': self.weirduser.musicbrainz_id})
+        self.assertEqual(parsed_response['user']['name'], self.weirduser.musicbrainz_id)
 
-    @mock.patch('listenbrainz.webserver.timescale_connection._ts.fetch_listens')
-    def test_ts_filters(self, timescale):
-        """Check that max_ts and min_ts are passed to timescale """
+    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_listens')
+    def test_timestamp_filters(self, fetch_listens):
+        """Check that max_ts and min_ts are passed to the listenstore """
         user = self.user.to_dict()
-        timescale.return_value = ([], EPOCH, EPOCH)
+        fetch_listens.return_value = []
 
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'))
         req_call = mock.call(user, None, None, 25)
-        timescale.assert_has_calls([req_call])
-        timescale.reset_mock()
+        fetch_listens.assert_has_calls([req_call])
+        fetch_listens.reset_mock()
 
-        # max_ts query param -> to_ts timescale param
+        # max_ts query param -> to_ts fetch_listens param
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'max_ts': 1520946000})
         req_call = mock.call(user, None, datetime.fromtimestamp(1520946000, timezone.utc), 25)
-        timescale.assert_has_calls([req_call])
-        timescale.reset_mock()
+        fetch_listens.assert_has_calls([req_call])
+        fetch_listens.reset_mock()
 
-        # min_ts query param -> from_ts timescale param
+        # min_ts query param -> from_ts fetch_listens param
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'min_ts': 1520941000})
         req_call = mock.call(user, datetime.fromtimestamp(1520941000, timezone.utc), None, 25)
-        timescale.assert_has_calls([req_call])
-        timescale.reset_mock()
+        fetch_listens.assert_has_calls([req_call])
+        fetch_listens.reset_mock()
 
         # clear listens cache
         cache._r.flushdb()
@@ -202,10 +200,10 @@ class UserViewsTestCase(IntegrationTestCase):
         self.client.post(self.custom_url_for('user.profile', user_name='iliekcomputers'),
                         query_string={'min_ts': 1520941000, 'max_ts': 1520946000})
         req_call = mock.call(user, None, datetime.fromtimestamp(1520946000, timezone.utc), 25)
-        timescale.assert_has_calls([req_call])
+        fetch_listens.assert_has_calls([req_call])
 
-    @mock.patch('listenbrainz.webserver.timescale_connection._ts.fetch_listens')
-    def test_ts_filters_errors(self, timescale):
+    @mock.patch('listenbrainz.webserver.listenstore_connection.store.fetch_listens')
+    def test_timestamp_filters_errors(self, fetch_listens):
         """If max_ts and min_ts are not integers, show an error page"""
         (min_ts, max_ts) = self._create_test_data('iliekcomputers')
 
@@ -219,7 +217,7 @@ class UserViewsTestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertIn("Incorrect min_ts timestamp argument: b", response.json["error"])
 
-        timescale.assert_not_called()
+        fetch_listens.assert_not_called()
 
     def test_report_abuse(self):
         # Assert user is not already reported by current user
@@ -259,7 +257,7 @@ class UserViewsTestCase(IntegrationTestCase):
         self.assert400(response, "Reason must be a string.")
 
     def test_user_pins(self):
-        self.ts_conn.execute(text("""
+        self.listens_conn.execute(text("""
             INSERT INTO mapping.mb_metadata_cache
                                (recording_mbid, recording_id, artist_mbids, artist_ids, release_mbid, release_id, recording_data, artist_data, tag_data, release_data, dirty)
                 VALUES ('1fe669c9-5a2b-4dcb-9e95-77480d1e732e'
@@ -275,14 +273,14 @@ class UserViewsTestCase(IntegrationTestCase):
                       , 'f'
                        );
 
-            INSERT INTO mbid_mapping (recording_msid, recording_mbid, match_type)
+            INSERT INTO mapping.mbid_mapping (recording_msid, recording_mbid, match_type)
              VALUES (
                 'b7ffd2af-418f-4be2-bdd1-22f8b48613da'
               , '1fe669c9-5a2b-4dcb-9e95-77480d1e732e'
               , 'exact_match'
             );
         """))
-        self.ts_conn.commit()
+        self.listens_conn.commit()
 
         pinned_rec = {
             "recording_msid": "b7ffd2af-418f-4be2-bdd1-22f8b48613da",

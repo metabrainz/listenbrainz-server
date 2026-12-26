@@ -19,7 +19,8 @@ Review these guides to understand our methodologies better.
 
 ## AI use policy
 We don't allow blindly using AI tools in code contributions or communications, and discourage it in most cases.\
-If you do use LLMs as part of your workflow, **you must explicitly disclose it**.
+If you do use LLMs as part of your workflow, **you must explicitly disclose it**.\
+We don't allow attributing AI agents: don't add them as co-authors (e.g. `Co-authored-by` trailers) or credit them in commits, PRs or code.
 
 Do not submit a PR you haven't personally tested; inability to explain your code is grounds for immediate rejection of the PR.\
 We want to see *you* (not an LLM) show understanding of the issue and do all the problem solving.

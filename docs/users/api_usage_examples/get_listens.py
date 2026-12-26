@@ -1,9 +1,11 @@
+from urllib.parse import quote
+
 import requests
 
 # Set DEBUG to True to test local dev server.
 # API keys for local dev server and the real server are different.
 DEBUG = True
-ROOT = 'http://localhost:8100' if DEBUG else 'https://api.listenbrainz.org'
+ROOT = 'http://localhost:8103' if DEBUG else 'https://api.listenbrainz.org'
 
 # The following token must be valid, but it doesn't have to be the token of the user you're
 # trying to get the listen history of.
@@ -31,16 +33,16 @@ def get_listens(username, min_ts=None, max_ts=None, count=None):
     Raises:
         An HTTPError if there's a failure.
         A ValueError if the JSON in the response is invalid.
-        An IndexError if the JSON is not structured as expected.
+        A KeyError if the response is missing the payload or listens key.
     """
     response = requests.get(
-        url="{0}/1/user/{1}/listens".format(ROOT, username),
+        url="{0}/1/user/{1}/listens".format(ROOT, quote(username, safe="")),
         params={
             "min_ts": min_ts,
             "max_ts": max_ts,
             "count": count,
         },
-        # Note that an authorization header isn't compulsary for requests to get listens
+        # Note that an authorization header isn't compulsory for requests to get listens
         # BUT requests with authorization headers are given relaxed rate limits by ListenBrainz
         headers=AUTH_HEADER,
     )

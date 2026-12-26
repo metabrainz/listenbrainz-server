@@ -6,7 +6,7 @@ from unittest.mock import patch
 from flask import url_for
 
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_utils import recalculate_all_user_data
+from listenbrainz.listenstore.utils import recalculate_all_user_data
 from listenbrainz.listens_importer.spotify import SpotifyImporter
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
 from listenbrainz.db import external_service_oauth
@@ -54,7 +54,7 @@ class SpotifyReaderTestCase(ListenAPIIntegrationTestCase):
 
         payload = r.json['payload']
         self.assertEqual(payload['count'], 1)
-        self.assertEqual(payload['latest_listen_ts'], 1635138793)
+        self.assertEqual(payload['listens'][0]['listened_at'], 1635138793)
 
         actual_listen = payload['listens'][0]
         expected_listen = expected_data['payload']['listens'][0]

@@ -8,11 +8,27 @@ from flask import session
 import listenbrainz.db.user as db_user
 from listenbrainz.domain.musicbrainz import MusicBrainzService
 from listenbrainz.tests.integration import IntegrationTestCase
-from listenbrainz.webserver.login import provider
+from listenbrainz.webserver import db_conn
+from listenbrainz.webserver.login import load_user, provider
 from listenbrainz.webserver.testing import ServerTestCase
 
 
 class LoginViewsTestCase(ServerTestCase):
+
+    def test_load_user_releases_connection_before_request_ends(self):
+        with self.app.test_request_context(), mock.patch.object(
+            db_user, "get_by_login_id", wraps=db_user.get_by_login_id
+        ) as lookup:
+            self.assertIsNone(load_user("00000000-0000-0000-0000-000000000000"))
+            self.assertTrue(lookup.call_args.args[0].closed)
+
+    def test_load_user_reuses_request_transaction(self):
+        with self.app.test_request_context(), db_conn.begin() as transaction, mock.patch.object(
+            db_user, "get_by_login_id", wraps=db_user.get_by_login_id
+        ) as lookup:
+            self.assertIsNone(load_user("00000000-0000-0000-0000-000000000000"))
+            self.assertIs(lookup.call_args.args[0], transaction.connection)
+            self.assertTrue(transaction.is_active)
 
     def test_login_musicbrainz_redirects(self):
         response = self.client.get(self.custom_url_for('login.musicbrainz'))
@@ -20,6 +36,13 @@ class LoginViewsTestCase(ServerTestCase):
 
         query = parse_qs(urlparse(response.location).query)
         self.assertIn("email", query["scope"][0].split())
+
+    def test_login_musicbrainz_requests_synapse_scope_only_with_synapse(self):
+        for vhost, requested in (("/synapse", True), ("", False)):
+            with self.subTest(vhost=vhost), mock.patch.dict(self.app.config, {"SYNAPSE_RABBITMQ_VHOST": vhost}):
+                response = self.client.get(self.custom_url_for('login.musicbrainz'))
+                scopes = parse_qs(urlparse(response.location).query)["scope"][0].split()
+                self.assertEqual("synapse:notifications:inbox" in scopes, requested)
 
     def test_login_musicbrainz_forwards_register_hint_to_oauth_domain(self):
         response = self.client.get(
@@ -98,12 +121,12 @@ class LoginProviderTestCase(IntegrationTestCase):
             else:
                 mock_requests.get(self.app.config["OAUTH_USERINFO_URL"], json=user_info_response)
 
-            mock_ts = mock.Mock()
+            mock_store = mock.Mock()
             session["musicbrainz"] = {
                 "code": "authorization-code",
             }
             with mock.patch.object(provider, "MusicBrainzService", return_value=service), \
-                    mock.patch.object(provider, "ts", mock_ts):
+                    mock.patch.object(provider.listenstore_connection, "store", mock_store):
                 user = provider.get_user()
 
             service.oauth_requests = list(mock_requests.request_history)
@@ -113,7 +136,7 @@ class LoginProviderTestCase(IntegrationTestCase):
                 if oauth_request.url == self.app.config["OAUTH_USERINFO_URL"]
             ), None)
 
-        return user, mock_ts.set_empty_values_for_user, service
+        return user, mock_store.set_empty_values_for_user, service
 
     def test_new_user_stores_verified_email(self):
         user, mock_set_empty_values, service = self._get_user(user_info={

@@ -1,6 +1,6 @@
 import collections
 import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 from uuid import UUID
 
 import sqlalchemy
@@ -20,6 +20,16 @@ LISTENBRAINZ_USER_ID = 23944
 DELETED_USER_ID = 2615344
 DELETED_USER_NAME = "deleted_lb_user"
 
+SEARCH_PLAYLIST_SORTS = {
+    "relevance": "mp.name_similarity DESC, mp.description_similarity DESC",
+    "dateCreated": "pl.created DESC",
+    "dateUpdated": "pl.last_updated DESC NULLS LAST, pl.created DESC",
+    "title": "pl.name ASC",
+    "creator": "pl.creator_id ASC",
+}
+MAX_PLAYLIST_TAG_LENGTH = 40
+MAX_TAGS_PER_PLAYLIST = 50
+
 # These are the recommendation troi patches that we showcase on the recommendations page for each user
 RECOMMENDATION_PATCHES = (
     'daily-jams',
@@ -36,12 +46,11 @@ RECOMMENDATION_PATCHES = (
 )
 
 
-def get_by_mbid(db_conn, ts_conn, playlist_id: str, load_recordings: bool = True) -> Optional[model_playlist.Playlist]:
+def get_by_mbid(db_conn, playlist_id: str, load_recordings: bool = True) -> Optional[model_playlist.Playlist]:
     """Get a playlist given its mbid
 
     Arguments:
         db_conn: database connection
-        ts_conn: timeseries database connection
         playlist_id: the uuid of a playlist to get
         load_recordings: If true, load the recordings for the playlist too
 
@@ -69,7 +78,7 @@ def get_by_mbid(db_conn, ts_conn, playlist_id: str, load_recordings: bool = True
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
          WHERE pl.mbid = :mbid""")
-    result = ts_conn.execute(query, {"mbid": playlist_id})
+    result = db_conn.execute(query, {"mbid": playlist_id})
     obj = result.mappings().first()
     if not obj:
         return None
@@ -87,24 +96,28 @@ def get_by_mbid(db_conn, ts_conn, playlist_id: str, load_recordings: bool = True
             obj['created_for'] = created_for_user['musicbrainz_id']
 
     if load_recordings:
-        playlist_map = get_recordings_for_playlists(db_conn, ts_conn, [obj['id']])
+        playlist_map = get_recordings_for_playlists(db_conn, [obj['id']])
         obj['recordings'] = playlist_map.get(obj['id'], [])
     else:
         obj['recordings'] = []
-    playlist_collaborator_ids = get_collaborators_for_playlists(ts_conn, [obj['id']])
+    playlist_collaborator_ids = get_collaborators_for_playlists(db_conn, [obj['id']])
     collaborator_ids_list = playlist_collaborator_ids.get(obj['id'], [])
     obj['collaborator_ids'] = collaborator_ids_list
     obj['collaborators'] = get_collaborators_names_from_ids(db_conn, collaborator_ids_list)
+
+    tags_map = get_tags_for_playlists(db_conn, [obj['id']])
+    obj['tags'] = tags_map.get(obj['id'], [])
+
     return model_playlist.Playlist.parse_obj(obj)
 
 
-def get_playlists_for_user(db_conn, ts_conn, user_id: int, include_private: bool = False,
-                           load_recordings: bool = False, count: int = 0, offset: int = 0):
+def get_playlists_for_user(db_conn, user_id: int, include_private: bool = False,
+                           load_recordings: bool = False, count: int = 0, offset: int = 0,
+                           tags: Optional[List[str]] = None, include_tags: bool = False):
     """Get all playlists that a user created
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         user_id: The user to find playlists for
         include_private: If True, include all playlists by a user, including private ones. The count of
                          playlists returned will include private playlists if True
@@ -127,7 +140,9 @@ def get_playlists_for_user(db_conn, ts_conn, user_id: int, include_private: bool
     if not include_private:
         where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -141,6 +156,7 @@ def get_playlists_for_user(db_conn, ts_conn, user_id: int, include_private: bool
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
          WHERE pl.creator_id = :creator_id
@@ -149,8 +165,10 @@ def get_playlists_for_user(db_conn, ts_conn, user_id: int, include_private: bool
          LIMIT :count
         OFFSET :offset""")
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, load_recordings)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Now fetch the count of playlists
     params = {"creator_id": user_id}
@@ -158,21 +176,25 @@ def get_playlists_for_user(db_conn, ts_conn, user_id: int, include_private: bool
     if not include_private:
         where_public = "AND public = :public"
         params["public"] = True
-    query = text(f"""SELECT COUNT(*)
-                       FROM playlist.playlist
-                      WHERE creator_id = :creator_id
-                           {where_public}""")
-    count = ts_conn.execute(query, params).fetchone()[0]
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
+    query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
+        SELECT COUNT(*)
+          FROM playlist.playlist pl
+               {tag_join}
+         WHERE pl.creator_id = :creator_id
+               {where_public}
+    """)
+    count = db_conn.execute(query, params).fetchone()[0]
 
     return playlists, count
 
 
-def get_recommendation_playlists_for_user(db_conn, ts_conn, user_id: int):
+def get_recommendation_playlists_for_user(db_conn, user_id: int):
     """Get all recommendation playlists that have been created for the user
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         user_id: The user to find playlists for
 
     Returns:
@@ -200,13 +222,13 @@ def get_recommendation_playlists_for_user(db_conn, ts_conn, user_id: int):
              AND creator_id IN :creator_id
         ORDER BY pl.created DESC""")
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, False)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(db_conn, result, False)
 
     return playlists
 
 
-def _playlist_resultset_to_model(db_conn, ts_conn, result, load_recordings):
+def _playlist_resultset_to_model(db_conn, result, load_recordings, include_tags: bool = False):
     """Parse the result of an sql query to get playlists
 
     Fill in related data (username, created_for username) and collaborators
@@ -240,24 +262,202 @@ def _playlist_resultset_to_model(db_conn, ts_conn, result, load_recordings):
     playlist_ids = [p.id for p in playlists]
     if playlist_ids:
         if load_recordings:
-            playlist_recordings = get_recordings_for_playlists(db_conn, ts_conn, playlist_ids)
+            playlist_recordings = get_recordings_for_playlists(db_conn, playlist_ids)
             for p in playlists:
                 p.recordings = playlist_recordings.get(p.id, [])
-        playlist_collaborator_ids = get_collaborators_for_playlists(ts_conn, playlist_ids)
+        playlist_collaborator_ids = get_collaborators_for_playlists(db_conn, playlist_ids)
         for p in playlists:
             p.collaborator_ids = playlist_collaborator_ids.get(p.id, [])
             p.collaborators = get_collaborators_names_from_ids(db_conn, p.collaborator_ids)
+        if include_tags:
+            playlist_tags = get_tags_for_playlists(db_conn, playlist_ids)
+            for p in playlists:
+                p.tags = playlist_tags.get(p.id, [])
 
     return playlists
 
 
-def get_playlists_created_for_user(db_conn, ts_conn, user_id: int, load_recordings: bool = False,
-                                   count: int = 0, offset: int = 0):
+def _metadata_for_db(metadata: Optional[dict]) -> str:
+    """Tags live in playlist.playlist_tag, so they are never stored in additional_metadata."""
+    if isinstance(metadata, dict):
+        metadata = {k: v for k, v in metadata.items() if k != "tags"}
+    return orjson.dumps(metadata or {}).decode("utf-8")
+
+
+def normalize_playlist_tag(tag: str) -> Optional[str]:
+    if tag is None:
+        return None
+    tag = " ".join(tag.strip().split()).lower()
+    if not tag:
+        return None
+    if len(tag) > MAX_PLAYLIST_TAG_LENGTH:
+        return None
+    return tag
+
+
+def _normalize_playlist_tags(tags: Optional[List[str]]) -> List[str]:
+    if not tags:
+        return []
+    normalized = []
+    for tag in tags:
+        n = normalize_playlist_tag(tag)
+        if n:
+            normalized.append(n)
+    # preserve order but remove duplicates
+    return list(dict.fromkeys(normalized))
+
+
+def _validate_playlist_tags(tags: List[str]) -> List[str]:
+    """Normalize tags for storage, raising ValueError for an empty list, empty tags or tags that are too long."""
+    if not tags:
+        raise ValueError("No valid tags submitted.")
+    normalized = []
+    for tag in tags:
+        n = normalize_playlist_tag(tag)
+        if n is None:
+            if not tag.strip():
+                raise ValueError("Tag values cannot be empty.")
+            raise ValueError("Please keep tag length to %d characters or less." % MAX_PLAYLIST_TAG_LENGTH)
+        normalized.append(n)
+    return list(dict.fromkeys(normalized))
+
+
+def _build_tag_filter(tags: Optional[List[str]], params: dict):
+    normalized = _normalize_playlist_tags(tags)
+    if not normalized:
+        return "", ""
+
+    params["tags"] = tuple(normalized)
+    params["tag_count"] = len(normalized)
+
+    cte_body = """tagged_playlists AS (
+        SELECT playlist_id
+          FROM playlist.playlist_tag
+         WHERE tag IN :tags
+      GROUP BY playlist_id
+        HAVING COUNT(DISTINCT tag) = :tag_count
+    )"""
+    join = "JOIN tagged_playlists tp ON tp.playlist_id = pl.id"
+    return cte_body, join
+
+
+def _assemble_with_clause(tag_cte_body: str = "", rest: Optional[str] = None) -> str:
+    parts = [p for p in (tag_cte_body, rest) if p]
+    if not parts:
+        return ""
+    return f"WITH {',\n'.join(parts)}\n"
+
+
+def add_tags_to_playlist(db_conn, playlist_id: int, tags: List[str]) -> int:
+    """Add tags to a playlist. Raises ValueError if a tag is invalid or the playlist would exceed
+    MAX_TAGS_PER_PLAYLIST tags."""
+    normalized = _validate_playlist_tags(tags)
+
+    # Lock the playlist row so concurrent additions see each other's tags when checking the limit.
+    # Every path below must commit or roll back to release it.
+    try:
+        db_conn.execute(
+            text("SELECT 1 FROM playlist.playlist WHERE id = :playlist_id FOR UPDATE"),
+            {"playlist_id": playlist_id},
+        )
+        existing_query = text("""
+            SELECT tag
+              FROM playlist.playlist_tag
+             WHERE playlist_id = :playlist_id
+        """)
+        existing_tags = {
+            row.tag for row in db_conn.execute(existing_query, {"playlist_id": playlist_id})
+        }
+        new_tags = [tag for tag in normalized if tag not in existing_tags]
+        if not new_tags:
+            db_conn.rollback()
+            return 0
+
+        if len(existing_tags) + len(new_tags) > MAX_TAGS_PER_PLAYLIST:
+            raise ValueError(
+                "Cannot add more than %d tags to a playlist." % MAX_TAGS_PER_PLAYLIST
+            )
+
+        query = text("""
+            INSERT INTO playlist.playlist_tag (playlist_id, tag)
+            SELECT :playlist_id, t.tag
+              FROM unnest(:tags) AS t(tag)
+            ON CONFLICT DO NOTHING
+        """)
+        result = db_conn.execute(query, {"playlist_id": playlist_id, "tags": new_tags})
+        db_conn.commit()
+        return result.rowcount or 0
+    except BaseException:
+        db_conn.rollback()
+        raise
+
+
+def remove_tag_from_playlist(db_conn, playlist_id: int, tag: str) -> int:
+    
+    tag = normalize_playlist_tag(tag)
+    if not tag:
+        return 0
+
+    query = text("""
+        DELETE FROM playlist.playlist_tag
+              WHERE playlist_id = :playlist_id
+                AND tag = :tag
+    """)
+    result = db_conn.execute(query, {"playlist_id": playlist_id, "tag": tag})
+    db_conn.commit()
+    return result.rowcount or 0
+
+
+def get_tags_for_playlists(db_conn, playlist_ids: List[int]) -> Dict[int, List[str]]:
+    if not playlist_ids:
+        return {}
+
+    query = text("""
+        SELECT playlist_id
+             , array_agg(tag ORDER BY tag) AS tags
+          FROM playlist.playlist_tag
+         WHERE playlist_id IN :playlist_ids
+      GROUP BY playlist_id
+    """)
+    result = db_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
+    ret: Dict[int, List[str]] = {}
+    for row in result.fetchall():
+        ret[row.playlist_id] = row.tags or []
+    return ret
+
+
+def get_tags_for_user(db_conn, user_id: int, include_private: bool = False,
+                      collaborated_only: bool = False):
+    """Tags on the user's own playlists, or on playlists they collaborate on, with playlist counts."""
+    if collaborated_only:
+        owner_filter = """JOIN playlist.playlist_collaborator pc
+            ON pl.id = pc.playlist_id
+         WHERE pc.collaborator_id = :user_id"""
+    else:
+        owner_filter = "WHERE pl.creator_id = :user_id"
+    where_public = "" if include_private else "AND pl.public = true"
+    query = text(f"""
+        SELECT pt.tag
+             , COUNT(DISTINCT pt.playlist_id) AS count
+          FROM playlist.playlist_tag pt
+          JOIN playlist.playlist pl
+            ON pl.id = pt.playlist_id
+          {owner_filter}
+               {where_public}
+      GROUP BY pt.tag
+      ORDER BY pt.tag
+    """)
+    rows = db_conn.execute(query, {"user_id": user_id}).mappings().all()
+    return [dict(r) for r in rows]
+
+
+def get_playlists_created_for_user(db_conn, user_id: int, load_recordings: bool = False,
+                                   count: int = 0, offset: int = 0, tags: Optional[List[str]] = None,
+                                   include_tags: bool = False):
     """Get all playlists that were created for a user by bots
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         user_id
         load_recordings
         count: Return max count number of playlists, for pagination purposes. If omitted, return all.
@@ -273,7 +473,9 @@ def get_playlists_created_for_user(db_conn, ts_conn, user_id: int, load_recordin
         count = None
 
     params = {"created_for_id": user_id, "count": count, "offset": offset}
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -287,6 +489,7 @@ def get_playlists_created_for_user(db_conn, ts_conn, user_id: int, load_recordin
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
          WHERE pl.created_for_id = :created_for_id
@@ -294,27 +497,34 @@ def get_playlists_created_for_user(db_conn, ts_conn, user_id: int, load_recordin
          LIMIT :count
         OFFSET :offset""")
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, load_recordings)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     params = {"created_for_id": user_id}
-    query = text(f"""SELECT COUNT(*)
-                       FROM playlist.playlist
-                      WHERE created_for_id = :created_for_id""")
-    count = ts_conn.execute(query, params).fetchone()[0]
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
+    query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
+        SELECT COUNT(*)
+          FROM playlist.playlist pl
+               {tag_join}
+         WHERE pl.created_for_id = :created_for_id
+    """)
+    count = db_conn.execute(query, params).fetchone()[0]
 
     return playlists, count
 
 
-def get_playlists_collaborated_on(db_conn, ts_conn, user_id: int, include_private: bool = False,
-                                  load_recordings: bool = False, count: int = 0, offset: int = 0):
+def get_playlists_collaborated_on(db_conn, user_id: int, include_private: bool = False,
+                                  load_recordings: bool = False, count: int = 0, offset: int = 0,
+                                  tags: Optional[List[str]] = None, include_tags: bool = False):
     """Get playlists that this user doesn't own, but is a collaborator on.
     Playlists are ordered by creation date.
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         user_id: The user id
         load_recordings: If True, also return recordings for each playlist
         include_private: If True, include all playlists by a user, including private ones. The count of
@@ -333,7 +543,9 @@ def get_playlists_collaborated_on(db_conn, ts_conn, user_id: int, include_privat
     if not include_private:
         where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT pl.id
              , pl.mbid
              , pl.creator_id
@@ -347,6 +559,7 @@ def get_playlists_collaborated_on(db_conn, ts_conn, user_id: int, include_privat
              , pl.additional_metadata
              , copy.mbid as copied_from_mbid
           FROM playlist.playlist AS pl
+          {tag_join}
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
      LEFT JOIN playlist.playlist_collaborator
@@ -357,44 +570,51 @@ def get_playlists_collaborated_on(db_conn, ts_conn, user_id: int, include_privat
          LIMIT :count
         OFFSET :offset""")
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, load_recordings)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, load_recordings, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     params = {"collaborator_id": user_id}
     where_public = ""
     if not include_private:
-        where_public = "AND playlist.public = :public"
+        where_public = "AND pl.public = :public"
         params["public"] = True
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
     query = sqlalchemy.text(f"""
+        {_assemble_with_clause(tag_cte_body)}
         SELECT COUNT(*)
-          FROM playlist.playlist
-     LEFT JOIN playlist.playlist_collaborator
-            ON playlist.playlist.id = playlist_collaborator.playlist_id
-         WHERE playlist.playlist_collaborator.collaborator_id = :collaborator_id
+          FROM playlist.playlist pl
+          {tag_join}
+          JOIN playlist.playlist_collaborator pc
+            ON pl.id = pc.playlist_id
+         WHERE pc.collaborator_id = :collaborator_id
                {where_public}
     """)
-    count = ts_conn.execute(query, params).fetchone()[0]
+    count = db_conn.execute(query, params).fetchone()[0]
 
     return playlists, count
 
 
 def search_playlists_for_user(
     db_conn,
-    ts_conn,
     user_id: int,
     query: str,
     count: int = 0,
     offset: int = 0,
     viewer_id: Optional[int] = None,
     include_global: bool = False,
+    playlist_type: Optional[str] = None,
+    sort: str = "relevance",
+    tags: Optional[List[str]] = None,
+    include_tags: bool = False,
 ):
     """
     Search for playlists associated with a user by name or description.
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         user_id: The user id whose playlists are being searched
         query: The search query
         count: Return this many playlists. If 0, return all playlists
@@ -405,12 +625,21 @@ def search_playlists_for_user(
             - If set to the same as ``user_id``, all associated playlists are visible.
         include_global: If True, also include all public playlists globally in addition to
             the user's associated playlists. Default: False.
+        playlist_type: Restrict which playlists are searched.
+            - ``None``: search playlists the user created, or collaborates on.
+            - ``"owned"``: search only playlists created by the user.
+            - ``"collaborative"``: search only playlists the user collaborates on.
+        sort: How to order search results. One of ``relevance``, ``dateCreated``,
+            ``dateUpdated``, ``title``, or ``creator``. Default: ``relevance``.
+        tags: If set, only return playlists that have all of the given tags .
 
     Returns:
         a tuple (playlists, total_playlists)
     """
     if count == 0:
         count = None
+
+    order_clause = SEARCH_PLAYLIST_SORTS.get(sort, SEARCH_PLAYLIST_SORTS["relevance"])
 
     params = {
         "query": query,
@@ -419,6 +648,7 @@ def search_playlists_for_user(
         "user_id": user_id,
         "viewer_id": viewer_id,
     }
+    tag_cte_body, tag_join = _build_tag_filter(tags, params)
 
     # When viewer_id = user_id, visibility is automatically satisfied for associated playlists
     # (if user is creator/collaborator/created_for, they can see it)
@@ -444,27 +674,39 @@ def search_playlists_for_user(
             )
         """
 
-    # Build the association condition: user's playlists OR (if include_global) all public playlists
-    global_condition = "OR pl.public = true" if include_global else ""
-    association_condition = f"""\
-        (
-            pl.creator_id = :user_id
-         OR pl.created_for_id = :user_id
-         OR EXISTS (
+    # Build the association condition based on the requested playlist type.
+    if playlist_type == "collaborative":
+        association_condition = """\
+            EXISTS (
                 SELECT 1
                   FROM playlist.playlist_collaborator pc_target
                  WHERE pc_target.playlist_id = pl.id
                    AND pc_target.collaborator_id = :user_id
-            ) {global_condition}
-        )
-    """
+            )
+        """
+    elif playlist_type == "owned":
+        association_condition = "pl.creator_id = :user_id"
+    else:
+        global_condition = "OR pl.public = true" if include_global else ""
+        association_condition = f"""\
+            (
+                pl.creator_id = :user_id
+             OR pl.created_for_id = :user_id
+             OR EXISTS (
+                    SELECT 1
+                      FROM playlist.playlist_collaborator pc_target
+                     WHERE pc_target.playlist_id = pl.id
+                       AND pc_target.collaborator_id = :user_id
+                ) {global_condition}
+            )
+        """
 
-    query = text(f"""
-    WITH candidate_playlists AS (
+    candidate_ctes = f"""candidate_playlists AS (
         SELECT pl.id
              , similarity(pl.name, :query) AS name_similarity
              , similarity(COALESCE(pl.description, ''), :query) AS description_similarity
           FROM playlist.playlist AS pl
+          {tag_join}
          WHERE {association_condition}
            AND {visibility_condition}
     ),
@@ -473,10 +715,10 @@ def search_playlists_for_user(
           FROM candidate_playlists
          WHERE name_similarity > 0.1
             OR description_similarity > 0.1
-         ORDER BY name_similarity DESC, description_similarity DESC
-         LIMIT :count
-        OFFSET :offset
-    )
+    )"""
+
+    query = text(f"""
+    {_assemble_with_clause(tag_cte_body, candidate_ctes)}
     SELECT pl.id
          , pl.mbid
          , pl.creator_id
@@ -496,21 +738,25 @@ def search_playlists_for_user(
         ON pl.id = mp.id
  LEFT JOIN playlist.playlist AS copy
         ON pl.copied_from_id = copy.id
-  ORDER BY mp.name_similarity DESC, mp.description_similarity DESC
+  ORDER BY {order_clause}
+     LIMIT :count
+    OFFSET :offset
     """)
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, False)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(
+        db_conn, result, False, include_tags=include_tags
+    )
 
     # Fetch the total count of playlists
     # Reuse the same visibility condition logic
     total_count = 0
-    query = text(f"""
-    WITH candidate_playlists AS (
+    candidate_count_cte = f"""candidate_playlists AS (
         SELECT pl.id
              , similarity(pl.name, :query) AS name_similarity
              , similarity(COALESCE(pl.description, ''), :query) AS description_similarity
           FROM playlist.playlist AS pl
+          {tag_join}
          WHERE {association_condition}
            AND {visibility_condition}
     )
@@ -518,8 +764,9 @@ def search_playlists_for_user(
       FROM candidate_playlists
      WHERE name_similarity > 0.1
         OR description_similarity > 0.1
-    """)
-    result = ts_conn.execute(query, params)
+    """
+    query = text(_assemble_with_clause(tag_cte_body, candidate_count_cte))
+    result = db_conn.execute(query, params)
     row = result.fetchone()
     if row:
         total_count = row[0]
@@ -527,13 +774,12 @@ def search_playlists_for_user(
     return playlists, total_count
 
 
-def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 0):
+def search_playlist(db_conn, query: str, count: int = 0, offset: int = 0):
     """
     Search for playlists by name or description
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         query: The search query
         count: Return this many playlists. If 0, return all playlists
         offset: if set, get playlists from this offset
@@ -565,8 +811,6 @@ def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 
           FROM playlist.playlist AS pl
      LEFT JOIN playlist.playlist AS copy
             ON pl.copied_from_id = copy.id
-     LEFT JOIN playlist.playlist_collaborator
-            ON pl.id = playlist_collaborator.playlist_id
         WHERE pl.public = true
     )
     SELECT *
@@ -578,8 +822,8 @@ def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 
     OFFSET :offset
     """)
 
-    result = ts_conn.execute(query, params)
-    playlists = _playlist_resultset_to_model(db_conn, ts_conn, result, False)
+    result = db_conn.execute(query, params)
+    playlists = _playlist_resultset_to_model(db_conn, result, False)
 
     # Fetch the total count of playlists
     total_count = 0
@@ -588,10 +832,6 @@ def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 
         SELECT similarity(pl.name, :query) AS name_similarity
              , similarity(pl.description, :query) AS description_similarity
           FROM playlist.playlist AS pl
-     LEFT JOIN playlist.playlist AS copy
-            ON pl.copied_from_id = copy.id
-     LEFT JOIN playlist.playlist_collaborator
-            ON pl.id = playlist_collaborator.playlist_id
         WHERE pl.public = true
     )
     SELECT COUNT(*)
@@ -599,7 +839,7 @@ def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 
      WHERE name_similarity > 0.1
         OR description_similarity > 0.1
     """)
-    result = ts_conn.execute(query, params)
+    result = db_conn.execute(query, params)
     row = result.fetchone()
     if row:
         total_count = row[0]
@@ -607,11 +847,11 @@ def search_playlist(db_conn, ts_conn, query: str, count: int = 0, offset: int = 
     return playlists, total_count
 
 
-def get_collaborators_for_playlists(ts_conn, playlist_ids: List[int]):
+def get_collaborators_for_playlists(db_conn, playlist_ids: List[int]):
     """Get all of the collaborators for the given playlists
 
     Args:
-        ts_conn: timescale database connection
+        db_conn: database connection
         playlist_ids: a list of playlist ids to get collaborator information for
 
     Return:
@@ -626,14 +866,14 @@ def get_collaborators_for_playlists(ts_conn, playlist_ids: List[int]):
           FROM playlist.playlist_collaborator
          WHERE playlist_id in :playlist_ids
       GROUP BY playlist_id""")
-    result = ts_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
+    result = db_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
     ret = {}
     for row in result.fetchall():
         ret[row.playlist_id] = row.collaborator_ids
     return ret
 
 
-def get_recordings_for_playlists(db_conn, ts_conn, playlist_ids: List[int]):
+def get_recordings_for_playlists(db_conn, playlist_ids: List[int]):
     """ Get all recordings for the given playlists """
 
     query = text("""
@@ -647,7 +887,7 @@ def get_recordings_for_playlists(db_conn, ts_conn, playlist_ids: List[int]):
          WHERE playlist_id IN :playlist_ids
       ORDER BY playlist_id, position
     """)
-    result = ts_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
+    result = db_conn.execute(query, {"playlist_ids": tuple(playlist_ids)})
     user_id_map = {}
     playlist_recordings_map = collections.defaultdict(list)
     for row in result.mappings():
@@ -668,11 +908,11 @@ def get_recordings_for_playlists(db_conn, ts_conn, playlist_ids: List[int]):
             playlist_recordings_map[playlist_id] = []
     return dict(playlist_recordings_map)
 
-def get_recordings_count_for_playlist(ts_conn, playlist_id: int):
+def get_recordings_count_for_playlist(db_conn, playlist_id: int):
     """ Get a count of recordings for a given playlist.
 
     Arguments:
-        ts_conn: timsecale database connection
+        db_conn: database connection
         playlist_id: Numerical sequential id of a playlist (NOT its UUID)
 
     Returns:
@@ -683,11 +923,11 @@ def get_recordings_count_for_playlist(ts_conn, playlist_id: int):
           FROM playlist.playlist_recording
          WHERE playlist_id = :playlist_id
     """)
-    result = ts_conn.execute(query, {"playlist_id": playlist_id})
+    result = db_conn.execute(query, {"playlist_id": playlist_id})
     return result.scalar()
 
 
-def _remove_old_collaborative_playlists(ts_conn, creator_id: int, created_for_id: int, source_patch: str):
+def _remove_old_collaborative_playlists(db_conn, creator_id: int, created_for_id: int, source_patch: str):
     """
        Remove all the collaborative playlists for the given creator, credit_for and source_patch.
        This function will be used in the create function in order to remove the old collaborative playlists
@@ -699,19 +939,18 @@ def _remove_old_collaborative_playlists(ts_conn, creator_id: int, created_for_id
                 AND additional_metadata->'algorithm_metadata'->>'source_patch' = :source_patch
                 AND created_for_id = :created_for_id
     """)
-    ts_conn.execute(del_query, {
+    db_conn.execute(del_query, {
         "creator_id": creator_id,
         "created_for_id": created_for_id,
         "source_patch": source_patch
     })
 
 
-def create(db_conn, ts_conn, playlist: model_playlist.WritablePlaylist) -> model_playlist.Playlist:
+def create(db_conn, playlist: model_playlist.WritablePlaylist) -> model_playlist.Playlist:
     """Create a playlist
 
     Arguments:
         db_conn: database connection
-        ts_conn: timsecale database connection
         playlist: A playlist to add
 
     Raises:
@@ -754,7 +993,7 @@ def create(db_conn, ts_conn, playlist: model_playlist.WritablePlaylist) -> model
     """)
     fields = playlist.dict(include={'creator_id', 'name', 'description', 'public',
                                     'copied_from_id', 'created_for_id'})
-    fields["additional_metadata"] = orjson.dumps(playlist.additional_metadata or {}).decode("utf-8")
+    fields["additional_metadata"] = _metadata_for_db(playlist.additional_metadata)
 
     # This code seems out of place for a create function, but in order to keep the deletion of
     # old collaborative playlists in the same transaction as creating new playlists, it needs to
@@ -763,32 +1002,32 @@ def create(db_conn, ts_conn, playlist: model_playlist.WritablePlaylist) -> model
             playlist.additional_metadata is not None and "algorithm_metadata" in playlist.additional_metadata\
             and "source_patch" in playlist.additional_metadata["algorithm_metadata"]:
         _remove_old_collaborative_playlists(
-            ts_conn,
+            db_conn,
             playlist.creator_id,
             playlist.created_for_id,
             playlist.additional_metadata["algorithm_metadata"]["source_patch"]
         )
 
-    result = ts_conn.execute(query, fields)
+    result = db_conn.execute(query, fields)
     row = result.fetchone()
     playlist.id = row.id
     playlist.mbid = row.mbid
     playlist.created = row.created
     playlist.creator = creator["musicbrainz_id"]
-    playlist.recordings = insert_recordings(db_conn, ts_conn, playlist.id, playlist.recordings, 0)
+    playlist.recordings = insert_recordings(db_conn, playlist.id, playlist.recordings, 0)
 
     if playlist.collaborator_ids:
-        add_playlist_collaborators(ts_conn, playlist.id, playlist.collaborator_ids)
-        collaborator_ids = get_collaborators_for_playlists(ts_conn, [playlist.id])
+        add_playlist_collaborators(db_conn, playlist.id, playlist.collaborator_ids)
+        collaborator_ids = get_collaborators_for_playlists(db_conn, [playlist.id])
         collaborator_ids = collaborator_ids.get(playlist.id, [])
         playlist.collaborators = get_collaborators_names_from_ids(db_conn, collaborator_ids)
 
-    ts_conn.commit()
+    db_conn.commit()
 
     return model_playlist.Playlist.parse_obj(playlist.dict())
 
 
-def add_playlist_collaborators(ts_conn, playlist_id, collaborator_ids):
+def add_playlist_collaborators(db_conn, playlist_id, collaborator_ids):
     delete_query = text("""
         DELETE FROM playlist.playlist_collaborator
               WHERE playlist_id = :playlist_id
@@ -799,23 +1038,27 @@ def add_playlist_collaborators(ts_conn, playlist_id, collaborator_ids):
     """)
 
     collaborator_params = [{"playlist_id": playlist_id, "collaborator_id": c_id} for c_id in collaborator_ids]
-    ts_conn.execute(delete_query, {"playlist_id": playlist_id})
+    db_conn.execute(delete_query, {"playlist_id": playlist_id})
     if collaborator_params:
-        ts_conn.execute(insert_query, collaborator_params)
+        db_conn.execute(insert_query, collaborator_params)
 
 
 def get_collaborators_names_from_ids(db_conn, collaborator_ids: List[int]):
-    collaborators = []
-    # TODO: Look this up in one query
-    for user_id in collaborator_ids:
-        user = db_user.get(db_conn, user_id)
-        if user:
-            collaborators.append(user["musicbrainz_id"])
+    if not collaborator_ids:
+        return []
+
+    query = text("""
+        SELECT musicbrainz_id
+          FROM "user"
+         WHERE id IN :collaborator_ids
+    """)
+    result = db_conn.execute(query, {"collaborator_ids": tuple(collaborator_ids)})
+    collaborators = [row[0] for row in result.fetchall()]
     collaborators.sort()
     return collaborators
 
 
-def update_playlist(db_conn, ts_conn, playlist: model_playlist.Playlist):
+def update_playlist(db_conn, playlist: model_playlist.Playlist):
     """Update playlist metadata (Name, description, public flag)
 
     Arguments:
@@ -835,33 +1078,33 @@ def update_playlist(db_conn, ts_conn, playlist: model_playlist.Playlist):
         'name': playlist.name,
         'description': playlist.description,
         'public': playlist.public,
-        'additional_metadata': orjson.dumps(playlist.additional_metadata or {}).decode('utf-8')
+        'additional_metadata': _metadata_for_db(playlist.additional_metadata)
     }
-    ts_conn.execute(query, params)
+    db_conn.execute(query, params)
     # Unconditionally add collaborators, this allows us to delete all collaborators
     # if [] is passed in.
     # TODO: Optimise this by getting collaborators from the database and only updating
     #  if what has passed is different to what exists
-    add_playlist_collaborators(ts_conn, playlist.id, playlist.collaborator_ids)
-    collaborator_ids = get_collaborators_for_playlists(ts_conn, [playlist.id])
+    add_playlist_collaborators(db_conn, playlist.id, playlist.collaborator_ids)
+    collaborator_ids = get_collaborators_for_playlists(db_conn, [playlist.id])
     collaborator_ids = collaborator_ids.get(playlist.id, [])
     playlist.collaborators = get_collaborators_names_from_ids(db_conn, playlist.collaborator_ids)
-    playlist.last_updated = set_last_updated(ts_conn, playlist.id)
-    ts_conn.commit()
+    playlist.last_updated = set_last_updated(db_conn, playlist.id)
+    db_conn.commit()
     return playlist
 
 
-def set_last_updated(ts_conn, playlist_id):
+def set_last_updated(db_conn, playlist_id):
     query = text("""
         UPDATE playlist.playlist
            SET last_updated = now()
          WHERE id = :playlist_id
      RETURNING last_updated""")
-    result = ts_conn.execute(query, {"playlist_id": playlist_id})
+    result = db_conn.execute(query, {"playlist_id": playlist_id})
     return result.fetchone()[0]
 
 
-def copy_playlist(db_conn, ts_conn, playlist: model_playlist.Playlist, creator_id: int):
+def copy_playlist(db_conn, playlist: model_playlist.Playlist, creator_id: int):
     newplaylist = playlist.copy()
     newplaylist.name = "Copy of " + newplaylist.name
     newplaylist.creator_id = creator_id
@@ -872,27 +1115,30 @@ def copy_playlist(db_conn, ts_conn, playlist: model_playlist.Playlist, creator_i
     newplaylist.collaborators = []
     # TODO: We need a copied_from_mbid (calculated) field in the playlist object so we can show the mbid in the ui
 
-    return create(db_conn, ts_conn, newplaylist)
+    copied = create(db_conn, newplaylist)
+    if playlist.tags:
+        add_tags_to_playlist(db_conn, copied.id, playlist.tags)
+    return copied
 
 
-def delete_playlist(ts_conn, playlist: model_playlist.Playlist):
+def delete_playlist(db_conn, playlist: model_playlist.Playlist):
     """Delete a playlist.
 
     Arguments:
-        ts_conn: timescale database connection
+        db_conn: database connection
         playlist: The playlist to delete
 
     Returns:
         True if the playlist was deleted, False if no such playlist with the given mbid exists
     """
-    return delete_playlist_by_mbid(ts_conn, playlist.mbid)
+    return delete_playlist_by_mbid(db_conn, playlist.mbid)
 
 
-def delete_playlist_by_mbid(ts_conn, playlist_mbid: str):
+def delete_playlist_by_mbid(db_conn, playlist_mbid: str):
     """Delete a playlist given an mbid.
 
     Arguments:
-        ts_conn: timescale database connection
+        db_conn: database connection
         playlist_mbid: The mbid of the playlist to delete
 
     Returns:
@@ -902,19 +1148,18 @@ def delete_playlist_by_mbid(ts_conn, playlist_mbid: str):
         DELETE FROM playlist.playlist
               WHERE playlist.mbid = :playlist_mbid
     """)
-    result = ts_conn.execute(query, {"playlist_mbid": playlist_mbid})
-    ts_conn.commit()
+    result = db_conn.execute(query, {"playlist_mbid": playlist_mbid})
+    db_conn.commit()
     return result.rowcount == 1
 
 
-def insert_recordings(db_conn, ts_conn, playlist_id: int, recordings: List[model_playlist.WritablePlaylistRecording],
+def insert_recordings(db_conn, playlist_id: int, recordings: List[model_playlist.WritablePlaylistRecording],
                       starting_position: int):
     """Insert recordings to an existing playlist. The position field will be computed based on the order
     of the provided recordings.
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         playlist_id: the playlist id to add the recordings to
         recordings: a list of recordings to add
         starting_position: The position number to set in the first recording. The first recording in a playlist is position 0
@@ -949,7 +1194,7 @@ def insert_recordings(db_conn, ts_conn, playlist_id: int, recordings: List[model
             for r in recordings
         )),
     )
-    result = ts_conn.execute(query, {
+    result = db_conn.execute(query, {
         'playlist_ids': playlist_ids,
         'positions': positions,
         'mbids': mbids,
@@ -969,12 +1214,12 @@ def insert_recordings(db_conn, ts_conn, playlist_id: int, recordings: List[model
     return return_recordings
 
 
-def delete_recordings_from_playlist(ts_conn, playlist: model_playlist.Playlist, remove_from: int, remove_count: int):
+def delete_recordings_from_playlist(db_conn, playlist: model_playlist.Playlist, remove_from: int, remove_count: int):
     """Delete recordings from a playlist. If the remove_from + remove_count is more than the number
     of items in the playlist, silently remove as many as possible
 
     Arguments:
-        ts_conn: timescale database connection
+        db_conn: database connection
         playlist: The playlist to remove recordings from
         remove_from: The position to remove from, 0 indexed
         remove_count: The number of items to remove
@@ -1016,18 +1261,18 @@ def delete_recordings_from_playlist(ts_conn, playlist: model_playlist.Playlist, 
     delete_params = {"playlist_id": playlist.id,
                      "position_start": remove_from,
                      "position_end": remove_from+remove_count}
-    ts_conn.execute(delete, delete_params)
+    db_conn.execute(delete, delete_params)
     if remove_from + remove_count < len(playlist.recordings):
         reorder_params = {"playlist_id": playlist.id,
                           "position": remove_from + remove_count,
                           "offset": -1 * remove_count}
-        ts_conn.execute(reorder, reorder_params)
+        db_conn.execute(reorder, reorder_params)
     # TODO: In move_recordings we call delete and then add, so this is called twice
-    set_last_updated(ts_conn, playlist.id)
-    ts_conn.commit()
+    set_last_updated(db_conn, playlist.id)
+    db_conn.commit()
 
 
-def add_recordings_to_playlist(db_conn, ts_conn, playlist: model_playlist.Playlist,
+def add_recordings_to_playlist(db_conn, playlist: model_playlist.Playlist,
                                recordings: List[model_playlist.WritablePlaylistRecording], position: int = None):
     """Add some recordings to a playlist at a given position
 
@@ -1036,7 +1281,6 @@ def add_recordings_to_playlist(db_conn, ts_conn, playlist: model_playlist.Playli
 
     Arguments:
         db_conn: database connection
-        ts_conn: timescale database connection
         playlist: A Playlist to append to. Must be loaded with ``get_by_id`` and have and id and recordings set
         recordings: A list of recordings to add
         position: The position in the existing playlist after which to add the recordings. If ``None`` or
@@ -1063,28 +1307,28 @@ def add_recordings_to_playlist(db_conn, ts_conn, playlist: model_playlist.Playli
         reorder_params = {"playlist_id": playlist.id,
                           "offset": len(recordings),
                           "position": position}
-        ts_conn.execute(reorder, reorder_params)
-    recordings = insert_recordings(db_conn, ts_conn, playlist.id, recordings, position)
+        db_conn.execute(reorder, reorder_params)
+    recordings = insert_recordings(db_conn, playlist.id, recordings, position)
     playlist.recordings = playlist.recordings[0:position] + recordings + playlist.recordings[position:]
-    set_last_updated(ts_conn, playlist.id)
-    ts_conn.commit()
+    set_last_updated(db_conn, playlist.id)
+    db_conn.commit()
     return playlist
 
 
-def move_recordings(db_conn, ts_conn, playlist: model_playlist.Playlist, position_from: int, position_to: int, count: int):
+def move_recordings(db_conn, playlist: model_playlist.Playlist, position_from: int, position_to: int, count: int):
     # TODO: This must be done in a single transaction
     removed = playlist.recordings[position_from:position_from+count]
-    delete_recordings_from_playlist(ts_conn, playlist, position_from, count)
-    add_recordings_to_playlist(db_conn, ts_conn, playlist, removed, position_to)
+    delete_recordings_from_playlist(db_conn, playlist, position_from, count)
+    add_recordings_to_playlist(db_conn, playlist, removed, position_to)
 
 
-def get_playlist_recordings_metadata(mb_curs, ts_curs, playlist: Playlist) -> Playlist:
+def get_playlist_recordings_metadata(mb_curs, listens_curs, playlist: Playlist) -> Playlist:
     """ Retrieve metadata for all recordings in a playlist from the database. """
     mbids = [str(item.mbid) for item in playlist.recordings]
     if not mbids:
         return playlist
 
-    rows = load_recordings_from_mbids_with_redirects(mb_curs, ts_curs, mbids)
+    rows = load_recordings_from_mbids_with_redirects(mb_curs, listens_curs, mbids)
 
     for rec, row in zip(playlist.recordings, rows):
         rec.artist_credit = row.get("artist_credit_name", "")
@@ -1110,38 +1354,38 @@ def get_playlist_recordings_metadata(mb_curs, ts_curs, playlist: Playlist) -> Pl
     return playlist
 
 
-def get_playlist_count(ts_conn, creator_ids: List[str]) -> dict:
+def get_playlist_count(db_conn, creator_ids: List[str]) -> dict:
     query = text("""
         SELECT creator_id, COUNT(*) as count
           FROM playlist.playlist
          WHERE creator_id IN :creator_ids
       GROUP BY creator_id
     """)
-    result = ts_conn.execute(query, {"creator_ids": tuple(creator_ids)})
+    result = db_conn.execute(query, {"creator_ids": tuple(creator_ids)})
     return {row[0]: row[1] for row in result.fetchall()}
 
 
-def delete_playlists_by_user_id(ts_conn, user_id: int) -> int:
+def delete_playlists_by_user_id(db_conn, user_id: int) -> int:
     """Delete all playlists for a given user.
 
     This deletes playlists where the user is the creator (creator_id = user_id)
     or where the playlist was created for the user (created_for_id = user_id).
-    It also removes the user from playlist collaborators.
+    It also removes the user from playlist collaborators. The caller is responsible
+    for committing, so that the deletion can be part of a larger transaction.
 
     Arguments:
-        ts_conn: timescale database connection
+        db_conn: database connection
         user_id: The user id to delete playlists for
     """
     delete_collaborators_query = text("""
         DELETE FROM playlist.playlist_collaborator
               WHERE collaborator_id = :user_id
     """)
-    ts_conn.execute(delete_collaborators_query, {"user_id": user_id})
+    db_conn.execute(delete_collaborators_query, {"user_id": user_id})
 
     delete_playlist_query = text("""
         DELETE FROM playlist.playlist
               WHERE creator_id = :user_id
                  OR created_for_id = :user_id
     """)
-    ts_conn.execute(delete_playlist_query, {"user_id": user_id})
-    ts_conn.commit()
+    db_conn.execute(delete_playlist_query, {"user_id": user_id})

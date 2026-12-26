@@ -18,7 +18,7 @@ from data.model.user_era_activity import EraActivityRecord
 from data.model.user_artist_evolution_activity import ArtistEvolutionActivityRecord
 from listenbrainz.db import year_in_music as db_year_in_music
 from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
-from listenbrainz.webserver import db_conn, ts_conn
+from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import (APIBadRequest,
                                            APINoContent, APINotFound)
@@ -63,6 +63,7 @@ def get_artist(user_name):
                 ],
                 "count": 3,
                 "total_artist_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -202,6 +203,7 @@ def get_release_group(user_name):
                 ],
                 "count": 2,
                 "total_release_group_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -267,6 +269,7 @@ def get_recording(user_name):
                 ],
                 "count": 2,
                 "total_recording_count": 175,
+                "source": "clickhouse",
                 "range": "all_time",
                 "last_updated": 1588494361,
                 "user_id": "John Doe",
@@ -310,7 +313,7 @@ def _get_entity_stats(user_name: str, entity: str, count_key: str, entire_range:
         raise APINoContent('')
 
     entity_list, total_entity_count = _process_user_entity(stats, offset, count, entire_range)
-    return jsonify({"payload": {
+    payload = {
         "user_id": user_name,
         entity: entity_list,
         "count": len(entity_list),
@@ -320,7 +323,10 @@ def _get_entity_stats(user_name: str, entity: str, count_key: str, entire_range:
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "last_updated": stats.last_updated,
-    }})
+    }
+    if entity in db_stats.CLICKHOUSE_USER_STATS:
+        payload["source"] = stats.source
+    return jsonify({"payload": payload})
 
 
 def get_entity_stats_last_updated(user_name: str, entity: str, count_key: str):
@@ -399,6 +405,7 @@ def get_listening_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "listening_activity": listening_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
@@ -467,7 +474,7 @@ def _get_artist_activity(release_groups_list):
         WHERE artist_mbid IN %s
         """
         artist_mbid_tuple = tuple(artist_mbids)
-        with ts_conn.connection.cursor(cursor_factory=psycopg2.extras.DictCursor) as curs:
+        with listens_conn.connection.cursor(cursor_factory=psycopg2.extras.DictCursor) as curs:
             curs.execute(query, (artist_mbid_tuple,))
             artist_mbid_name_map = {str(row["artist_mbid"]): row["artist_name"] for row in curs.fetchall() if row["artist_name"]}
 
@@ -853,6 +860,7 @@ def get_daily_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "daily_activity": daily_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
@@ -866,7 +874,8 @@ def get_daily_activity(user_name: str):
 def get_artist_map(user_name: str):
     """
     Get the artist map for user ``user_name``. The artist map shows the number of artists the user has listened to
-    from different countries of the world.
+    from different countries of the world, along with the listen count for each country and the artists from that
+    country.
 
     A sample response from the endpoint may look like:
 
@@ -878,16 +887,38 @@ def get_artist_map(user_name: str):
                 "last_updated": 1592807084,
                 "artist_map": [
                     {
-                        "country": "USA",
-                        "artist_count": 34
+                        "country": "IRL",
+                        "artist_count": 2,
+                        "listen_count": 24,
+                        "artists": [
+                            {
+                                "artist_mbid": "55e6074f-ef78-4ec3-8fff-bd1b8cc8c14a",
+                                "artist_name": "Niall Horan",
+                                "listen_count": 23
+                            },
+                            {
+                                "artist_mbid": "b4691384-50c3-4afd-9988-51d3ec5db65d",
+                                "artist_name": "Hozier",
+                                "listen_count": 1
+                            }
+                        ]
                     },
                     {
-                        "country": "GBR",
-                        "artist_count": 69
-                    },
-                    {
-                        "country": "IND",
-                        "artist_count": 32
+                        "country": "JAM",
+                        "artist_count": 2,
+                        "listen_count": 16,
+                        "artists": [
+                            {
+                                "artist_mbid": "322ef4bc-5b5b-4c0f-8b6f-83f691bb4338",
+                                "artist_name": "Carlton Williams",
+                                "listen_count": 15
+                            },
+                            {
+                                "artist_mbid": "c3da3346-2643-48a7-93cd-011f6834b3d7",
+                                "artist_name": "Sean Paul",
+                                "listen_count": 1
+                            }
+                        ]
                     }
                 ],
                 "range": "all_time",
@@ -896,6 +927,16 @@ def get_artist_map(user_name: str):
             }
         }
 
+    Each item in ``artist_map`` contains:
+
+    - ``country``: the country code (ISO 3166-1 alpha-3) of the artists
+    - ``artist_count``: the number of artists from that country
+    - ``listen_count``: the total number of listens to artists from that country
+    - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
+      sorted by ``listen_count`` in descending order
+
+    Only the top 1000 artists (by listen count) in the selected range are considered, and of those only
+    artists that have an MBID and a country in MusicBrainz are included in the map.
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
         :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
@@ -1700,7 +1741,8 @@ def get_sitewide_artist_evolution_activity():
 def get_sitewide_artist_map():
     """
     Get the sitewide artist map. The artist map shows the number of artists listened to by users
-    from different countries of the world.
+    from different countries of the world, along with the listen count for each country and the artists from that
+    country.
 
     A sample response from the endpoint may look like:
 
@@ -1712,30 +1754,62 @@ def get_sitewide_artist_map():
                 "last_updated": 1592807084,
                 "artist_map": [
                     {
-                        "country": "USA",
-                        "artist_count": 34
+                        "country": "IRL",
+                        "artist_count": 2,
+                        "listen_count": 24,
+                        "artists": [
+                            {
+                                "artist_mbid": "55e6074f-ef78-4ec3-8fff-bd1b8cc8c14a",
+                                "artist_name": "Niall Horan",
+                                "listen_count": 23
+                            },
+                            {
+                                "artist_mbid": "b4691384-50c3-4afd-9988-51d3ec5db65d",
+                                "artist_name": "Hozier",
+                                "listen_count": 1
+                            }
+                        ]
                     },
                     {
-                        "country": "GBR",
-                        "artist_count": 69
-                    },
-                    {
-                        "country": "IND",
-                        "artist_count": 32
+                        "country": "JAM",
+                        "artist_count": 2,
+                        "listen_count": 16,
+                        "artists": [
+                            {
+                                "artist_mbid": "322ef4bc-5b5b-4c0f-8b6f-83f691bb4338",
+                                "artist_name": "Carlton Williams",
+                                "listen_count": 15
+                            },
+                            {
+                                "artist_mbid": "c3da3346-2643-48a7-93cd-011f6834b3d7",
+                                "artist_name": "Sean Paul",
+                                "listen_count": 1
+                            }
+                        ]
                     }
                 ],
                 "range": "all_time",
-                "to_ts": 1589155200,
+                "to_ts": 1589155200
             }
         }
+
+    Each item in ``artist_map`` contains:
+
+    - ``country``: the country code (ISO 3166-1 alpha-3) of the artists
+    - ``artist_count``: the number of artists from that country
+    - ``listen_count``: the total number of listens to artists from that country
+    - ``artists``: the artists from that country, each with ``artist_mbid``, ``artist_name`` and ``listen_count``,
+      sorted by ``listen_count`` in descending order
+
+    Only the top 1000 artists (by listen count) in the selected range are considered, and of those only
+    artists that have an MBID and a country in MusicBrainz are included in the map.
 
     :param range: Optional, time interval for which statistics should be returned, possible values are
         :data:`~data.model.common_stat.ALLOWED_STATISTICS_RANGE`, defaults to ``all_time``
     :type range: ``str``
     :statuscode 200: Successful query, you have data!
-    :statuscode 204: Statistics for the user haven't been calculated, empty response will be returned
+    :statuscode 204: Statistics haven't been calculated, empty response will be returned
     :statuscode 400: Bad request, check ``response['error']`` for more details
-    :statuscode 404: User not found
     :resheader Content-Type: *application/json*
 
     """

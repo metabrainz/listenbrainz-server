@@ -111,6 +111,8 @@ export default function Layout({
         closeOnClick
         rtl={false}
         pauseOnHover
+        // Colours follow the page theme via CSS (theme.scss), so toasts that
+        // are already open switch with the page instead of keeping old colours.
         theme="light"
         enableMultiContainer
       />

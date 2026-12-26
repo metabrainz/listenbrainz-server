@@ -10,14 +10,15 @@ import requests_mock
 from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
+from listenbrainz.db import listens as listens_db
 import listenbrainz.db.user_relationship as db_user_relationship
 from data.model.external_service import ExternalServiceType
-from listenbrainz.listenstore.timescale_utils import delete_listens
+from listenbrainz.listenstore.utils import delete_listens
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
-from listenbrainz.webserver import timescale_connection
+from listenbrainz.webserver import redis_connection, listenstore_connection
 from listenbrainz.webserver.listens_cache import _get_listens_cache_key
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, DEFAULT_ITEMS_PER_GET, MAX_STRING_SIZE
 import listenbrainz.db.external_service_oauth as db_oauth
 from listenbrainz.webserver.views.playlist_api import PLAYLIST_EXTENSION_URI, PlaylistAPIXMLError
 
@@ -43,22 +44,11 @@ class APITestCase(ListenAPIIntegrationTestCase):
         with open(self.path_to_data_file('top_recording_db_data_for_api_test.json'), 'r') as f:
             top_recordings = json.loads(f.read())
 
-        with self.ts_conn.connection.cursor() as curs:
+        with self.listens_conn.connection.cursor() as curs:
             curs.execute("DROP TABLE IF EXISTS similarity.artist")
             curs.execute("CREATE TABLE similarity.artist (mbid0 uuid, mbid1 uuid, score integer)")
             query = "INSERT INTO similarity.artist (mbid0, mbid1, score) VALUES %s"
             execute_values(curs, query, similar_artists, template=None)
-
-            curs.execute("DROP TABLE IF EXISTS mapping.mb_artist_metadata_cache")
-            curs.execute("""CREATE TABLE mapping.mb_artist_metadata_cache (
-                                            dirty boolean,
-                                            last_updated timestamp with time zone default now(),
-                                            artist_mbid uuid,
-                                            artist_data jsonb,
-                                            tag_data jsonb,
-                                            release_group_data jsonb)""")
-            query = "INSERT INTO mapping.mb_artist_metadata_cache (dirty, artist_mbid, artist_data, tag_data, release_group_data) VALUES %s"
-            execute_values(curs, query, artist_cache, template=None)
 
             curs.execute("DROP TABLE IF EXISTS popularity.top_recording")
             curs.execute("""CREATE TABLE popularity.top_recording (artist_mbid uuid, recording_mbid uuid,
@@ -70,7 +60,20 @@ class APITestCase(ListenAPIIntegrationTestCase):
             curs.execute("""CREATE TABLE popularity.mlhd_top_recording (artist_mbid uuid, recording_mbid uuid,
                                          total_listen_count integer, total_user_count integer)""")
 
-            self.ts_conn.connection.commit()
+            self.listens_conn.connection.commit()
+
+        with self.listens_conn.connection.cursor() as curs:
+            curs.execute("DROP TABLE IF EXISTS mapping.mb_artist_metadata_cache")
+            curs.execute("""CREATE TABLE mapping.mb_artist_metadata_cache (
+                                            dirty boolean,
+                                            last_updated timestamp with time zone default now(),
+                                            artist_mbid uuid,
+                                            artist_data jsonb,
+                                            tag_data jsonb,
+                                            release_group_data jsonb)""")
+            query = "INSERT INTO mapping.mb_artist_metadata_cache (dirty, artist_mbid, artist_data, tag_data, release_group_data) VALUES %s"
+            execute_values(curs, query, artist_cache, template=None)
+            self.listens_conn.connection.commit()
 
     def test_get_listens_invalid_count(self):
         """If the count argument is negative, the API should raise HTTP 400"""
@@ -87,8 +90,15 @@ class APITestCase(ListenAPIIntegrationTestCase):
             url, query_string={'max_ts': '1400000000', 'min_ts': '1500000000'})
         self.assert400(response)
 
-    @patch("listenbrainz.webserver.timescale_connection._ts", None)
-    def test_get_listens_ts_unavailable(self):
+    def test_get_listens_ts_out_of_range(self):
+        """A timestamp too large for the platform should give HTTP 400, not 500"""
+        url = self.custom_url_for('api_v1.get_listens',
+                                  user_name=self.user['musicbrainz_id'])
+        response = self.client.get(url, query_string={'max_ts': '99999999999999999999'})
+        self.assert400(response)
+
+    @patch("listenbrainz.webserver.listenstore_connection.store", None)
+    def test_get_listens_store_unavailable(self):
         """Check that an error message is returned if the listenstore is unavailable"""
         url = self.custom_url_for('api_v1.get_listens',
                                   user_name=self.user['musicbrainz_id'])
@@ -116,7 +126,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
         # send a listen
         ts = int(time.time())
         payload['payload'][0]['listened_at'] = ts
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
@@ -212,7 +222,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
         user = db_user.get_or_create(self.db_conn, 1, 'test_order')
         for i in range(3):
             payload['payload'][0]['listened_at'] = ts + (100 * i)
-            response = self.send_data(payload, user, recalculate=True)
+            response = self.send_data(payload, user, wait_for_writer=True)
             self.assert200(response)
             self.assertEqual(response.json['status'], 'ok')
 
@@ -264,6 +274,22 @@ class APITestCase(ListenAPIIntegrationTestCase):
             self.assert400(response)
             self.assertEqual('The payload in the JSON document should be'
                              ' a list of listens.', response.json['error'])
+
+    def test_submit_listens_rejects_top_level_recording_msid(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            data = json.load(f)
+
+        for listen_type in ('single', 'import'):
+            for recording_msid in ('03dcc65c-0e01-4f25-aa1f-0f469d10e2ad', 'not-a-uuid'):
+                with self.subTest(listen_type=listen_type, recording_msid=recording_msid):
+                    data['listen_type'] = listen_type
+                    data['payload'][0]['recording_msid'] = recording_msid
+                    response = self.send_data(data)
+                    self.assert400(response)
+                    self.assertEqual(
+                        response.json['error'],
+                        'JSON document may only contain listened_at and track_metadata top level keys',
+                    )
 
     def test_top_level_json_is_not_dict(self):
         for data in (1, False, None, [2, 3], "foobar"):
@@ -569,7 +595,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
         payload['payload'][0]['track_metadata']['release_name'] = '   '
         ts = int(time.time())
         payload['payload'][0]['listened_at'] = ts
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
 
         url = self.custom_url_for('api_v1.get_listens',
@@ -642,6 +668,99 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
 
+    def test_metadata_field_within_max_length(self):
+        """ Test for valid submission in which track_name, artist_name and release_name are
+            just under or exactly MAX_STRING_SIZE bytes long
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        response = self.send_data(payload)
+        self.assert200(response)
+
+        for size in (MAX_STRING_SIZE - 1, MAX_STRING_SIZE):
+            for key in ('track_name', 'artist_name', 'release_name'):
+                payload['payload'][0]['track_metadata'][key] = 'a' * size
+            response = self.send_data(payload)
+            self.assert200(response)
+            self.assertEqual(response.json['status'], 'ok')
+
+    def test_too_long_metadata_field(self):
+        """ Test for invalid submission in which track_name, artist_name or release_name is
+            longer than MAX_STRING_SIZE bytes
+        """
+        for key in ('track_name', 'artist_name', 'release_name'):
+            with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+                payload = json.load(f)
+            payload['payload'][0]['track_metadata'][key] = 'a' * (MAX_STRING_SIZE + 1)
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual(response.json['code'], 400)
+            self.assertEqual(response.json['error'], f"field track_metadata.{key} is too long, must be at most "
+                                                     f"{MAX_STRING_SIZE} bytes.")
+
+    def test_too_long_metadata_field_multibyte(self):
+        """ Test for invalid submission in which a metadata field has fewer than MAX_STRING_SIZE
+            characters but is longer than MAX_STRING_SIZE bytes when encoded as UTF-8
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        # U+266B is 3 bytes in UTF-8
+        track_name = '\u266b' * (MAX_STRING_SIZE // 3 + 1)
+        self.assertLess(len(track_name), MAX_STRING_SIZE)
+        self.assertGreater(len(track_name.encode('utf-8')), MAX_STRING_SIZE)
+        payload['payload'][0]['track_metadata']['track_name'] = track_name
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual(response.json['error'], f"field track_metadata.track_name is too long, must be at most "
+                                                 f"{MAX_STRING_SIZE} bytes.")
+
+    def test_track_number_within_max_length(self):
+        """ Test for valid submission in which additional_info.track_number is exactly MAX_STRING_SIZE bytes
+            long when stored
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+        track_number = '1' * MAX_STRING_SIZE
+        payload['payload'][0]['listened_at'] = int(time.time())
+        payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+        response = self.send_data(payload, wait_for_writer=True)
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
+        response = self.wait_for_query_to_have_items(url, 1, query_string={'count': '1'})
+        listen = response.json['payload']['listens'][0]
+        self.assertEqual(listen['track_metadata']['additional_info']['track_number'], track_number)
+        self.assertTrue(is_valid_uuid(listen['recording_msid']))
+
+    def test_too_long_track_number(self):
+        """ Test for invalid submission in which additional_info.track_number is longer than MAX_STRING_SIZE
+            bytes when stored
+        """
+        error = f"field track_metadata.additional_info.track_number is too long, must be at most " \
+                f"{MAX_STRING_SIZE} bytes."
+        # a non-string track_number is stored as str(track_number), so its length is checked in that form
+        for track_number in ('1' * (MAX_STRING_SIZE + 1), ['1' * (MAX_STRING_SIZE - 2)]):
+            with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+                payload = json.load(f)
+            payload['payload'][0]['track_metadata']['additional_info'] = {'track_number': track_number}
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual(response.json['code'], 400)
+            self.assertEqual(response.json['error'], error)
+
+    def test_invalid_tags_shape(self):
+        with open(self.path_to_data_file('valid_playing_now.json'), 'r') as f:
+            payload = json.load(f)
+
+        for tags in (None, 'rock', {'tag': 'rock'}, [1], [['rock']]):
+            with self.subTest(tags=tags):
+                payload['payload'][0]['track_metadata']['additional_info'] = {'tags': tags}
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertIn('track_metadata.additional_info.tags', response.json['error'])
+
     def test_missing_track_metadata(self):
         """ Test for invalid submission in which a listen does not contain track_metadata field """
         with open(self.path_to_data_file('invalid_listen_missing_track_metadata.json'), 'r') as f:
@@ -657,6 +776,36 @@ class APITestCase(ListenAPIIntegrationTestCase):
         response = self.send_data(payload)
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
+
+    def test_invalid_additional_info(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        for additional_info in (None, [], "invalid", 1):
+            with self.subTest(additional_info=additional_info):
+                payload['payload'][0]['track_metadata']['additional_info'] = additional_info
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertEqual(response.json['error'], "track_metadata.additional_info must be an object.")
+
+    def test_non_object_listen(self):
+        for listen_type in ('single', 'import', 'playing_now'):
+            for listen in (1, 'track', ['track']):
+                with self.subTest(listen_type=listen_type, listen=listen):
+                    response = self.send_data({'listen_type': listen_type, 'payload': [listen]})
+                    self.assert400(response)
+                    self.assertEqual(response.json['error'], 'Listen must be an object.')
+
+    def test_non_object_track_metadata(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        for track_metadata in ([], 'track', 1):
+            with self.subTest(track_metadata=track_metadata):
+                payload['payload'][0]['track_metadata'] = track_metadata
+                response = self.send_data(payload)
+                self.assert400(response)
+                self.assertEqual(response.json['error'], 'track_metadata must be an object.')
 
     def test_nan_in_json(self):
         """ Test for invalid submission in which a listen has null listened_at field """
@@ -713,6 +862,20 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual('JSON document should not contain both duration and duration_ms.',
                          response.json['error'])
 
+    def test_multi_duration_played(self):
+        """ Test for duration_played and duration_played_ms both given """
+        with open(self.path_to_data_file('multi_duration.json'), 'r') as f:
+            payload = json.load(f)
+        payload["payload"][0]["track_metadata"]["additional_info"] = {
+            "duration_played": 120,
+            "duration_played_ms": 120000,
+        }
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual('JSON document should not contain both duration_played and duration_played_ms.',
+                         response.json['error'])
+
     def test_invalid_duration(self):
         """ Test for error on invalid duration """
         with open(self.path_to_data_file('invalid_duration.json'), 'r') as f:
@@ -737,6 +900,50 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual('Value for duration_ms is too large, max permitted value is 2073600000',
                          response.json['error'])
 
+        del payload["payload"][0]["track_metadata"]["additional_info"]["duration_ms"]
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"] = 5345029000
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual('Value for duration_played is too large, max permitted value is 2073600',
+                         response.json['error'])
+
+        del payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"]
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played_ms"] = 53450290000
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual('Value for duration_played_ms is too large, max permitted value is 2073600000',
+                         response.json['error'])
+
+        del payload["payload"][0]["track_metadata"]["additional_info"]["duration_played_ms"]
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"] = -10
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual('Value for duration_played is invalid, should be a positive integer.',
+                         response.json['error'])
+
+        del payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"]
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played_ms"] = -1000
+        response = self.send_data(payload)
+        self.assert400(response)
+        self.assertEqual(response.json['code'], 400)
+        self.assertEqual('Value for duration_played_ms is invalid, should be a positive integer.',
+                         response.json['error'])
+
+    def test_infinite_duration(self):
+        """ An infinite duration such as "inf" or "1e400" should give HTTP 400, not 500 """
+        with open(self.path_to_data_file('valid_duration.json'), 'r') as f:
+            payload = json.load(f)
+        payload["payload"][0]["track_metadata"]["additional_info"].pop("duration_ms", None)
+        for duration in ["inf", "1e400"]:
+            payload["payload"][0]["track_metadata"]["additional_info"]["duration"] = duration
+            response = self.send_data(payload)
+            self.assert400(response)
+            self.assertEqual('Value for duration is invalid, should be a positive integer.',
+                             response.json['error'])
+
     def test_valid_duration(self):
         """ Test for valid submission in which a listen contains a valid duration_ms field
             in additional_info
@@ -747,13 +954,24 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"] = 180
+        response = self.send_data(payload)
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
+        del payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"]
+        payload["payload"][0]["track_metadata"]["additional_info"]["duration_played_ms"] = 180000
+        response = self.send_data(payload)
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
     def test_string_duration_conversion(self):
         """Test that api converts string durations to integer if possible (but users are discouraged from doing this)"""
         with open(self.path_to_data_file('valid_duration.json'), 'r') as f:
             payload = json.load(f)
         payload["payload"][0]["track_metadata"]["additional_info"]["duration_ms"] = "300000"
 
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
@@ -779,7 +997,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
             payload = json.load(f)
 
         payload['payload'][0]['listened_at'] = 1280258690
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
@@ -829,7 +1047,8 @@ class APITestCase(ListenAPIIntegrationTestCase):
         """ Test mbid fields with [], "", null values are dropped without error """
         with open(self.path_to_data_file('invalid_mbid_listens.json'), 'r') as f:
             payload = json.load(f)
-        response = self.send_data(payload, recalculate=True)
+        payload['payload'][1]['track_metadata']['additional_info']['artist_mbids'].extend([False, 0])
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json['status'], 'ok')
 
@@ -846,6 +1065,19 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertNotIn("release_mbid", additional_info)
         self.assertNotIn("work_mbids", additional_info)
         self.assertEqual("2cfad207-3f55-4aec-8120-86cf66e34d59", additional_info["release_group_mbid"])
+
+    def test_invalid_mbid_array_shape(self):
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        mbid = 'ac4f356f-23e5-40ab-990e-da7e34b65d6e'
+        for key in ('artist_mbids', 'work_mbids'):
+            for value in (mbid, {mbid: 'example'}, [1]):
+                with self.subTest(key=key, value=value):
+                    payload['payload'][0]['track_metadata']['additional_info'] = {key: value}
+                    response = self.send_data(payload)
+                    self.assert400(response)
+                    self.assertIn(key, response.json['error'])
 
     def test_similar_users(self):
 
@@ -877,6 +1109,21 @@ class APITestCase(ListenAPIIntegrationTestCase):
         data = json.loads(response.data)['payload']
         self.assertEqual(data['user_name'], self.user2['musicbrainz_id'])
         self.assertEqual(data['similarity'], .123)
+
+    def test_similar_to_user_missing_similarity(self):
+        """An existing user absent from a nonempty similarity list returns 204."""
+        with self.db_conn.connection.cursor() as curs:
+            data = {self.user2['id']: 0.123}
+            curs.execute("""INSERT INTO recommendation.similar_user VALUES (%s, %s)""",
+                         (self.user['id'], json.dumps(data)))
+        self.db_conn.commit()
+
+        # Fetch similarity for a third user for which there is no data
+        response = self.client.get(self.custom_url_for(
+            'api_v1.get_similar_to_user', user_name=self.user['musicbrainz_id'],
+            other_user_name=self.followed_user['musicbrainz_id']))
+
+        self.assertStatus(response, 204)
 
     def test_latest_import(self):
         """ Test for api.latest_import """
@@ -1016,7 +1263,8 @@ class APITestCase(ListenAPIIntegrationTestCase):
             "token_type": "Bearer",
             "metabrainz_user_id": 123,
             "scope": "profile",
-            "sub": "lucifer",
+            "sub": 123,
+            "username": "lucifer",
             "issued_by": "https://metabrainz.org/",
             "expires_at": int(datetime(2023, 1, 2).timestamp()),
             "issued_at": int(datetime(2023, 1, 1).timestamp()),
@@ -1036,7 +1284,8 @@ class APITestCase(ListenAPIIntegrationTestCase):
             "token_type": "Bearer",
             "metabrainz_user_id": 123,
             "scope": "profile",
-            "sub": "lucifer",
+            "sub": 123,
+            "username": "lucifer",
             "issued_by": "https://metabrainz.org/",
             "expires_at": int((datetime.now() + timedelta(hours=1)).timestamp()),
             "issued_at": int(datetime.now().timestamp()),
@@ -1049,6 +1298,61 @@ class APITestCase(ListenAPIIntegrationTestCase):
         )
         self.assert401(response)
         self.assertEqual(response.json["error"], "Insufficient scope.")
+
+    @requests_mock.Mocker()
+    def test_oauth_valid_access_token(self, mock_requests):
+        """Test that a valid MetaBrainz access token authenticates the user.
+
+        The introspection response puts the numeric MetaBrainz account id in
+        "sub" and the MusicBrainz username in "username", so the user lookup has
+        to use the latter.
+        """
+        with open(self.path_to_data_file('valid_single.json'), 'r') as f:
+            payload = json.load(f)
+
+        mock_requests.post(self.app.config["OAUTH_INTROSPECTION_URL"], json={
+            "active": True,
+            "client_id": "abc",
+            "token_type": "Bearer",
+            "metabrainz_user_id": 123,
+            "scope": "profile listenbrainz:submit-listens",
+            "sub": 123,
+            "username": self.user["musicbrainz_id"],
+            "issued_by": "https://metabrainz.org/",
+            "expires_at": int((datetime.now() + timedelta(hours=1)).timestamp()),
+            "issued_at": int(datetime.now().timestamp()),
+        })
+        response = self.client.post(
+            self.custom_url_for('api_v1.submit_listen'),
+            data=json.dumps(payload),
+            headers={'Authorization': 'Bearer meba_123'},
+            content_type='application/json'
+        )
+        self.assert200(response)
+        self.assertEqual(response.json['status'], 'ok')
+
+    @requests_mock.Mocker()
+    def test_oauth_client_credentials_token(self, mock_requests):
+        """Client-credentials tokens have no username and cannot authenticate a user."""
+        mock_requests.post(self.app.config["OAUTH_INTROSPECTION_URL"], json={
+            "active": True,
+            "client_id": "abc",
+            "token_type": "Bearer",
+            "scope": "",
+            "sub": "-1",
+            "issued_by": "https://metabrainz.org/",
+            "expires_at": int((datetime.now() + timedelta(hours=1)).timestamp()),
+            "issued_at": int(datetime.now().timestamp()),
+        })
+        # This endpoint does not require a scope, so authentication must reject
+        # the missing user identity itself.
+        response = self.client.post(
+            self.custom_url_for('api_v1.delete_listen'),
+            json={"listened_at": 1, "recording_msid": "d23f4719-9212-49f0-ad08-ddbfbfc50d6f"},
+            headers={'Authorization': 'Bearer meba_123'},
+        )
+        self.assert401(response)
+        self.assertEqual(response.json["error"], "Invalid authorization token.")
 
     def test_get_playing_now(self):
         """ Test for valid submission and retrieval of listen_type 'playing_now'
@@ -1481,12 +1785,23 @@ class APITestCase(ListenAPIIntegrationTestCase):
 
 class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
 
+    def wait_for_writer(self):
+        # The writer updates recent listens after committing the insert and invalidating caches.
+        # Polling the API before then can cache an empty result after that invalidation.
+        for _ in range(20):
+            if any(listen.user_id == self.user["id"]
+                   and listen.ts_since_epoch == self.test_listen["listened_at"]
+                   for listen in redis_connection._redis.get_recent_listens()):
+                return
+            time.sleep(0.5)
+        self.fail("The writer did not finish processing the cache test listen within 10 seconds")
+
     def setUp(self):
         super(ListenAPICachingTestCase, self).setUp()
         patcher = patch.object(
-            timescale_connection._ts,
+            listenstore_connection.store,
             "fetch_listens",
-            wraps=timescale_connection._ts.fetch_listens
+            wraps=listenstore_connection.store.fetch_listens
         )
         self.mock_fetch_listens = patcher.start()
         self.addCleanup(patcher.stop)
@@ -1528,16 +1843,7 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
         )
         self.assert200(response)
 
-        attempts = 0
-        while attempts < 10:
-            result = self.ts_conn.execute(
-                text("select exists(select 1 from listen where user_id = :user_id)"),
-                {"user_id": self.user["id"]}
-            ).first()
-            if result[0]:
-                break
-            time.sleep(1)
-            attempts += 1
+        self.wait_for_writer()
 
         self.assertEqual(cache.smembers(user_cache_key), set())
         self.assertEqual(cache.get(listens_key), None)
@@ -1579,6 +1885,7 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
             content_type='application/json'
         )
         self.assert200(response)
+        self.wait_for_writer()
 
         url = self.custom_url_for('api_v1.get_listens', user_name=self.user["musicbrainz_id"])
         response = self.wait_for_query_to_have_items(url, num_items=1)
@@ -1593,7 +1900,7 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
             self.custom_url_for('api_v1.delete_listen'),
             data=json.dumps({
                 'listened_at': listen['listened_at'],
-                'recording_msid': listen['track_metadata']['additional_info']['recording_msid']
+                'recording_msid': listen['recording_msid']
             }),
             headers={"Authorization": f"Token {self.user['auth_token']}"},
             content_type='application/json'
@@ -1604,8 +1911,18 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(cache.get(listens_key), None)
 
         delete_listens()
+        with listens_db.engine.connect() as connection:
+            self.assertEqual(connection.execute(text(
+                "SELECT count(*) FROM listen WHERE user_id = :user_id"
+            ), {"user_id": self.user["id"]}).scalar(), 0)
+            self.assertEqual(connection.execute(text(
+                "SELECT status FROM listen_delete_metadata WHERE user_id = :user_id"
+            ), {"user_id": self.user["id"]}).scalar(), "complete")
+        self.mock_fetch_listens.reset_mock()
         response = self.client.get(url)
         self.assert200(response)
+        # Cache invalidation forces a fresh fetch from the listens DB, where the listen is deleted.
+        self.mock_fetch_listens.assert_called_once()
         self.assertEqual(response.json["payload"]["listens"], [])
 
     def test_get_listens_caching_manual_mapping(self):
@@ -1616,6 +1933,7 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
             content_type='application/json'
         )
         self.assert200(response)
+        self.wait_for_writer()
 
         url = self.custom_url_for('api_v1.get_listens', user_name=self.user["musicbrainz_id"])
         response = self.wait_for_query_to_have_items(url, num_items=1)
@@ -1630,7 +1948,7 @@ class ListenAPICachingTestCase(ListenAPIIntegrationTestCase):
             self.custom_url_for("metadata.submit_manual_mapping"),
             headers={"Authorization": f"Token {self.user['auth_token']}"},
             json={
-                "recording_msid": response.json["payload"]["listens"][0]["track_metadata"]["additional_info"]["recording_msid"],
+                "recording_msid": response.json["payload"]["listens"][0]["recording_msid"],
                 "recording_mbid": recording_mbid,
             },
         )

@@ -26,17 +26,17 @@ digraph G {
     "Listens" -> "Incoming"    [ltail="cluster_submit"];
 
 
-    "MessyBrainz" -> "Timescale Writer" [label="MSIDs"];
-    "Database"    -> "Timescale Writer" [label="Unique Listens"];
+    "MessyBrainz" -> "Listen Writer" [label="MSIDs"];
+    "Database"    -> "Listen Writer" [label="Unique Listens"];
 
-    "Timescale Writer" -> "MessyBrainz" [label="Metadata", constraint=false];
-    "Timescale Writer" -> "Database"    [label="Insert Listens", constraint=false];
+    "Listen Writer" -> "MessyBrainz" [label="Metadata", constraint=false];
+    "Listen Writer" -> "Database"    [label="Insert Listens", constraint=false];
 
 
-    "Incoming" -> "Timescale Writer";
+    "Incoming" -> "Listen Writer";
     "Incoming" -> "MessyBrainz" [style="invis", constraint=false];
     "MessyBrainz" -> "Database" [style="invis", constraint=false];
 
-    "Timescale Writer" -> "Unique";
+    "Listen Writer" -> "Unique";
 
 }

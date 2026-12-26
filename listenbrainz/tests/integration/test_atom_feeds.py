@@ -2,9 +2,11 @@ from datetime import datetime
 import json
 import time
 from uuid import UUID
+from unittest import mock
 from listenbrainz.db import couchdb
 from listenbrainz.db.model.playlist import PLAYLIST_EXTENSION_URI, PLAYLIST_URI_PREFIX
 from listenbrainz.tests.integration import ListenAPIIntegrationTestCase
+from listenbrainz.webserver.views.atom import RECOMMENDATION_TYPES
 from lxml import etree
 from listenbrainz.db import fresh_releases as db_fresh
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
@@ -112,6 +114,28 @@ class AtomFeedsTestCase(ListenAPIIntegrationTestCase):
         response = self.client.get(stats_url, query_string={"count": "-1"})
         self.assert400(response)
 
+    def test_get_cover_art_custom_stats_custom_name(self):
+        """
+        custom_name selects the artwork. It used to be read under a
+        misspelled key, so every request silently fell back to the default
+        and an unknown name was never rejected.
+        """
+        url = self.custom_url_for(
+            "atom.get_cover_art_custom_stats", user_name=self.user["musicbrainz_id"]
+        )
+
+        response = self.client.get(url, query_string={"custom_name": "not-a-style"})
+        self.assert400(response)
+
+        response = self.client.get(
+            url, query_string={"custom_name": "lps-on-the-floor"}
+        )
+        self.assertNotEqual(400, response.status_code)
+        if response.status_code == 200:
+            body = response.get_data(as_text=True)
+            self.assertIn("lps-on-the-floor", body)
+            self.assertNotIn("designer-top-5", body)
+
     def test_get_listens_feed_elements(self):
         """
         Check server sends valid listens feed.
@@ -121,7 +145,7 @@ class AtomFeedsTestCase(ListenAPIIntegrationTestCase):
 
         ts = int(time.time())
         payload["payload"][0]["listened_at"] = ts
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json["status"], "ok")
 
@@ -165,14 +189,14 @@ class AtomFeedsTestCase(ListenAPIIntegrationTestCase):
         # First listen
         ts1 = int(time.time()) - 100
         payload["payload"][0]["listened_at"] = ts1
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json["status"], "ok")
 
         # Second listen
         ts2 = int(time.time()) - 50
         payload["payload"][0]["listened_at"] = ts2
-        response = self.send_data(payload, recalculate=True)
+        response = self.send_data(payload, wait_for_writer=True)
         self.assert200(response)
         self.assertEqual(response.json["status"], "ok")
 
@@ -370,3 +394,34 @@ class AtomFeedsTestCase(ListenAPIIntegrationTestCase):
         if feedId is None:
             self.fail("No id element found in feed")
         self.assertEqual(feedId.text, _path)
+
+
+    def test_get_recommendation_reloaded_playlist_none_204(self):
+        """
+        If the recommendation playlist disappears between the initial lookup and
+        the reload via get_by_mbid (e.g. deleted mid-request), the endpoint must
+        return 204 instead of crashing on a None playlist.
+        """
+        fake_playlist = mock.Mock()
+        fake_playlist.mbid = "d1ff1c17-0000-0000-0000-000000000000"
+        fake_playlist.additional_metadata = {
+            "algorithm_metadata": {"source_patch": RECOMMENDATION_TYPES[0]}
+        }
+
+        with mock.patch(
+            "listenbrainz.webserver.views.atom.db_playlist"
+            ".get_recommendation_playlists_for_user",
+            return_value=[fake_playlist],
+        ), mock.patch(
+            "listenbrainz.webserver.views.atom.db_playlist.get_by_mbid",
+            return_value=None,
+        ):
+            response = self.client.get(
+                self.custom_url_for(
+                    "atom.get_recommendation",
+                    user_name=self.user["musicbrainz_id"],
+                ),
+                query_string={"recommendation_type": RECOMMENDATION_TYPES[0]},
+            )
+
+        self.assertEqual(204, response.status_code)

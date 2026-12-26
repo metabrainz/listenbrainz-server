@@ -71,47 +71,15 @@ MB_DATABASE_URI = ""
 {{end}}
 
 
-# Use a key 'listenstore_up' in consul (json boolean true or false) to decide if we connect to timescale.
-# If we set SQLALCHEMY_TIMESCALE_URI to an empty string, then the @api_listenstore_needed and @web_listenstore_needed
-# decorators will prevent the webserver from accessing the timescale database
-{{- /* This needs to use key/printf again here instead of our pre-defined template at the top of the file as you cannot
-     call a template in an if statement or variable declaration */}}
-{{- $listenstore_up := (key (printf "docker-server-configs/LB/config.%s.json/listenstore_up" (env "DEPLOY_ENV"))) }}
-{{- if $listenstore_up | parseBool}}
-    {{- if service "timescale-listenbrainz"}}
-    {{with index (service "timescale-listenbrainz") 0}}
-SQLALCHEMY_TIMESCALE_URI = """postgresql://{{template "KEY" "timescale_lb_user"}}:{{template "KEY" "timescale_lb_password"}}@{{.Address}}:{{.Port}}/{{template "KEY" "timescale_db_name"}}"""
-TIMESCALE_ADMIN_URI = """postgresql://postgres:{{template "KEY" "timescale_admin_password"}}@{{.Address}}:{{.Port}}/postgres"""
-TIMESCALE_ADMIN_LB_URI = """postgresql://postgres:{{template "KEY" "timescale_admin_password"}}@{{.Address}}:{{.Port}}/{{template "KEY" "timescale_db_name"}}"""
-    {{end}}
-    {{else}}
-SQLALCHEMY_TIMESCALE_URI = "SERVICEDOESNOTEXIST_timescale-listenbrainz"
-TIMESCALE_ADMIN_URI = "SERVICEDOESNOTEXIST_timescale-listenbrainz"
-TIMESCALE_ADMIN_LB_URI = "SERVICEDOESNOTEXIST_timescale-listenbrainz"
-    {{end}}
-    {{- if service "pgbouncer-listenbrainz"}}
-    {{with index (service "pgbouncer-listenbrainz") 0}}
-SQLALCHEMY_TIMESCALE_PGBOUNCER_URI = """postgresql://{{template "KEY" "timescale_lb_user"}}:{{template "KEY" "timescale_lb_password"}}@{{.Address}}:{{.Port}}/{{template "KEY" "timescale_db_name"}}"""
-# for use in playlists admin view
-SQLALCHEMY_BINDS = {
-   'timescale': SQLALCHEMY_TIMESCALE_PGBOUNCER_URI
-}
-    {{end}}
-    {{else}}
-SQLALCHEMY_TIMESCALE_PGBOUNCER_URI = "SERVICEDOESNOTEXIST_pgbouncer-listenbrainz"
-SQLALCHEMY_BINDS = {}
-    {{end}}
-{{else}}
-SQLALCHEMY_TIMESCALE_URI = ""
-TIMESCALE_ADMIN_URI=""
-TIMESCALE_ADMIN_LB_URI=""
-SQLALCHEMY_TIMESCALE_PGBOUNCER_URI = ""
-SQLALCHEMY_BINDS = {}
-{{end}}
+# Use a key 'listenstore_up' in consul (json boolean true or false) to decide if the webserver reads and writes
+# listens. If false, the @api_listenstore_needed and @web_listenstore_needed decorators turn requests that need
+# the listenstore away, e.g. during listens database maintenance.
+LISTENSTORE_UP = {{template "KEY_JSON" "listenstore_up"}}
 
 
-# New listens database (plain postgres, listens partitioned by user_id). During migration, new
-# listens and deletes are mirrored here while Timescale remains the read store.
+# Listens database (plain postgres, listens partitioned by user_id).
+# SQLALCHEMY_LISTENS_URI connects directly, for long running jobs like dumps (see bypass_pgbouncer
+# in create_app) and admin commands. Everything else uses SQLALCHEMY_LISTENS_PGBOUNCER_URI.
 {{if service "listenbrainz-user-listenstore"}}
 {{with index (service "listenbrainz-user-listenstore") 0}}
 SQLALCHEMY_LISTENS_URI = """postgresql://{{template "KEY" "listens_db_user"}}:{{template "KEY" "listens_db_password"}}@{{.Address}}:{{.Port}}/{{template "KEY" "listens_db_name"}}"""
@@ -120,6 +88,14 @@ LISTENS_ADMIN_URI = """postgresql://postgres:{{template "KEY" "listens_admin_pas
 {{else}}
 SQLALCHEMY_LISTENS_URI = "SERVICEDOESNOTEXIST_listenbrainz-user-listenstore"
 LISTENS_ADMIN_URI = "SERVICEDOESNOTEXIST_listenbrainz-user-listenstore"
+{{end}}
+
+{{if service "pgbouncer-listenbrainz-user-listenstore"}}
+{{with index (service "pgbouncer-listenbrainz-user-listenstore") 0}}
+SQLALCHEMY_LISTENS_PGBOUNCER_URI = """postgresql://{{template "KEY" "listens_db_user"}}:{{template "KEY" "listens_db_password"}}@{{.Address}}:{{.Port}}/{{template "KEY" "listens_db_name"}}"""
+{{end}}
+{{else}}
+SQLALCHEMY_LISTENS_PGBOUNCER_URI = SQLALCHEMY_LISTENS_URI
 {{end}}
 
 
@@ -137,8 +113,8 @@ MBID_MAPPING_DATABASE_URI = ""
 # pgbouncer max_client_conn and postgres max_connections for the target host.
 DB_POOL_SIZE = {{template "KEY" "db_pool_size"}}
 DB_POOL_MAX_OVERFLOW = {{template "KEY" "db_pool_max_overflow"}}
-TIMESCALE_POOL_SIZE = {{template "KEY" "timescale_pool_size"}}
-TIMESCALE_POOL_MAX_OVERFLOW = {{template "KEY" "timescale_pool_max_overflow"}}
+LISTENS_POOL_SIZE = {{template "KEY" "listens_pool_size"}}
+LISTENS_POOL_MAX_OVERFLOW = {{template "KEY" "listens_pool_max_overflow"}}
 MEB_POOL_SIZE = {{template "KEY" "meb_pool_size"}}
 MEB_POOL_MAX_OVERFLOW = {{template "KEY" "meb_pool_max_overflow"}}
 
@@ -153,18 +129,15 @@ TYPESENSE_PORT = 80
 {{end}}
 TYPESENSE_API_KEY = '''{{template "KEY" "typesense_api_key"}}'''
 
-{{if service "couchdb-listenbrainz"}}
-{{with index (service "couchdb-listenbrainz") 0}}
-COUCHDB_HOST = "{{.Address}}"
-COUCHDB_PORT = {{.Port}}
-{{end}}
-{{else}}
-COUCHDB_HOST = "localhost"
-COUCHDB_PORT = 5984
-{{end}}
+COUCHDB_HOSTS = [
+{{- range service "couchdb-listenbrainz"}}
+    ("{{.Address}}", {{.Port}}),
+{{- end}}
+]
 COUCHDB_USER = "listenbrainz"
 COUCHDB_ADMIN_KEY = '''{{template "KEY" "couchdb_admin_key"}}'''
 COUCHDB_DATABASE_PREFIX = '''{{template "KEY_OPTIONAL" "couchdb_database_prefix"}}'''
+PREFER_CLICKHOUSE_STATS = {{template "KEY_JSON" "prefer_clickhouse_stats"}}
 
 {{if service "listenbrainz-redis"}}
 {{with index (service "listenbrainz-redis") 0}}
@@ -193,6 +166,7 @@ RABBITMQ_USERNAME = '''{{template "KEY" "rabbitmq_user"}}'''
 RABBITMQ_PASSWORD = '''{{template "KEY" "rabbitmq_pass"}}'''
 RABBITMQ_VHOST = '''{{template "KEY" "rabbitmq_vhost"}}'''
 MAXIMUM_RABBITMQ_CONNECTIONS = 20
+SYNAPSE_RABBITMQ_VHOST = '''{{template "KEY_OPTIONAL" "synapse_rabbitmq_vhost"}}'''
 
 
 INCOMING_EXCHANGE = '''{{template "KEY" "incoming_exchange"}}'''
@@ -208,6 +182,9 @@ SPARK_RESULT_EXCHANGE = '''{{template "KEY" "spark_result_exchange"}}'''
 SPARK_RESULT_QUEUE = '''{{template "KEY" "spark_result_queue"}}'''
 SPARK_REQUEST_EXCHANGE = '''{{template "KEY" "spark_request_exchange"}}'''
 SPARK_REQUEST_QUEUE = '''{{template "KEY" "spark_request_queue"}}'''
+
+CLICKHOUSE_RESULT_EXCHANGE = '''{{template "KEY" "clickhouse_result_exchange"}}'''
+CLICKHOUSE_RESULT_QUEUE = '''{{template "KEY" "clickhouse_result_queue"}}'''
 
 REJECTION_EXCHANGE = '''{{template "KEY" "rejection_exchange"}}'''
 REJECTION_QUEUE = '''{{template "KEY" "rejection_queue"}}'''
@@ -239,10 +216,6 @@ PLAYING_NOW_MAX_DURATION = 10 * 60
 # MAX file size to be allowed for file uploads, default is infinite
 # Size is in bytes
 MAX_CONTENT_LENGTH = 200 * 1024 * 1024 + 10  # 200MB plus some buffer
-
-# Specify the upload folder where user uploaded files for import will be stored
-# The path must be absolute path
-UPLOAD_FOLDER = '''{{template "KEY" "upload_folder"}}'''
 
 
 API_URL = '''{{template "KEY" "api_url"}}'''
@@ -332,14 +305,36 @@ LISTEN_DUMP_TEMP_DIR_ROOT = '''{{template "KEY" "listen_dump_temp_dir"}}'''
 # If set to True, reject listens from users who do not have an email
 REJECT_LISTENS_WITHOUT_USER_EMAIL = {{template "KEY_JSON" "reject_listens_without_email"}}
 
-# If set to True, do not allow new users without email to register and warn existing without email
-REJECT_NEW_USERS_WITHOUT_EMAIL = {{template "KEY_JSON" "reject_new_users_without_email"}}
-
-# base directory for user data exports
-USER_DATA_EXPORT_BASE_DIR = '''{{template "KEY" "user_data_export_base_dir"}}'''
+# Garage object storage, user data exports are stored here.
+GARAGE_ENDPOINT = "virtual-garage.service.consul:3900"
+GARAGE_ACCESS_KEY = '''{{template "KEY" "garage/access_key"}}'''
+GARAGE_SECRET_KEY = '''{{template "KEY" "garage/secret_key"}}'''
+GARAGE_SECURE = False
+GARAGE_REGION = "garage"
+GARAGE_USER_DATA_EXPORT_BUCKET = '''{{template "KEY" "garage/user_data_export_bucket"}}'''
+GARAGE_USER_DATA_IMPORT_BUCKET = '''{{template "KEY" "garage/user_data_import_bucket"}}'''
 
 # Navidrome configuration
 # Set to a base64 encoded key for encryption/decryption of passwords.
 NAVIDROME_ENCRYPTION_KEY = '''{{template "KEY" "navidrome/encryption_key"}}'''
 
 BACKGROUND_TASKS_SLEEP_TIME = 5
+
+# ClickHouse connection settings
+{{if service "clickhouse-listenbrainz"}}
+{{with index (service "clickhouse-listenbrainz") 0}}
+CLICKHOUSE_HOST = "{{.Address}}"
+CLICKHOUSE_PORT = {{.Port}}
+{{end}}
+{{else}}
+CLICKHOUSE_HOST = None
+CLICKHOUSE_PORT = None
+{{end}}
+CLICKHOUSE_DATABASE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_database" (env "DEPLOY_ENV")) "default" }}'''
+CLICKHOUSE_USERNAME = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_username" (env "DEPLOY_ENV")) "default" }}'''
+CLICKHOUSE_PASSWORD = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_password" (env "DEPLOY_ENV")) "" }}'''
+CLICKHOUSE_MAPPER_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapper_queue" (env "DEPLOY_ENV")) "clickhouse_mapper" }}'''
+CLICKHOUSE_MAPPED_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapped_queue" (env "DEPLOY_ENV")) "clickhouse_mapped" }}'''
+CLICKHOUSE_DELETE_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_delete_queue" (env "DEPLOY_ENV")) "clickhouse_deletes" }}'''
+CLICKHOUSE_BACKFILL_DATABASE_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_backfill_database_uri" (env "DEPLOY_ENV")) "" }}'''
+CLICKHOUSE_MAPPER_FUZZY = {{template "KEY_JSON" "prefer_clickhouse_stats"}}

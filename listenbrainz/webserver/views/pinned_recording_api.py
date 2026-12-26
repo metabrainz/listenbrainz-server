@@ -1,10 +1,11 @@
 import listenbrainz.db.user as db_user
 import listenbrainz.db.pinned_recording as db_pinned_rec
+from listenbrainz import synapse_client
 
 from flask import Blueprint, current_app, jsonify, request
 
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
-from listenbrainz.webserver import db_conn, ts_conn
+from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIInternalServerError, APINotFound, APIForbidden
 from brainzutils.ratelimit import ratelimit
@@ -73,6 +74,7 @@ def pin_recording_for_user():
         current_app.logger.error("Error while inserting pinned track record: {}".format(e))
         raise APIInternalServerError("Something went wrong. Please try again.")
 
+    synapse_client.publish_recording_pin(user, recording_to_pin_with_id)
     return jsonify({"pinned_recording": recording_to_pin_with_id.to_api()})
 
 
@@ -184,7 +186,7 @@ def get_pin_by_id(row_id):
     if pin.user_id not in user_map:
         raise APINotFound("Cannot find user for pin with row_id '%s'" % row_id)
 
-    pins_with_metadata = fetch_track_metadata_for_items(ts_conn, [pin])
+    pins_with_metadata = fetch_track_metadata_for_items(listens_conn, [pin])
     pin = pins_with_metadata[0] if pins_with_metadata else pin
 
     pin_data = pin.to_api()
@@ -260,7 +262,7 @@ def get_pins_for_user(user_name):
         current_app.logger.error("Error while retrieving pins for user: {}".format(e))
         raise APIInternalServerError("Something went wrong. Please try again.")
 
-    pinned_recordings = fetch_track_metadata_for_items(ts_conn, pinned_recordings)
+    pinned_recordings = fetch_track_metadata_for_items(listens_conn, pinned_recordings)
     pinned_recordings = [pin.to_api() for pin in pinned_recordings]
     total_count = db_pinned_rec.get_pin_count_for_user(db_conn, user_id=user["id"])
 
@@ -335,7 +337,7 @@ def get_pins_for_user_following(user_name):
     pinned_recordings = db_pinned_rec.get_pins_for_user_following(
         db_conn, user_id=user["id"], count=count, offset=offset
     )
-    pinned_recordings = fetch_track_metadata_for_items(ts_conn, pinned_recordings)
+    pinned_recordings = fetch_track_metadata_for_items(listens_conn, pinned_recordings)
     pinned_recordings = [pin.to_api() for pin in pinned_recordings]
 
     return jsonify(
@@ -391,7 +393,7 @@ def get_current_pin_for_user(user_name):
 
     pin = db_pinned_rec.get_current_pin_for_user(db_conn, user_id=user.id)
     if pin:
-        pin = fetch_track_metadata_for_items(ts_conn, [pin])[0].to_api()
+        pin = fetch_track_metadata_for_items(listens_conn, [pin])[0].to_api()
 
     return jsonify({
         "pinned_recording": pin,
@@ -440,12 +442,17 @@ def update_blurb_content_pinned_recording(row_id):
         log_raise_400("JSON document must contain blurb_content", data)
 
     try:
-        blurb_content = data["blurb_content"]
+        updated_pin = WritablePinnedRecording(
+            user_id=pin.user_id,
+            recording_msid=pin.recording_msid,
+            recording_mbid=pin.recording_mbid,
+            blurb_content=data["blurb_content"],
+        )
     except ValidationError as e:
         log_raise_400("Invalid JSON document submitted: %s" % str(e).replace("\n ", ":").replace("\n", " "), data)
 
     try:
-        status = db_pinned_rec.update_comment(db_conn, row_id, blurb_content)
+        status = db_pinned_rec.update_comment(db_conn, row_id, updated_pin.blurb_content)
     except Exception as e:
         current_app.logger.error("Error while inserting pinned track record: {}".format(e))
         raise APIInternalServerError("Something went wrong. Please try again.")

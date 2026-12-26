@@ -3,18 +3,18 @@ import listenbrainz.db.missing_musicbrainz_data as db_missing_musicbrainz_data
 import listenbrainz.db.user as db_user
 
 from data.model.user_missing_musicbrainz_data import UserMissingMusicBrainzDataJson
-from listenbrainz.db.testing import DatabaseTestCase, TimescaleTestCase
+from listenbrainz.db.testing import DatabaseTestCase, ListensDatabaseTestCase
 
 
-class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, TimescaleTestCase):
+class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
 
     def setUp(self):
         DatabaseTestCase.setUp(self)
-        TimescaleTestCase.setUp(self)
+        ListensDatabaseTestCase.setUp(self)
         self.user = db_user.get_or_create(self.db_conn, 1, 'vansika')
 
     def tearDown(self):
-        TimescaleTestCase.tearDown(self)
+        ListensDatabaseTestCase.tearDown(self)
         DatabaseTestCase.tearDown(self)
 
     def insert_test_data(self):
@@ -43,14 +43,14 @@ class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, TimescaleTestCase
         )
 
         result = db_missing_musicbrainz_data.get_user_missing_musicbrainz_data(
-            self.db_conn, self.ts_conn, user_id=self.user['id'], source='cf'
+            self.db_conn, self.listens_conn, user_id=self.user['id'], source='cf'
         )
         self.assertEqual(missing_musicbrainz_data, result[0])
 
     def test_get_user_missing_musicbrainz_data(self):
         data_inserted = self.insert_test_data()
         result = db_missing_musicbrainz_data.get_user_missing_musicbrainz_data(
-            self.db_conn, self.ts_conn, user_id=self.user['id'], source='cf'
+            self.db_conn, self.listens_conn, user_id=self.user['id'], source='cf'
         )
         self.assertEqual(data_inserted, result[0])
 
@@ -75,6 +75,6 @@ class MissingMusicbrainzDataDatabaseTestCase(DatabaseTestCase, TimescaleTestCase
         )
 
         result = db_missing_musicbrainz_data.get_user_missing_musicbrainz_data(
-            self.db_conn, self.ts_conn, user_id=self.user['id'], source='cf'
+            self.db_conn, self.listens_conn, user_id=self.user['id'], source='cf'
         )
         self.assertIsNone(result)
