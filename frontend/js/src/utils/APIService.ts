@@ -1785,9 +1785,12 @@ export default class APIService {
     "release-offset": number;
     "release-count": number;
     releases: Array<MusicBrainzRelease & WithMedia>;
-  }> => {
+  } | null> => {
     const url = `${this.MBBaseURI}/release?track=${trackMBID}&fmt=json`;
     const response = await this.fetchWithRetry(encodeURI(url));
+    if (response.status === 404) {
+      return null;
+    }
     await this.checkStatus(response);
     return response.json();
   };
