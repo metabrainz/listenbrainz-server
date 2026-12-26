@@ -266,17 +266,9 @@ class SpotifyImporter(ListensImporter):
             return len(listens)
 
         except ExternalServiceInvalidGrantError:
-            error_message = SPOTIFY_INVALID_GRANT_ERROR_MESSAGE
             listens_count = user["status"]["count"] if user["status"] else 0
-            self.service.update_status(
-                user['user_id'],
-                "Error",
-                listens_count,
-                error_message=error_message,
-                retry=False,
-                error_reason="invalid_grant",
-            )
-            self.notify_new_error(user, error_message, retry=False)
+            self.record_error(user, listens_count, SPOTIFY_INVALID_GRANT_ERROR_MESSAGE, retry=False,
+                              reason="token_revoked", error_reason="invalid_grant")
             # Since July 20th 2026, Spotify expires refresh tokens after 6 months
             # and returns invalid_grant when it has expired or been revoked.
             # See https://developer.spotify.com/blog/2026-06-18-refresh-token-expiration
@@ -285,8 +277,7 @@ class SpotifyImporter(ListensImporter):
         except ExternalServiceAPIError as e:
             # if it is an error from the Spotify API, show the error message to the user
             listens_count = user["status"]["count"] if user["status"] else 0
-            self.service.update_status(user['user_id'], "Error", listens_count, error_message=str(e))
-            self.notify_new_error(user, str(e), retry=True)
+            self.record_error(user, listens_count, str(e), retry=True, reason="service_error")
             raise ExternalServiceError("Could not refresh user token from spotify")
 
 

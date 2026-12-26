@@ -6,6 +6,7 @@ from data.model.external_service import ExternalServiceType
 from listenbrainz.listenstore.postgres_listenstore import REDIS_USER_LISTEN_COUNT
 from listenbrainz.db import user as db_user, listens as listens_db, listens_importer
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
+from listenbrainz import synapse_client
 from listenbrainz.background.registry import task
 
 
@@ -45,6 +46,12 @@ def delete_user_task(db_conn, listens_conn, task_row):
     delete_user(db_conn, task_row.user_id, task_row.created)
 
 
-@task("delete_listens", threads=2, max_attempts=DELETE_MAX_ATTEMPTS, timeout=timedelta(minutes=30))
+def delete_listens_failed(db_conn, task_row):
+    synapse_client.publish_listens_delete(task_row.user_id, task_row.id, "failed", reason="internal_error")
+
+
+@task("delete_listens", threads=2, max_attempts=DELETE_MAX_ATTEMPTS, timeout=timedelta(minutes=30),
+      on_failed=delete_listens_failed)
 def delete_listens_task(db_conn, listens_conn, task_row):
     delete_listens_history(db_conn, task_row.user_id, task_row.created)
+    synapse_client.publish_listens_delete(task_row.user_id, task_row.id, "completed")
