@@ -102,7 +102,8 @@ def delete(db_conn, feedback: Feedback):
 
 
 def update_feedback_recording_mbid_for_msid(db_conn, user_id: int, recording_msid: str, recording_mbid: str) -> int:
-    """ Updates recording_mbid on all feedback by the user that matches the given recording_msid.
+    """ Updates recording_mbid on all feedback by the user that matches the given recording_msid,
+        replacing any other feedback the user has for that recording_mbid.
 
         Args:
             db_conn: database connection
@@ -113,16 +114,31 @@ def update_feedback_recording_mbid_for_msid(db_conn, user_id: int, recording_msi
         Returns:
             Number of rows updated
     """
+    params = {
+        "user_id": user_id,
+        "recording_msid": recording_msid,
+        "recording_mbid": recording_mbid,
+    }
+    # drop the user's other feedback for this mbid so that it isn't duplicated, but only if there
+    # is feedback for the msid that will take its place
+    db_conn.execute(text("""
+        DELETE FROM recording_feedback
+              WHERE user_id = :user_id
+                AND recording_mbid = :recording_mbid
+                AND recording_msid IS DISTINCT FROM :recording_msid
+                AND EXISTS (
+                    SELECT 1
+                      FROM recording_feedback
+                     WHERE user_id = :user_id
+                       AND recording_msid = :recording_msid
+                )
+    """), params)
     result = db_conn.execute(text("""
         UPDATE recording_feedback
            SET recording_mbid = :recording_mbid
          WHERE user_id = :user_id
            AND recording_msid = :recording_msid
-    """), {
-        "user_id": user_id,
-        "recording_msid": recording_msid,
-        "recording_mbid": recording_mbid,
-    })
+    """), params)
     db_conn.commit()
     return result.rowcount
 

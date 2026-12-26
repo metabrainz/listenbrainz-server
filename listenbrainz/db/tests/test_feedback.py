@@ -241,6 +241,37 @@ class FeedbackDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
         self.assertEqual(len(other_result), 1)
         self.assertIsNone(other_result[0].recording_mbid)
 
+    def test_update_feedback_recording_mbid_for_msid_replaces_mbid_feedback(self):
+        msid = "7babc9be-ca2b-4544-b932-7c9ab38770d6"
+        mbid = "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+        db_feedback.insert(self.db_conn, Feedback(user_id=self.user["id"], recording_mbid=mbid, score=-1))
+        db_feedback.insert(self.db_conn, Feedback(user_id=self.user["id"], recording_msid=msid, score=1))
+
+        db_feedback.update_feedback_recording_mbid_for_msid(self.db_conn, self.user["id"], msid, mbid)
+
+        result = db_feedback.get_feedback_for_user(
+            self.db_conn, self.listens_conn, user_id=self.user["id"], limit=25, offset=0
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].recording_msid, msid)
+        self.assertEqual(result[0].recording_mbid, mbid)
+        self.assertEqual(result[0].score, 1)
+
+    def test_update_feedback_recording_mbid_for_msid_without_msid_feedback(self):
+        msid = "7babc9be-ca2b-4544-b932-7c9ab38770d6"
+        mbid = "8f3471b5-7e6a-48da-86a9-c1c07a0f47ae"
+        db_feedback.insert(self.db_conn, Feedback(user_id=self.user["id"], recording_mbid=mbid, score=-1))
+
+        updated = db_feedback.update_feedback_recording_mbid_for_msid(self.db_conn, self.user["id"], msid, mbid)
+        self.assertEqual(updated, 0)
+
+        result = db_feedback.get_feedback_for_user(
+            self.db_conn, self.listens_conn, user_id=self.user["id"], limit=25, offset=0
+        )
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].recording_mbid, mbid)
+        self.assertEqual(result[0].score, -1)
+
     def test_get_feedback_for_user(self):
         count = self.insert_test_data(self.user["id"])
         result = db_feedback.get_feedback_for_user(
