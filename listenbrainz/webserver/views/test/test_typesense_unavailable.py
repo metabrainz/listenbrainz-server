@@ -46,7 +46,7 @@ class TypesenseUnavailableTestCase(unittest.TestCase):
                     'salt': 'salt', 'username': 'user'}
         with patch.object(feedback_api, 'validate_auth_header', return_value={'id': 1}), \
                 patch.object(feedback_api.NavidromeService, 'get_user', return_value=nav_user), \
-                patch('listenbrainz.domain.navidrome.requests.get') as get, \
+                patch('listenbrainz.domain.subsonic.requests.get') as get, \
                 patch('listenbrainz.domain.navidrome.db_feedback.bulk_insert_loved_tracks') as insert, \
                 patch('typesense.documents.Documents.search') as search:
             get.return_value.json.return_value = {
@@ -65,7 +65,7 @@ class TypesenseUnavailableTestCase(unittest.TestCase):
                     'salt': 'salt', 'username': 'user'}
         with patch.object(feedback_api, 'validate_auth_header', return_value={'id': 1}), \
                 patch.object(feedback_api.NavidromeService, 'get_user', return_value=nav_user), \
-                patch('listenbrainz.domain.navidrome.requests.get') as get, \
+                patch('listenbrainz.domain.subsonic.requests.get') as get, \
                 patch('listenbrainz.domain.navidrome.db_conn', new=Mock()), \
                 patch('listenbrainz.domain.navidrome.db_feedback.bulk_insert_loved_tracks') as insert, \
                 patch('typesense.documents.Documents.search') as search:

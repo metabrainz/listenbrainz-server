@@ -772,6 +772,7 @@ declare type BrainzPlayerSettings = {
   internetArchiveEnabled : boolean;
   funkwhaleEnabled : boolean;
   navidromeEnabled : boolean;
+  bandcampEnabled?: boolean;
   brainzplayerEnabled : boolean;
   notificationsEnabled : boolean;
   dataSourcesPriority : Array<
@@ -781,6 +782,7 @@ declare type BrainzPlayerSettings = {
     | "appleMusic"
     | "funkwhale"
     | "navidrome"
+    | "bandcamp"
     | "internetArchive"
   >;
 };
