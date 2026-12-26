@@ -2,6 +2,7 @@ import * as React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Provider as JotaiProvider } from "jotai";
 
 import APIService from "../../../src/utils/APIService";
 import FreshReleases from "../../../src/explore/fresh-releases/FreshReleases";
@@ -11,6 +12,7 @@ import * as userData from "../../__mocks__/freshReleasesUserData.json";
 import * as sitewideFilters from "../../__mocks__/freshReleasesSitewideFilters.json";
 import * as userDisplayFilters from "../../__mocks__/freshReleasesDisplaySettings.json";
 import RecordingFeedbackManager from "../../../src/utils/RecordingFeedbackManager";
+import * as utils from "../../../src/utils/utils";
 
 import type { GlobalAppContextT } from "../../../src/utils/GlobalAppContext";
 import { renderWithProviders } from "../../test-utils/rtl-test-utils";
@@ -76,6 +78,7 @@ describe("FreshReleases", () => {
   afterEach(() => {
     queryClient.cancelQueries();
     queryClient.clear();
+    localStorage.clear();
   });
 
   it("renders the page correctly", async () => {
@@ -184,8 +187,6 @@ describe("FreshReleases", () => {
     const setFilteredList = jest.fn();
     const handleRangeChange = jest.fn();
     const toggleSettings = jest.fn();
-    const setShowPastReleases = jest.fn();
-    const setShowFutureReleases = jest.fn();
     const releaseCardGridRef: React.RefObject<HTMLDivElement> = React.createRef();
 
     renderWithProviders(
@@ -199,10 +200,6 @@ describe("FreshReleases", () => {
         range="three_months"
         handleRangeChange={handleRangeChange}
         toggleSettings={toggleSettings}
-        showPastReleases
-        setShowPastReleases={setShowPastReleases}
-        showFutureReleases
-        setShowFutureReleases={setShowFutureReleases}
         releaseCardGridRef={releaseCardGridRef}
         pageType="sitewide"
       />
@@ -239,7 +236,6 @@ describe("FreshReleases", () => {
       normalRelease,
       specialPurposeRelease,
     ];
-    // Stable references so re-renders don't retrigger the "reset filters" effect
     const emptyTags: Array<string> = [];
     const emptyTypes: Array<string> = [];
 
@@ -264,10 +260,6 @@ describe("FreshReleases", () => {
             range="three_months"
             handleRangeChange={jest.fn()}
             toggleSettings={jest.fn()}
-            showPastReleases
-            setShowPastReleases={jest.fn()}
-            showFutureReleases
-            setShowFutureReleases={jest.fn()}
             releaseCardGridRef={releaseCardGridRef}
             pageType="sitewide"
           />
@@ -344,10 +336,6 @@ describe("FreshReleases", () => {
             range="three_months"
             handleRangeChange={jest.fn()}
             toggleSettings={jest.fn()}
-            showPastReleases
-            setShowPastReleases={jest.fn()}
-            showFutureReleases
-            setShowFutureReleases={jest.fn()}
             releaseCardGridRef={releaseCardGridRef}
             pageType="sitewide"
           />
@@ -362,5 +350,182 @@ describe("FreshReleases", () => {
         "Collab Release"
       )
     );
+  });
+
+  describe("saved filters", () => {
+    const SITEWIDE_KEY = "lb_fresh_releases_filters_sitewide";
+    const USER_KEY = "lb_fresh_releases_filters_user";
+    let fetchSitewide: jest.Mock;
+    let fetchUser: jest.Mock;
+
+    // A new jotai store for each test, like after reloading the page
+    const renderPage = () =>
+      renderWithProviders(
+        <JotaiProvider>
+          <QueryClientProvider client={queryClient}>
+            <FreshReleases />
+          </QueryClientProvider>
+        </JotaiProvider>,
+        mountOptions.context
+      );
+
+    // The type filters only appear once the release data has loaded
+    const waitForReleases = () => screen.findByLabelText("Album");
+
+    beforeEach(() => {
+      // Don't fetch cover art over the network for each release card
+      jest
+        .spyOn(utils, "getAlbumArtFromReleaseMBID")
+        .mockResolvedValue(undefined);
+      fetchSitewide = jest.fn().mockResolvedValue(sitewideData);
+      fetchUser = jest.fn().mockResolvedValue(userData);
+      mountOptions.context.APIService.fetchSitewideFreshReleases = fetchSitewide;
+      mountOptions.context.APIService.fetchUserFreshReleases = fetchUser;
+    });
+
+    it("restores the saved filters and keeps them once releases have loaded", async () => {
+      localStorage.setItem(
+        USER_KEY,
+        JSON.stringify({
+          checkedList: ["Album"],
+          coverartOnly: true,
+          showFutureReleases: false,
+        })
+      );
+      renderPage();
+      await waitFor(() =>
+        expect(fetchUser).toHaveBeenLastCalledWith(
+          "chinmaykunkikar",
+          7,
+          true,
+          false,
+          "release_date"
+        )
+      );
+      // A type that isn't selected only shows up when the releases have loaded
+      await screen.findByLabelText("Single");
+
+      expect(screen.getByLabelText("Album")).toBeChecked();
+      expect(screen.getByLabelText("Single")).not.toBeChecked();
+      expect(screen.getByLabelText("Only Releases with artwork")).toBeChecked();
+      expect(screen.getByLabelText("Future")).not.toBeChecked();
+      expect(screen.getByLabelText("Past")).toBeChecked();
+    });
+
+    it("keeps the other filters when a change loads new releases", async () => {
+      renderPage();
+      await userEvent.click(await waitForReleases());
+      await userEvent.click(
+        screen.getByLabelText("Only Releases with artwork")
+      );
+      await userEvent.click(screen.getByLabelText("Future"));
+
+      await waitFor(() => expect(fetchUser).toHaveBeenCalledTimes(2));
+      await screen.findByLabelText("Single");
+
+      expect(screen.getByLabelText("Album")).toBeChecked();
+      expect(screen.getByLabelText("Only Releases with artwork")).toBeChecked();
+      expect(screen.getByLabelText("Future")).not.toBeChecked();
+    });
+
+    it("saves the filters of each tab separately", async () => {
+      renderPage();
+      await waitForReleases();
+      await userEvent.click(screen.getByLabelText("Future"));
+
+      await userEvent.click(screen.getByTestId("sitewide-releases-pill"));
+      await waitFor(() => expect(fetchSitewide).toHaveBeenCalled());
+      await waitForReleases();
+      expect(screen.getByLabelText("Future")).toBeChecked();
+      // Only switching tabs must not save anything
+      expect(localStorage.getItem(SITEWIDE_KEY)).toBeNull();
+
+      await userEvent.click(
+        screen.getByLabelText("Only Releases with artwork")
+      );
+      await userEvent.click(screen.getByText("For You"));
+      await waitForReleases();
+      expect(screen.getByLabelText("Future")).not.toBeChecked();
+      expect(
+        screen.getByLabelText("Only Releases with artwork")
+      ).not.toBeChecked();
+
+      expect(JSON.parse(localStorage.getItem(USER_KEY)!)).toMatchObject({
+        showFutureReleases: false,
+        coverartOnly: false,
+      });
+      expect(JSON.parse(localStorage.getItem(SITEWIDE_KEY)!)).toMatchObject({
+        showFutureReleases: true,
+        coverartOnly: true,
+      });
+    });
+
+    it("lets users unselect a saved type that no release matches", async () => {
+      localStorage.setItem(
+        USER_KEY,
+        JSON.stringify({ checkedList: ["Audio drama"] })
+      );
+      renderPage();
+      await waitForReleases();
+
+      const savedType = screen.getByLabelText("Audio drama");
+      expect(savedType).toBeChecked();
+      await userEvent.click(savedType);
+      expect(screen.queryByLabelText("Audio drama")).not.toBeInTheDocument();
+    });
+
+    it("lets users remove saved tags when no release has tags", async () => {
+      fetchUser.mockResolvedValue({
+        payload: {
+          ...userData.payload,
+          releases: userData.payload.releases.map((release) => ({
+            ...release,
+            release_tags: [],
+          })),
+        },
+      });
+      localStorage.setItem(
+        USER_KEY,
+        JSON.stringify({
+          releaseTagsCheckList: ["jazz"],
+          releaseTagsExcludeCheckList: ["rock"],
+        })
+      );
+      renderPage();
+      await waitForReleases();
+      expect(
+        await screen.findByText(/^0.*releases match your filters/)
+      ).toBeInTheDocument();
+
+      // The remove icon is right after the name of the tag
+      await userEvent.click(screen.getByText("jazz").nextElementSibling!);
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/^0.*releases match your filters/)
+        ).not.toBeInTheDocument()
+      );
+      expect(screen.queryByText("jazz")).not.toBeInTheDocument();
+
+      await userEvent.click(screen.getByText("rock").nextElementSibling!);
+      expect(screen.queryByText("rock")).not.toBeInTheDocument();
+      expect(screen.queryByLabelText("Exclude:")).not.toBeInTheDocument();
+    });
+
+    it("resets the filters", async () => {
+      localStorage.setItem(
+        USER_KEY,
+        JSON.stringify({ checkedList: ["Album"], showFutureReleases: false })
+      );
+      renderPage();
+      await waitForReleases();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Reset filters" })
+      );
+
+      await screen.findByLabelText("Single");
+      expect(screen.getByLabelText("Album")).not.toBeChecked();
+      expect(screen.getByLabelText("Future")).toBeChecked();
+      expect(localStorage.getItem(USER_KEY)).toBeNull();
+    });
   });
 });

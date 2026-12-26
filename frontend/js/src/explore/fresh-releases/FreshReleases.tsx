@@ -19,6 +19,7 @@ import NoFreshnessImage from "../../components/NoFreshnessImage";
 import { COLOR_LB_ORANGE } from "../../utils/constants";
 import SyndicationFeedModal from "../../components/SyndicationFeedModal";
 import { getBaseUrl } from "../../utils/utils";
+import useFreshReleasesFilters from "./hooks/useFreshReleasesFilters";
 
 export enum DisplaySettingsPropertiesEnum {
   releaseTitle = "Release Title",
@@ -175,10 +176,8 @@ export default function FreshReleases() {
   const [displaySettings, setDisplaySettings] = React.useState<DisplaySettings>(
     initialDisplayState
   );
-  const [showPastReleases, setShowPastReleases] = React.useState<boolean>(true);
-  const [showFutureReleases, setShowFutureReleases] = React.useState<boolean>(
-    true
-  );
+  const { filters } = useFreshReleasesFilters(pageType);
+  const { showPastReleases, showFutureReleases } = filters;
   const [sort, setSort] = React.useState<SortOption>("release_date");
   const [sortDirection, setSortDirection] = React.useState<SortDirection>(
     "descend"
@@ -507,10 +506,6 @@ export default function FreshReleases() {
           handleRangeChange={setRange}
           displaySettings={displaySettings}
           toggleSettings={toggleSettings}
-          showPastReleases={showPastReleases}
-          setShowPastReleases={setShowPastReleases}
-          showFutureReleases={showFutureReleases}
-          setShowFutureReleases={setShowFutureReleases}
           releaseCardGridRef={releaseCardGridRef}
           pageType={pageType}
         />
