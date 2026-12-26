@@ -3,6 +3,7 @@
 import time
 
 import spotipy
+from brainzutils import cache
 from dateutil import parser
 from flask import current_app
 from spotipy import SpotifyException
@@ -14,6 +15,9 @@ from listenbrainz.domain.spotify import SpotifyService, SPOTIFY_INVALID_GRANT_ER
 from listenbrainz.listens_importer.base import ListensImporter
 from listenbrainz.webserver import create_app
 from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_IMPORT, LISTEN_TYPE_PLAYING_NOW
+
+SPOTIFY_LAST_LISTEN_CACHE_KEY = "spotify:last_listen:%d"
+SPOTIFY_LAST_LISTEN_CACHE_EXPIRY = 3600
 
 
 class SpotifyImporter(ListensImporter):
@@ -110,6 +114,86 @@ class SpotifyImporter(ListensImporter):
 
     def convert_spotify_recent_play_to_listen(self, play):
         return self._convert_spotify_play_to_listen(play, LISTEN_TYPE_IMPORT)
+
+    @staticmethod
+    def _get_track_key(listen: dict) -> str:
+        """Return a stable track identifier for consecutive-listen deduplication."""
+        additional_info = listen['track_metadata'].get('additional_info', {})
+        spotify_id = additional_info.get('spotify_id')
+        if spotify_id:
+            return f"spotify_id:{spotify_id}"
+        return f"metadata:{listen['track_metadata']['artist_name']}\0{listen['track_metadata']['track_name']}"
+
+    @staticmethod
+    def _get_last_imported_listen(user_id: int) -> dict | None:
+        try:
+            return cache.get(SPOTIFY_LAST_LISTEN_CACHE_KEY % user_id)
+        except Exception:
+            current_app.logger.warning(
+                "Failed to read last Spotify listen from cache for user %d",
+                user_id,
+                exc_info=True,
+            )
+            return None
+
+    @staticmethod
+    def _set_last_imported_listen(user_id: int, last_listen: dict, duration_s: int | None):
+        expiry = max(duration_s or 0, SPOTIFY_LAST_LISTEN_CACHE_EXPIRY)
+        try:
+            cache.set(SPOTIFY_LAST_LISTEN_CACHE_KEY % user_id, last_listen, expirein=expiry)
+        except Exception:
+            current_app.logger.warning(
+                "Failed to write last Spotify listen to cache for user %d",
+                user_id,
+                exc_info=True,
+            )
+
+    @classmethod
+    def _deduplicate_listens(
+        cls,
+        listens: list[dict],
+        prev_listen: dict | None = None,
+    ) -> tuple[list[dict], dict | None, int | None]:
+        """Filter consecutive duplicate listens caused by Spotify output device switches.
+
+        Drops a listen when it matches the immediately preceding kept listen and
+        occurs within that track's duration.
+
+        Args:
+            listens: Validated listens parsed from Spotify's recently played response.
+            prev_listen: Optional cached metadata for the last accepted listen.
+
+        Returns:
+            A tuple of (chronologically ordered deduplicated listens, last kept
+            listen cache entry, last kept track duration in seconds).
+        """
+        if not listens:
+            return [], None, None
+
+        last_duration_s = None
+        deduplicated = []
+
+        for listen in sorted(listens, key=lambda item: item['listened_at']):
+            track_key = cls._get_track_key(listen)
+            duration_ms = listen['track_metadata'].get('additional_info', {}).get('duration_ms')
+            duration_s = duration_ms // 1000 if duration_ms is not None else None
+
+            if (
+                prev_listen is not None
+                and prev_listen['track_key'] == track_key
+                and duration_s is not None
+                and 0 <= listen['listened_at'] - prev_listen['listened_at'] < duration_s
+            ):
+                continue
+
+            deduplicated.append(listen)
+            prev_listen = {"track_key": track_key, "listened_at": listen['listened_at']}
+            last_duration_s = duration_s
+
+        if not deduplicated:
+            return [], None, None
+
+        return deduplicated, prev_listen, last_duration_s
 
     def make_api_request(self, user: dict, endpoint: str, **kwargs):
         """ Make an request to the Spotify API for particular user at specified endpoint with args.
@@ -257,7 +341,15 @@ class SpotifyImporter(ListensImporter):
                 self.service.update_status(user['user_id'], "Synced", listens_count)
                 return 0
 
-            self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
+            prev_listen = self._get_last_imported_listen(user['user_id'])
+            listens, last_listen, last_duration_s = self._deduplicate_listens(listens, prev_listen=prev_listen)
+            if listens:
+                self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
+                if last_listen is not None:
+                    self._set_last_imported_listen(user['user_id'], last_listen, last_duration_s)
+            else:
+                listens_count = user["status"]["count"] if user["status"] else 0
+                self.service.update_status(user['user_id'], "Synced", listens_count)
 
             # we've succeeded so update the last_updated and latest_listened_at field for this user
             self.service.update_latest_listen_ts(user['user_id'], latest_listened_at)
