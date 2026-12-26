@@ -185,7 +185,6 @@ describe("FreshReleases", () => {
 
   it("renders filters correctly", async () => {
     const setFilteredList = jest.fn();
-    const handleRangeChange = jest.fn();
     const toggleSettings = jest.fn();
     const releaseCardGridRef: React.RefObject<HTMLDivElement> = React.createRef();
 
@@ -197,8 +196,6 @@ describe("FreshReleases", () => {
         releases={sitewideData.payload.releases}
         filteredList={sitewideData.payload.releases}
         setFilteredList={setFilteredList}
-        range="three_months"
-        handleRangeChange={handleRangeChange}
         toggleSettings={toggleSettings}
         releaseCardGridRef={releaseCardGridRef}
         pageType="sitewide"
@@ -257,8 +254,6 @@ describe("FreshReleases", () => {
             releases={releases}
             filteredList={filteredList}
             setFilteredList={setFilteredList}
-            range="three_months"
-            handleRangeChange={jest.fn()}
             toggleSettings={jest.fn()}
             releaseCardGridRef={releaseCardGridRef}
             pageType="sitewide"
@@ -333,8 +328,6 @@ describe("FreshReleases", () => {
             releases={releases}
             filteredList={filteredList}
             setFilteredList={setFilteredList}
-            range="three_months"
-            handleRangeChange={jest.fn()}
             toggleSettings={jest.fn()}
             releaseCardGridRef={releaseCardGridRef}
             pageType="sitewide"
@@ -387,6 +380,7 @@ describe("FreshReleases", () => {
       localStorage.setItem(
         USER_KEY,
         JSON.stringify({
+          range: "month",
           checkedList: ["Album"],
           coverartOnly: true,
           showFutureReleases: false,
@@ -396,7 +390,7 @@ describe("FreshReleases", () => {
       await waitFor(() =>
         expect(fetchUser).toHaveBeenLastCalledWith(
           "chinmaykunkikar",
-          7,
+          30,
           true,
           false,
           "release_date"
@@ -405,6 +399,7 @@ describe("FreshReleases", () => {
       // A type that isn't selected only shows up when the releases have loaded
       await screen.findByLabelText("Single");
 
+      expect(screen.getByLabelText("Range:")).toHaveValue("month");
       expect(screen.getByLabelText("Album")).toBeChecked();
       expect(screen.getByLabelText("Single")).not.toBeChecked();
       expect(screen.getByLabelText("Only Releases with artwork")).toBeChecked();
@@ -432,11 +427,16 @@ describe("FreshReleases", () => {
       renderPage();
       await waitForReleases();
       await userEvent.click(screen.getByLabelText("Future"));
+      await userEvent.selectOptions(
+        screen.getByLabelText("Range:"),
+        "three_months"
+      );
 
       await userEvent.click(screen.getByTestId("sitewide-releases-pill"));
       await waitFor(() => expect(fetchSitewide).toHaveBeenCalled());
       await waitForReleases();
       expect(screen.getByLabelText("Future")).toBeChecked();
+      expect(screen.getByLabelText("Range:")).toHaveValue("week");
       // Only switching tabs must not save anything
       expect(localStorage.getItem(SITEWIDE_KEY)).toBeNull();
 
@@ -446,15 +446,18 @@ describe("FreshReleases", () => {
       await userEvent.click(screen.getByText("For You"));
       await waitForReleases();
       expect(screen.getByLabelText("Future")).not.toBeChecked();
+      expect(screen.getByLabelText("Range:")).toHaveValue("three_months");
       expect(
         screen.getByLabelText("Only Releases with artwork")
       ).not.toBeChecked();
 
       expect(JSON.parse(localStorage.getItem(USER_KEY)!)).toMatchObject({
+        range: "three_months",
         showFutureReleases: false,
         coverartOnly: false,
       });
       expect(JSON.parse(localStorage.getItem(SITEWIDE_KEY)!)).toMatchObject({
+        range: "week",
         showFutureReleases: true,
         coverartOnly: true,
       });
@@ -514,7 +517,11 @@ describe("FreshReleases", () => {
     it("resets the filters", async () => {
       localStorage.setItem(
         USER_KEY,
-        JSON.stringify({ checkedList: ["Album"], showFutureReleases: false })
+        JSON.stringify({
+          range: "month",
+          checkedList: ["Album"],
+          showFutureReleases: false,
+        })
       );
       renderPage();
       await waitForReleases();
@@ -523,6 +530,7 @@ describe("FreshReleases", () => {
       );
 
       await screen.findByLabelText("Single");
+      expect(screen.getByLabelText("Range:")).toHaveValue("week");
       expect(screen.getByLabelText("Album")).not.toBeChecked();
       expect(screen.getByLabelText("Future")).toBeChecked();
       expect(localStorage.getItem(USER_KEY)).toBeNull();

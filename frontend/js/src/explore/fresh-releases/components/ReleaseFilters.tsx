@@ -40,8 +40,6 @@ type ReleaseFiltersProps = {
   setFilteredList: React.Dispatch<
     React.SetStateAction<Array<FreshReleaseItem>>
   >;
-  range: string;
-  handleRangeChange: (range: filterRangeOption) => void;
   displaySettings: DisplaySettings;
   toggleSettings: (setting: DisplaySettingsPropertiesEnum) => void;
   releaseCardGridRef: React.RefObject<HTMLDivElement>;
@@ -55,8 +53,6 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
     releases,
     filteredList,
     setFilteredList,
-    range,
-    handleRangeChange,
     displaySettings,
     toggleSettings,
     releaseCardGridRef,
@@ -67,6 +63,7 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
     pageType
   );
   const {
+    range,
     checkedList,
     releaseTagsCheckList,
     releaseTagsExcludeCheckList,
@@ -144,7 +141,7 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
   const handleRangeDropdown = (event: React.ChangeEvent<HTMLSelectElement>) => {
     event.persist();
     const value = event.target.value as filterRangeOption;
-    handleRangeChange(value);
+    updateFilters({ range: value });
   };
 
   const totalListenCount = releases.reduce(

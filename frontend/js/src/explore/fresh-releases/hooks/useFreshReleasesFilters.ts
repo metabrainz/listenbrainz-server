@@ -1,8 +1,10 @@
 import { useAtom } from "jotai";
 import { atomWithStorage, RESET } from "jotai/utils";
+import type { filterRangeOption } from "../FreshReleases";
 import { PAGE_TYPE_SITEWIDE } from "../FreshReleases";
 
 type FreshReleasesFilters = {
+  range: filterRangeOption;
   checkedList: Array<string>;
   releaseTagsCheckList: Array<string>;
   releaseTagsExcludeCheckList: Array<string>;
@@ -14,6 +16,7 @@ type FreshReleasesFilters = {
 };
 
 const defaultFilters: FreshReleasesFilters = {
+  range: "week",
   checkedList: [],
   releaseTagsCheckList: [],
   releaseTagsExcludeCheckList: [],

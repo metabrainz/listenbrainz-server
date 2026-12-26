@@ -172,12 +172,11 @@ export default function FreshReleases() {
     isLoggedIn ? PAGE_TYPE_USER : PAGE_TYPE_SITEWIDE
   );
 
-  const [range, setRange] = React.useState<filterRangeOption>("week");
   const [displaySettings, setDisplaySettings] = React.useState<DisplaySettings>(
     initialDisplayState
   );
   const { filters } = useFreshReleasesFilters(pageType);
-  const { showPastReleases, showFutureReleases } = filters;
+  const { range, showPastReleases, showFutureReleases } = filters;
   const [sort, setSort] = React.useState<SortOption>("release_date");
   const [sortDirection, setSortDirection] = React.useState<SortDirection>(
     "descend"
@@ -502,8 +501,6 @@ export default function FreshReleases() {
           releaseTags={releaseTags}
           filteredList={filteredList}
           setFilteredList={setFilteredList}
-          range={range}
-          handleRangeChange={setRange}
           displaySettings={displaySettings}
           toggleSettings={toggleSettings}
           releaseCardGridRef={releaseCardGridRef}
