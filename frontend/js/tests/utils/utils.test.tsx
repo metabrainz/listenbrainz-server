@@ -4,6 +4,7 @@ import {
   preciseTimestamp,
   searchForSoundcloudTrack,
   searchForSpotifyTrack,
+  searchForYoutubeTrack,
 } from "../../src/utils/utils";
 
 const spotifySearchResponse = require("../__mocks__/spotifySearchResponse.json");
@@ -249,5 +250,39 @@ describe("searchForSoundcloudTrack", () => {
     await expect(
       searchForSoundcloudTrack("foobar", "import", "vs", "star")
     ).resolves.toEqual(null);
+  });
+});
+
+describe("searchForYoutubeTrack", () => {
+  const mockFetchResponse = (status: number, body: object) => {
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: status === 200,
+      status,
+      json: () => Promise.resolve(body),
+    });
+  };
+
+  it("returns the video ids from the json response", async () => {
+    mockFetchResponse(200, {
+      items: [{ id: { videoId: "video-1" } }, { id: { videoId: "video-2" } }],
+    });
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).resolves.toEqual(["video-1", "video-2"]);
+  });
+
+  it("throws the error from Youtube with its reason", async () => {
+    const error = { code: 403, errors: [{ reason: "quotaExceeded" }] };
+    mockFetchResponse(403, { error });
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).rejects.toEqual(error);
+  });
+
+  it("throws the status for a 429 response", async () => {
+    mockFetchResponse(429, {});
+    await expect(
+      searchForYoutubeTrack("foobar", "import", "vs")
+    ).rejects.toEqual({ status: 429 });
   });
 });

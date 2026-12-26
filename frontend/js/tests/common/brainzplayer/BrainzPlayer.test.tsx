@@ -1,10 +1,13 @@
 import * as React from "react";
 
 import fetchMock from "jest-fetch-mock";
+import { toast } from "react-toastify";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Provider as JotaiProvider, createStore } from "jotai";
 import BrainzPlayer from "../../../src/common/brainzplayer/BrainzPlayer";
+import YoutubePlayer from "../../../src/common/brainzplayer/YoutubePlayer";
+import InternetArchivePlayer from "../../../src/common/brainzplayer/InternetArchivePlayer";
 import AppleMusicPlayer from "../../../src/common/brainzplayer/AppleMusicPlayer";
 import { GlobalAppContextT } from "../../../src/utils/GlobalAppContext";
 
@@ -63,7 +66,7 @@ const GlobalContextMock: { context: GlobalAppContextT } = {
         navidromeEnabled: false,
         funkwhaleEnabled: false,
         appleMusicEnabled: false,
-      })
+      }),
     },
   },
 };
@@ -299,7 +302,7 @@ describe("BrainzPlayer", () => {
             funkwhaleEnabled: false,
             navidromeEnabled: false,
             appleMusicEnabled: false,
-          })
+          }),
         },
       },
       {
@@ -461,6 +464,113 @@ describe("BrainzPlayer", () => {
         (window as any).SC = previousSC;
       }
     });
+
+    test.each([
+      ["with another source", true],
+      ["as the only source", false],
+    ])(
+      "stops searching Youtube %s once it is out of quota",
+      async (_name, internetArchiveEnabled) => {
+        const youtubeListen = listenOrJSPFTrackToQueueItem({
+          ...listen,
+          track_metadata: {
+            ...listen.track_metadata,
+            additional_info: {
+              origin_url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            },
+          },
+        });
+        const youtubePlay = jest.fn();
+        const youtubeStop = jest.fn();
+        const archivePlay = jest.fn();
+        const youtubeMount = jest
+          .spyOn(YoutubePlayer.prototype, "componentDidMount")
+          .mockImplementation(function mockMount(this: YoutubePlayer) {
+            this.playListen = (played) => {
+              youtubePlay(played);
+              // Direct links are played without searching, the rest hit the quota
+              if (played !== youtubeListen) {
+                this.props.onQuotaExceeded(this);
+                this.props.onTrackNotFound();
+              } else {
+                this.props.onPlayerPausedChange(false);
+              }
+            };
+            this.stop = youtubeStop;
+          });
+        const archiveMount = jest
+          .spyOn(InternetArchivePlayer.prototype, "render")
+          .mockImplementation(function mockRender(this: InternetArchivePlayer) {
+            this.playListen = archivePlay;
+            this.stop = jest.fn();
+            return <div />;
+          });
+        const warn = jest.spyOn(toast, "warn");
+        const { unmount } = renderWithProviders(
+          <BrainzPlayerWithWrapper
+            additionalContextValues={{
+              queue: [listen, listen2, youtubeListen],
+              currentListenIndex: -1,
+              isActivated: true,
+            }}
+          />,
+          {
+            ...GlobalContextMock.context,
+            youtubeAuth: { api_key: "fake-api-key" } as YoutubeUser,
+            userPreferences: {
+              brainzplayer: createBrainzPlayerSettings({
+                youtubeEnabled: true,
+                internetArchiveEnabled,
+                dataSourcesPriority: ["youtube", "internetArchive"],
+              }),
+            },
+          },
+          { wrapper: ReactQueryWrapper }
+        );
+
+        try {
+          const nextButton = screen.getByTestId("bp-next-button");
+          await user.click(nextButton);
+          // Without another source, the player moves through the queue by itself
+          if (internetArchiveEnabled) {
+            await user.click(nextButton);
+            await user.click(nextButton);
+          }
+          await new Promise((resolve) => {
+            setTimeout(resolve, 1000);
+          });
+
+          // A direct Youtube link does not use any quota, so it is still played
+          expect(youtubePlay.mock.calls.map(([played]) => played)).toEqual([
+            listen,
+            youtubeListen,
+          ]);
+          if (internetArchiveEnabled) {
+            expect(archivePlay).toHaveBeenCalledWith(listen2);
+          }
+          expect(
+            warn.mock.calls.filter(
+              ([, options]) => options?.toastId === "Youtube quota exceeded"
+            )
+          ).toHaveLength(1);
+
+          if (!internetArchiveEnabled) {
+            // Going back to a listen that nothing can play stops the current one
+            youtubeStop.mockClear();
+            await user.click(screen.getByTestId("bp-previous-button"));
+            await new Promise((resolve) => {
+              setTimeout(resolve, 500);
+            });
+            expect(youtubeStop).toHaveBeenCalled();
+          }
+        } finally {
+          unmount();
+          youtubeMount.mockRestore();
+          archiveMount.mockRestore();
+          warn.mockRestore();
+        }
+      }
+    );
 
     test("queue is being rendered correctly", async () => {
       renderWithProviders(

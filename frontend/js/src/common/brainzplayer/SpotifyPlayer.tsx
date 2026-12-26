@@ -292,9 +292,13 @@ export default class SpotifyPlayer
         return;
       }
       // catch-all
-      throw errorObject?.message ?? response.statusText;
+      // eslint-disable-next-line no-throw-literal
+      throw {
+        status,
+        message: errorObject?.error?.message ?? response.statusText,
+      };
     } catch (error) {
-      handleError(error.message, "Error playing on Spotify");
+      handleError(error, "Error playing on Spotify");
       this.debouncedOnTrackNotFound();
     }
   };

@@ -28,6 +28,7 @@ import {
   searchForYoutubeTrack,
 } from "../../utils/utils";
 import { DataSourceProps, DataSourceType } from "./BrainzPlayer";
+import { isQuotaError } from "./providerErrors";
 import { dataSourcesInfo } from "../../settings/brainzplayer/BrainzPlayerSettings";
 import { currentDataSourceNameAtom, store } from "./BrainzPlayerAtoms";
 
@@ -327,7 +328,12 @@ export default class YoutubePlayer
         onTrackNotFound();
       }
     } catch (error) {
-      handleWarning(error?.message ?? error.toString(), "Youtube player error");
+      const { handleError, onQuotaExceeded } = this.props;
+      if (isQuotaError(error)) {
+        onQuotaExceeded(this);
+      } else {
+        handleError(error, "Youtube player error");
+      }
       onTrackNotFound();
     }
   };
