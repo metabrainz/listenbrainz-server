@@ -18,12 +18,14 @@ import GlobalAppContext from "../../utils/GlobalAppContext";
 import SpotifyPlayer from "../../common/brainzplayer/SpotifyPlayer";
 import SoundcloudPlayer from "../../common/brainzplayer/SoundcloudPlayer";
 import FunkwhalePlayer from "../../common/brainzplayer/FunkwhalePlayer";
+import QobuzPlayer from "../../common/brainzplayer/QobuzPlayer";
 import { hasNotificationPermission } from "../../notifications/Notifications";
 import AppleMusicPlayer from "../../common/brainzplayer/AppleMusicPlayer";
 import Card from "../../components/Card";
 import faInternetArchive from "../../common/icons/faInternetArchive";
 import faFunkwhale from "../../common/icons/faFunkwhale";
 import { faNavidrome } from "../../common/icons/faNavidrome";
+import { faQobuz } from "../../common/icons/faQobuz";
 import YouTubeLogo from "../../common/icons/YouTubeLogo";
 import useAutoSave from "../../hooks/useAutoSave";
 
@@ -63,6 +65,11 @@ export const dataSourcesInfo = {
     icon: faNavidrome,
     color: "#0084ff",
   },
+  qobuz: {
+    name: "Qobuz",
+    icon: faQobuz,
+    color: "#0070ef",
+  },
 } as const;
 
 export type DataSourceKey = keyof typeof dataSourcesInfo;
@@ -74,6 +81,7 @@ export const defaultDataSourcesPriority = [
   "soundcloud",
   "funkwhale",
   "navidrome",
+  "qobuz",
   "youtube",
   "internetArchive",
 ] as DataSourceKey[];
@@ -89,6 +97,7 @@ function BrainzPlayerSettings() {
     appleAuth,
     funkwhaleAuth,
     navidromeAuth,
+    qobuzAuth,
     APIService,
     currentUser,
     userPreferences,
@@ -113,6 +122,9 @@ function BrainzPlayerSettings() {
     navidromeEnabled:
       userPreferences?.brainzplayer?.navidromeEnabled ??
       Boolean(navidromeAuth?.instance_url),
+    qobuzEnabled:
+      userPreferences?.brainzplayer?.qobuzEnabled ??
+      QobuzPlayer.hasPermissions(qobuzAuth),
     brainzplayerEnabled:
       userPreferences?.brainzplayer?.brainzplayerEnabled ?? true,
     notificationsEnabled:
@@ -130,6 +142,7 @@ function BrainzPlayerSettings() {
     internetArchiveEnabled,
     funkwhaleEnabled,
     navidromeEnabled,
+    qobuzEnabled,
     brainzplayerEnabled,
     notificationsEnabled,
     dataSourcesPriority,
@@ -518,6 +531,52 @@ function BrainzPlayerSettings() {
             <small>
               Navidrome is a self-hosted music streaming server. You will need
               to connect a Navidrome instance.
+              <br />
+              Sign in on the{" "}
+              <Link to="/settings/music-services/details/">
+                &quot;connect services&quot; page
+              </Link>
+            </small>
+          </div>
+        </Tooltip>
+        <Tooltip
+          id="login-first"
+          delay={{ show: 0, hide: 500 }}
+          trigger={getLoginFirstTooltipTrigger(
+            Boolean(qobuzEnabled) || QobuzPlayer.hasPermissions(qobuzAuth)
+          )}
+          tooltip={loginFirstTooltip}
+        >
+          <div className="mb-4">
+            <Switch
+              id="enable-qobuz"
+              value="qobuz"
+              disabled={!qobuzEnabled && !QobuzPlayer.hasPermissions(qobuzAuth)}
+              checked={Boolean(qobuzEnabled)}
+              onChange={() =>
+                updateSettings((prev) => ({
+                  ...prev,
+                  qobuzEnabled: !prev.qobuzEnabled,
+                }))
+              }
+              switchLabel={
+                <span
+                  className={`text-brand ${!qobuzEnabled ? "text-muted" : ""}`}
+                >
+                  <span>
+                    <FontAwesomeIcon
+                      icon={faQobuz}
+                      color={qobuzEnabled ? dataSourcesInfo.qobuz.color : ""}
+                    />
+                  </span>
+                  <span>&nbsp;Qobuz</span>
+                </span>
+              }
+            />
+            <br />
+            <small>
+              Qobuz is a high-quality music streaming service. You will need a
+              Qobuz subscription that allows streaming.
               <br />
               Sign in on the{" "}
               <Link to="/settings/music-services/details/">

@@ -25,6 +25,7 @@ from listenbrainz.domain.external_service import ExternalService, ExternalServic
 from listenbrainz.domain.lastfm import LastfmService
 from listenbrainz.domain.librefm import LibrefmService
 from listenbrainz.domain.musicbrainz import MusicBrainzService
+from listenbrainz.domain.qobuz import QobuzService
 from listenbrainz.domain.soundcloud import SoundCloudService
 from listenbrainz.domain.spotify import SpotifyService, SPOTIFY_LISTEN_PERMISSIONS, SPOTIFY_IMPORT_PERMISSIONS
 from listenbrainz.webserver import db_conn, listens_conn
@@ -204,7 +205,8 @@ def delete_listens():
         raise APIInternalServerError(f"Error while deleting listens for user: {current_user.musicbrainz_id}")
 
 
-def _get_service_or_raise_404(name: str, include_mb=False, exclude_apple=False, exclude_navidrome=False) -> ExternalService:
+def _get_service_or_raise_404(name: str, include_mb=False, exclude_apple=False, exclude_navidrome=False,
+                              exclude_qobuz=False) -> ExternalService:
     """Returns the music service for the given name and raise 404 if
     service is not found
 
@@ -231,6 +233,8 @@ def _get_service_or_raise_404(name: str, include_mb=False, exclude_apple=False, 
             return FunkwhaleService()
         elif not exclude_navidrome and service == ExternalServiceType.NAVIDROME:
             return NavidromeService()
+        elif not exclude_qobuz and service == ExternalServiceType.QOBUZ:
+            return QobuzService()
     except KeyError:
         raise NotFound("Service %s is invalid." % (name,))
 
@@ -280,6 +284,10 @@ def music_services_details():
     navidrome_connection = navidrome_service.get_user(current_user.id, include_token=False)
     current_navidrome_permissions = "listen" if navidrome_connection else "disable"
 
+    qobuz_service = QobuzService()
+    qobuz_user = qobuz_service.get_user(current_user.id)
+    current_qobuz_permissions = "listen" if qobuz_user else "disable"
+
     data: dict[str, Any] = {
         "user_has_email": _current_user_has_verified_email(),
         "current_spotify_permissions": current_spotify_permissions,
@@ -290,6 +298,9 @@ def music_services_details():
         "current_funkwhale_permission": current_funkwhale_permission,
         "funkwhale_host_urls": funkwhale_host_urls,
         "current_navidrome_permissions": current_navidrome_permissions,
+        "current_qobuz_permissions": current_qobuz_permissions,
+        "qobuz_available": qobuz_service.is_configured(),
+        "qobuz_oauth_available": qobuz_service.is_oauth_configured(),
         "current_librefm_permissions": current_librefm_permissions,
     }
     if lastfm_user:
@@ -311,9 +322,45 @@ def music_services_details():
     return jsonify(data)
 
 
+QOBUZ_OAUTH_STATE_SESSION_KEY = "qobuz_oauth_state"
+
+
+@settings_bp.get('/music-services/qobuz/callback/')
+@login_required
+def music_services_qobuz_callback():
+    """ Finish the Qobuz OAuth flow started from the music services settings page.
+
+    Qobuz has no state parameter of its own, the state was put in the query string of the redirect url
+    and must come back unchanged, otherwise anyone could have their own Qobuz account connected to whoever
+    opens the callback.
+    """
+    details_url_args = {"path": "music-services/details", "_anchor": "qobuz"}
+    expected_state = session.pop(QOBUZ_OAUTH_STATE_SESSION_KEY, None)
+    if not expected_state or not secrets.compare_digest(request.args.get("state") or "", expected_state):
+        current_app.logger.error("Qobuz OAuth state mismatch for user %s", current_user.id)
+        return redirect(url_for("settings.index", qobuz_error="Qobuz authorization failed: invalid state",
+                                **details_url_args))
+
+    if not _user_id_has_verified_email(current_user.id):
+        return redirect(url_for("settings.index", path="music-services/details", email_required="1"))
+
+    code = request.args.get("code_autorisation")
+    if not code:
+        return redirect(url_for("settings.index", qobuz_error="Qobuz authorization was denied",
+                                **details_url_args))
+
+    try:
+        QobuzService().connect_user_with_code(current_user.id, code)
+    except ExternalServiceError:
+        current_app.logger.error("Unable to finish Qobuz authorization for user %s", current_user.id, exc_info=True)
+        return redirect(url_for("settings.index", qobuz_error="Qobuz authorization failed, please try again",
+                                **details_url_args))
+    return redirect(url_for("settings.index", qobuz_success="Successfully connected to Qobuz", **details_url_args))
+
+
 @settings_bp.get('/music-services/<service_name>/callback/')
 def music_services_callback(service_name: str):
-    service = _get_service_or_raise_404(service_name, exclude_apple=True, exclude_navidrome=True)
+    service = _get_service_or_raise_404(service_name, exclude_apple=True, exclude_navidrome=True, exclude_qobuz=True)
 
     # if a third party application started this authorization, the user is sent back to it
     # instead of to the ListenBrainz settings page once we are done here. Merely finding the
@@ -550,7 +597,8 @@ def music_services_callback(service_name: str):
 @settings_bp.post('/music-services/<service_name>/refresh/')
 @api_login_required
 def refresh_service_token(service_name: str):
-    service = _get_service_or_raise_404(service_name, include_mb=True, exclude_apple=True, exclude_navidrome=True)
+    service = _get_service_or_raise_404(service_name, include_mb=True, exclude_apple=True, exclude_navidrome=True,
+                                        exclude_qobuz=True)
 
     if isinstance(service, FunkwhaleService):
         data = request.get_json() or {}
@@ -647,6 +695,27 @@ def music_services_connect(service_name: str):
             current_app.logger.error("Unexpected error during Navidrome connection for user %s: %s", current_user.id, str(e), exc_info=True)
             raise APIBadRequest("An unexpected error occurred while connecting to Navidrome")
     
+    if service_name.lower() == "qobuz":
+        data = request.get_json(silent=True) or {}
+        email = data.get("email")
+        password = data.get("password")
+        if not email or not password:
+            raise APIBadRequest("Missing 'email' or 'password' for Qobuz connect.")
+
+        service = QobuzService()
+        if not service.is_configured():
+            raise APIServiceUnavailable("Qobuz is not configured on this server.")
+        try:
+            service.connect_user(current_user.id, email, password)
+        except ExternalServiceInvalidGrantError:
+            raise APIBadRequest("Invalid Qobuz email or password.")
+        except ExternalServiceAPIError as e:
+            current_app.logger.error("Qobuz API error while connecting user %s: %s", current_user.id, str(e))
+            raise APIServiceUnavailable("Could not reach Qobuz, please try again later.")
+        except ExternalServiceError as e:
+            raise APIBadRequest(str(e))
+        return jsonify({"success": True})
+
     if service_name.lower() not in {"lastfm", "librefm"}:
         raise APINotFound("Service %s is invalid." % (service_name,))
 
@@ -776,6 +845,12 @@ def music_services_disconnect(service_name: str):
         elif service_name == 'apple':
             service.add_new_user(user_id=current_user.id)
             return jsonify({"success": True})
+        elif service_name == 'qobuz' and action == 'listen':
+            if not service.is_oauth_configured():
+                raise APIBadRequest("Qobuz OAuth is not configured on this server, connect with your Qobuz login.")
+            state = secrets.token_urlsafe(32)
+            session[QOBUZ_OAUTH_STATE_SESSION_KEY] = state
+            return jsonify({"url": service.get_authorize_url(state)})
 
     raise BadRequest('Invalid action')
 
