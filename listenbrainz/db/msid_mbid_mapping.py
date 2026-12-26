@@ -1,14 +1,21 @@
+import logging
 from collections import defaultdict
-from typing import List, TypeVar
-from typing import Optional
+from typing import List, Optional, TypeVar
 
 from flask import current_app
+from psycopg2 import OperationalError as PostgresOperationalError
 from psycopg2.extras import DictCursor
 from pydantic import BaseModel, validator, root_validator
+from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
 from data.model.validators import check_valid_uuid
+from listenbrainz.db.musicbrainz_entity import resolve_redirect_mbids
 from listenbrainz.db.recording import load_recordings_from_mbids
 from listenbrainz.messybrainz import load_recordings_from_msids
+
+
+logger = logging.getLogger(__name__)
 
 
 class MsidMbidModel(BaseModel):
@@ -39,12 +46,13 @@ class MsidMbidModel(BaseModel):
 ModelT = TypeVar('ModelT', bound=MsidMbidModel)
 
 
-def fetch_track_metadata_for_items(listens_conn, items: List[ModelT]) -> List[ModelT]:
+def fetch_track_metadata_for_items(listens_conn, items: List[ModelT], *, mb_engine: Engine | None = None) -> List[ModelT]:
     """ Fetches track_metadata for every object in a list of MsidMbidModel items.
 
         Args:
             listens_conn: listens database connection, used to look up MBIDs in the metadata cache and MSIDs in MessyBrainz
             items: the MsidMbidModel items to fetch track_metadata for.
+            mb_engine: optional MusicBrainz database engine for following recording merges.
         Returns:
             The given list of MsidMbidModel objects with updated track_metadata.
     """
@@ -53,9 +61,20 @@ def fetch_track_metadata_for_items(listens_conn, items: List[ModelT]) -> List[Mo
     # should be a iterable of all items having that mbid
     msid_item_map, mbid_item_map = defaultdict(list), defaultdict(list)
 
+    redirects = {}
+    if mb_engine is not None:
+        mbids = {item.recording_mbid for item in items if item.recording_mbid}
+        if mbids:
+            try:
+                with mb_engine.connect() as mb_conn, mb_conn.connection.cursor() as mb_curs:
+                    _, redirects, _ = resolve_redirect_mbids(mb_curs, "recording", mbids)
+            except (OperationalError, PostgresOperationalError):
+                logger.warning("MusicBrainz recording redirects are unavailable", exc_info=True)
+
+    # Keep the submitted MBID on the item so feedback can still be updated or removed with it.
     for item in items:
         if item.recording_mbid:
-            mbid_item_map[item.recording_mbid].append(item)
+            mbid_item_map[redirects.get(item.recording_mbid, item.recording_mbid)].append(item)
         else:
             msid_item_map[item.recording_msid].append(item)
 

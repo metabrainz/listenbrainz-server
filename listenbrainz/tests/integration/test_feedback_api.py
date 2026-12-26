@@ -1,7 +1,10 @@
 import json
+from contextlib import nullcontext
 from unittest import mock
 
 import requests_mock
+from brainzutils import musicbrainz_db
+from sqlalchemy import text
 
 import listenbrainz.db.feedback as db_feedback
 import listenbrainz.db.user as db_user
@@ -494,6 +497,54 @@ class FeedbackAPITestCase(IntegrationTestCase):
         response = self.client.get(self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name="nouser"))
         self.assert404(response)
         self.assertEqual(response.json["error"], "Cannot find user: nouser")
+
+    def test_get_feedback_for_user_with_merged_recording_metadata(self):
+        old_mbid = "df83a1f6-a893-45be-9e23-2beb888ab247"
+        target_mbid = "1cbd0e9f-5c9f-4b2c-b73a-ea761805a219"
+        for mbid in (target_mbid, old_mbid):
+            db_feedback.insert(self.db_conn, Feedback(user_id=self.user["id"], recording_mbid=mbid, score=1))
+
+        # Use the test listens connection for both lookups so the fixtures can be rolled back.
+        self.listens_conn.execute(text("""
+            CREATE SCHEMA musicbrainz;
+            CREATE TABLE musicbrainz.recording (id integer PRIMARY KEY, gid uuid);
+            CREATE TABLE musicbrainz.recording_gid_redirect (gid uuid PRIMARY KEY, new_id integer);
+            INSERT INTO musicbrainz.recording VALUES (1461, :target_mbid);
+            INSERT INTO musicbrainz.recording_gid_redirect VALUES (:old_mbid, 1461);
+            INSERT INTO mapping.mb_metadata_cache
+                (recording_mbid, recording_id, artist_mbids, artist_ids, recording_data, artist_data,
+                 tag_data, release_data)
+            VALUES (:target_mbid, 1461, '{8f6bd1e4-fbe1-4f50-aa9b-94c450ec0f11}', '{1}',
+                    '{"name": "Merge target"}',
+                    '{"name": "Example artist", "artists": [{"name": "Example artist", "join_phrase": ""}]}',
+                    '{}', '{}');
+        """), {"old_mbid": old_mbid, "target_mbid": target_mbid})
+
+        url = self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name=self.user["musicbrainz_id"])
+        with mock.patch("listenbrainz.webserver.views.feedback_api.listens_conn", self.listens_conn), \
+                mock.patch.object(musicbrainz_db, "engine") as mb_engine:
+            mb_engine.connect.return_value = nullcontext(self.listens_conn)
+            response = self.client.get(url, query_string={"metadata": "true"})
+            self.assert200(response)
+            self.assertEqual(response.json["count"], 2)
+            feedback = {item["recording_mbid"]: item for item in response.json["feedback"]}
+            self.assertEqual(feedback[old_mbid]["score"], 1)
+            metadata = feedback[old_mbid]["track_metadata"]
+            self.assertIsNotNone(metadata)
+            self.assertEqual(metadata, feedback[target_mbid]["track_metadata"])
+            self.assertEqual(metadata["track_name"], "Merge target")
+            self.assertEqual(metadata["artist_name"], "Example artist")
+            self.assertEqual(metadata["mbid_mapping"]["recording_mbid"], target_mbid)
+
+            response = self.client.get(url, query_string={"metadata": "true", "count": 1})
+            self.assert200(response)
+            self.assertEqual(response.json["feedback"], [feedback[old_mbid]])
+
+            mb_engine.connect.reset_mock()
+            response = self.client.get(url, query_string={"metadata": "false"})
+            self.assert200(response)
+            self.assertEqual([item["track_metadata"] for item in response.json["feedback"]], [None, None])
+            mb_engine.connect.assert_not_called()
 
     def test_get_feedback_for_user_with_score_param(self):
         """ Test to make sure valid response is received when score param is passed """
