@@ -46,7 +46,7 @@ def _countries(records):
     return countries
 
 
-def _artist_map_rows(client, users, start, end):
+def _artist_map_rows(client, users, start, end, stats_range):
     # The metadata cache job creates the cache, which stays empty without a MusicBrainz database.
     client.command(f"CREATE TABLE IF NOT EXISTS {ARTIST_COUNTRY_CACHE.name} ({ARTIST_COUNTRY_CACHE.columns}) "
                    f"ENGINE = MergeTree ORDER BY {ARTIST_COUNTRY_CACHE.order_by}")
