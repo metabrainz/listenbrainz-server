@@ -172,12 +172,23 @@ def get_listens(user_name):
     Get listens for user ``user_name``. The format for the JSON returned is defined in our :ref:`json-doc`.
 
     If none of the optional arguments are given, this endpoint will return the :data:`~webserver.views.api.DEFAULT_ITEMS_PER_GET` most recent listens.
-    The optional ``max_ts`` and ``min_ts`` UNIX epoch timestamps control at which point in time to start returning listens. You may specify max_ts or
-    min_ts, but not both in one call. Listens are always returned in descending timestamp order.
+    The optional ``max_ts`` and ``min_ts`` UNIX epoch timestamps control at which point in time to start returning listens. They can be
+    used together to fetch listens from a time window. With ``min_ts``, the listens closest after ``min_ts`` are returned. Listens are
+    always returned in descending timestamp order.
+
+    To page through listens, pass the ``listened_at`` of the last listen in the response as ``max_ts`` of the next request (or the
+    ``listened_at`` of the first listen as ``min_ts`` to go forward in time). Several listens can share a timestamp, so a response may
+    contain more than ``count`` listens: when a page ends partway through listens with the same timestamp, all of them are included,
+    so paging this way never skips a listen. A listen is identified by its ``listened_at`` and ``recording_msid``.
+
+    The response also contains ``latest_listen_ts`` and ``oldest_listen_ts``, the timestamps of the user's newest and oldest listens
+    (for all of the user's listens, not only the requested window). To start from a user's earliest listens, request ``min_ts`` set to
+    ``oldest_listen_ts - 1``.
 
     :param max_ts: If you specify a ``max_ts`` timestamp, listens with listened_at less than (but not including) this value will be returned.
     :param min_ts: If you specify a ``min_ts`` timestamp, listens with listened_at greater than (but not including) this value will be returned.
-    :param count: Optional, number of listens to return. Default: :data:`~webserver.views.api.DEFAULT_ITEMS_PER_GET` . Max: :data:`~webserver.views.api.MAX_ITEMS_PER_GET`
+    :param count: Optional, number of listens to return. Default: :data:`~webserver.views.api.DEFAULT_ITEMS_PER_GET` . Max: :data:`~webserver.views.api.MAX_ITEMS_PER_GET`.
+        May be exceeded to include every listen sharing the timestamp at the pagination boundary.
     :statuscode 200: Yay, you have data!
     :statuscode 404: The requested user was not found.
     :resheader Content-Type: *application/json*
