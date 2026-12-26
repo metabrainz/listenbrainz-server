@@ -25,7 +25,7 @@ from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR, REJ
 from listenbrainz.webserver.views.api_tools import insert_payload, log_raise_400, validate_listen, \
     is_valid_uuid, MAX_LISTEN_PAYLOAD_SIZE, MAX_LISTENS_PER_REQUEST, MAX_LISTEN_SIZE, LISTEN_TYPE_SINGLE, \
     LISTEN_TYPE_IMPORT, LISTEN_TYPE_PLAYING_NOW, validate_auth_header, \
-    get_non_negative_param, _parse_int_arg, _validate_get_listens_endpoint_params
+    get_non_negative_param, _parse_int_arg, _validate_get_listens_endpoint_params, get_json_object
 from listenbrainz.messybrainz import submit_recording
 
 api_bp = Blueprint('api_v1', __name__)
@@ -577,7 +577,7 @@ def delete_listen():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
 
     if "listened_at" not in data:
         log_raise_400("Listen timestamp missing.")

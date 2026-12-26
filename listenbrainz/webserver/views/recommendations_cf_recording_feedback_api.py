@@ -15,7 +15,8 @@ from listenbrainz.webserver.views.api_tools import (log_raise_400,
                                                     DEFAULT_ITEMS_PER_GET,
                                                     MAX_ITEMS_PER_GET,
                                                     get_non_negative_param,
-                                                    validate_auth_header)
+                                                    validate_auth_header,
+                                                    get_json_object)
 
 from listenbrainz.db.model.recommendation_feedback import (RecommendationFeedbackSubmit,
                                                            RecommendationFeedbackDelete,
@@ -52,7 +53,7 @@ def submit_recommendation_feedback():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
 
     if 'recording_mbid' not in data or 'rating' not in data:
         log_raise_400("JSON document must contain recording_mbid and rating", data)
@@ -99,7 +100,7 @@ def delete_recommendation_feedback():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
 
     if 'recording_mbid' not in data:
         log_raise_400("JSON document must contain recording_mbid", data)

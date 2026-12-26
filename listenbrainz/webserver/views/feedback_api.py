@@ -17,7 +17,7 @@ from listenbrainz.webserver.errors import APINotFound, APIBadRequest, APIService
 from listenbrainz.webserver.utils import parse_boolean_arg
 from listenbrainz.webserver.views.api_tools import _parse_int_arg, log_raise_400, is_valid_uuid, \
     DEFAULT_ITEMS_PER_GET, MAX_ITEMS_PER_GET, get_non_negative_param, parse_param_list, \
-    validate_auth_header
+    validate_auth_header, get_json_object
 
 feedback_api_bp = Blueprint('feedback_api_v1', __name__)
 
@@ -43,7 +43,7 @@ def recording_feedback():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
 
     if ('recording_msid' not in data and 'recording_mbid' not in data) or 'score' not in data:
         log_raise_400("JSON document must contain either recording_msid or recording_mbid, and "
@@ -255,8 +255,20 @@ def get_feedback_for_recordings_for_user_post(user_name):
     :statuscode 200: Yay, you have data!
     :resheader Content-Type: *application/json*
     """
-    recording_msids = request.json.get("recording_msids", [])
-    recording_mbids = request.json.get("recording_mbids", [])
+    data = get_json_object()
+
+    recording_msids = data.get("recording_msids")
+    if recording_msids is None:
+        recording_msids = []
+    elif not isinstance(recording_msids, list):
+        raise APIBadRequest("recording_msids must be a list.")
+
+    recording_mbids = data.get("recording_mbids")
+    if recording_mbids is None:
+        recording_mbids = []
+    elif not isinstance(recording_mbids, list):
+        raise APIBadRequest("recording_mbids must be a list.")
+
     return _get_feedback_for_recordings_for_user_helper(user_name, recording_msids, recording_mbids)
 
 
@@ -308,7 +320,7 @@ def get_feedback_for_recordings_for_user_get(user_name):
 def import_feedback():
     """ Import feedback from external service. """
     user = validate_auth_header()
-    data = request.json
+    data = get_json_object()
 
     if "service" not in data:
         raise APIBadRequest("missing service")

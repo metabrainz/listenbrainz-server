@@ -582,3 +582,20 @@ class RecommendationFeedbackAPITestCase(IntegrationTestCase):
         self.assertEqual(data["user_name"], 'vansika_1')
         feedback = data["feedback"]
         self.assertEqual(len(feedback), 0)
+
+    def test_recommendation_feedback_post_null_body(self):
+        """ Test that submit and delete return 400 when the body is null. """
+        endpoints = (
+            "submit_recommendation_feedback",
+            "delete_recommendation_feedback",
+        )
+        for endpoint in endpoints:
+            with self.subTest(endpoint=endpoint):
+                response = self.client.post(
+                    self.custom_url_for(f"recommendation_feedback_api_v1.{endpoint}"),
+                    data="null",
+                    headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+                    content_type="application/json",
+                )
+                self.assert400(response)
+                self.assertEqual(response.json["error"], "Request body must be a JSON object.")

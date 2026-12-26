@@ -9,7 +9,7 @@ from listenbrainz.webserver import db_conn
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIInternalServerError, APIBadRequest
 from listenbrainz.webserver.views.api_tools import (
-    validate_auth_header,
+    validate_auth_header, get_json_object
 )
 
 user_settings_api_bp = Blueprint('user_settings_api_v1', __name__)
@@ -40,10 +40,11 @@ def update_flair():
     To remove a user's flair, pass {"flair": null}.
     """
     user = validate_auth_header()
-    if "flair" not in request.json:
+    data = get_json_object()
+    if "flair" not in data:
         raise APIBadRequest("Missing flair field")
 
-    flair = request.json["flair"]
+    flair = data["flair"]
     if flair:
         if not isinstance(flair, str):
             raise APIBadRequest("Flair must be a string")

@@ -170,3 +170,13 @@ class ArtViewsTestCase(IntegrationTestCase):
         self.assert200(resp)
         self.assertTrue(resp.text.startswith("<svg"))
         self.assertNotEqual(resp.text.find("2273480607"), -1)
+
+    def test_cover_art_grid_post_null_body(self):
+        """ Test the POST /1/art/grid/ returns 400 when the body is null. """
+        resp = self.client.post(
+            self.custom_url_for("art_api_v1.cover_art_grid_post"),
+            data="null",
+            content_type="application/json",
+        )
+        self.assert400(resp)
+        self.assertEqual(resp.json["error"], "Request body must be a JSON object.")
