@@ -80,6 +80,73 @@ def insert_payload(payload, user: SubmitListenUserMetadata, listen_type=LISTEN_T
     return augmented_listens
 
 
+def _lookup_recording_mbid_for_playing_now(track_metadata):
+    """Look up a recording MBID from track metadata when not explicitly provided."""
+    artist_name = track_metadata.get('artist_name')
+    track_name = track_metadata.get('track_name')
+    release_name = track_metadata.get('release_name')
+    if not artist_name or not track_name:
+        return None
+
+    from datasethoster import RequestSource
+    from listenbrainz.labs_api.labs.api.artist_credit_recording_lookup import (
+        ArtistCreditRecordingLookupInput,
+        ArtistCreditRecordingLookupQuery,
+    )
+    from listenbrainz.labs_api.labs.api.artist_credit_recording_release_lookup import (
+        ArtistCreditRecordingReleaseLookupInput,
+        ArtistCreditRecordingReleaseLookupQuery,
+    )
+
+    if release_name:
+        release_params = [
+            ArtistCreditRecordingReleaseLookupInput(
+                artist_credit_name=artist_name,
+                recording_name=track_name,
+                release_name=release_name,
+            )
+        ]
+        results = ArtistCreditRecordingReleaseLookupQuery(debug=False).fetch(
+            release_params, RequestSource.json_post
+        )
+        if results and results[0].recording_mbid:
+            return str(results[0].recording_mbid)
+
+    params = [
+        ArtistCreditRecordingLookupInput(
+            artist_credit_name=artist_name,
+            recording_name=track_name,
+        )
+    ]
+    results = ArtistCreditRecordingLookupQuery(debug=False).fetch(
+        params, RequestSource.json_post
+    )
+    if results and results[0].recording_mbid:
+        return str(results[0].recording_mbid)
+    return None
+
+
+def _lookup_playing_now_duration(track_metadata):
+    """Resolve track duration in seconds from MusicBrainz metadata when omitted."""
+    additional_info = track_metadata.get('additional_info') or {}
+    recording_mbid = additional_info.get('recording_mbid')
+    if not recording_mbid:
+        recording_mbid = _lookup_recording_mbid_for_playing_now(track_metadata)
+    if not recording_mbid:
+        return None
+
+    from listenbrainz.webserver.views.metadata_api import fetch_metadata
+
+    metadata = fetch_metadata([str(recording_mbid)], [])
+    recording = metadata.get(str(recording_mbid), {}).get('recording') or {}
+    length_ms = recording.get('length')
+    if isinstance(length_ms, (int, float)) and not isinstance(length_ms, bool) and length_ms > 0:
+        duration_sec = int(length_ms // 1000)
+        if duration_sec > 0:
+            return duration_sec
+    return None
+
+
 def handle_playing_now(listen):
     """ Check that the listen doesn't already exist in redis and put it in
     there if it isn't.
@@ -98,10 +165,15 @@ def handle_playing_now(listen):
     listen_timeout = None
     if 'additional_info' in track_metadata:
         additional_info = track_metadata['additional_info']
-        if 'duration' in additional_info:
+        if additional_info.get('duration') is not None:
             listen_timeout = additional_info['duration']
-        elif 'duration_ms' in additional_info:
+        elif additional_info.get('duration_ms') is not None:
             listen_timeout = additional_info['duration_ms'] // 1000
+    if listen_timeout is None:
+        try:
+            listen_timeout = _lookup_playing_now_duration(track_metadata)
+        except Exception:
+            logger.warning("Failed to look up duration for playing_now listen", exc_info=True)
     if listen_timeout is None:
         listen_timeout = current_app.config['PLAYING_NOW_MAX_DURATION']
     redis_connection._redis.put_playing_now(listen['user_id'], listen, listen_timeout)
