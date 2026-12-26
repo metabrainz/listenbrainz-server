@@ -15,6 +15,7 @@ import { http, HttpResponse } from "msw";
 import { SetupServerApi, setupServer } from "msw/node";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
+import NiceModal from "@ebay/nice-modal-react";
 
 import * as recentListensProps from "../__mocks__/recentListensProps.json";
 import Listens, { ListensProps } from "../../src/user/Dashboard";
@@ -26,10 +27,6 @@ jest.mock("socket.io-client", () => ({
 }));
 
 jest.unmock("react-toastify");
-// Font Awesome generates a random hash ID for each icon everytime.
-// Mocking Math.random() fixes this
-// https://github.com/FortAwesome/react-fontawesome/issues/194#issuecomment-627235075
-jest.spyOn(global.Math, "random").mockImplementation(() => 0);
 
 const userClickEvent = userEvent.setup();
 
@@ -316,6 +313,225 @@ describe("Dashboard page", () => {
     await userEvent.click(deleteButton);
 
     expect(listenCards).toHaveLength(25);
+  });
+
+  describe("deleting all listens of a song", () => {
+    const song = "2f3d422f-8890-41a1-9762-fbe16f107c31";
+    const makeListen = (
+      listenedAt: number,
+      msid: string,
+      submittedMBID?: string,
+      mappedMBID?: string
+    ) => ({
+      listened_at: listenedAt,
+      user_name: currentUser.name,
+      track_metadata: {
+        artist_name: "Portishead",
+        track_name: `Strangers ${listenedAt}`,
+        additional_info: {
+          recording_msid: msid,
+          recording_mbid: submittedMBID,
+        },
+        mbid_mapping: mappedMBID
+          ? { recording_mbid: mappedMBID, release_mbid: "", artist_mbids: [] }
+          : undefined,
+      },
+    });
+    let requestBodies: any[];
+
+    const renderPage = async (
+      pageListens: any[],
+      count: number,
+      serverListens = pageListens
+    ) => {
+      requestBodies = [];
+      server.use(
+        http.get("/1/user/*/listens", ({ request }) => {
+          const minTs = Number(new URL(request.url).searchParams.get("min_ts"));
+          return HttpResponse.json({
+            payload: {
+              listens: serverListens.filter((l) => l.listened_at > minTs),
+            },
+          });
+        }),
+        http.post("/", () =>
+          HttpResponse.json({
+            ...props,
+            listens: pageListens,
+            userPinnedRecording: undefined,
+          })
+        ),
+        http.post("/1/delete-recording-listens", async ({ request }) => {
+          requestBodies.push(await request.json());
+          return HttpResponse.json({ status: "ok", count });
+        })
+      );
+      renderWithProviders(
+        <NiceModal.Provider>
+          <Listens />
+        </NiceModal.Provider>,
+        { currentUser },
+        { wrapper: reactQueryWrapper }
+      );
+      await screen.findAllByTestId("listen");
+    };
+
+    const openConfirmation = async () => {
+      await userEvent.click(
+        within(screen.getAllByTestId("listen")[0]).getByRole("menuitem", {
+          name: "Delete all song listens",
+        })
+      );
+      return screen.findByRole("dialog");
+    };
+
+    it("removes the listens linked to the same recording after confirmation", async () => {
+      await renderPage(
+        [
+          makeListen(1586523524, "msid-1", song),
+          makeListen(1586523523, "msid-2", undefined, song),
+          // linked to another recording, the submitted MBID is preferred over the mapping
+          makeListen(1586523522, "msid-1", "other-song", song),
+          makeListen(1586523521, "msid-1"),
+        ],
+        12
+      );
+      const dialog = await openConfirmation();
+      expect(dialog).toHaveTextContent("Strangers 1586523524");
+      expect(dialog).toHaveTextContent("Portishead");
+      expect(requestBodies).toEqual([]);
+
+      await userEvent.click(within(dialog).getByText("Delete all listens"));
+
+      expect(
+        await screen.findByText(/12 listens are scheduled for deletion/)
+      ).toBeInTheDocument();
+      expect(requestBodies).toEqual([{ recording_mbid: song }]);
+      expect(screen.getAllByTestId("listen")).toHaveLength(2);
+      expect(screen.getByText("Strangers 1586523522")).toBeInTheDocument();
+      expect(screen.getByText("Strangers 1586523521")).toBeInTheDocument();
+      // the page boundaries still are those of the first and last listen that were loaded
+      expect(
+        screen.getByLabelText("Navigate to more recent listens")
+      ).toHaveAttribute("href", "/?min_ts=1586523524");
+    });
+
+    it("uses the MSID for listens that are not linked", async () => {
+      await renderPage(
+        [
+          makeListen(1586523524, "msid-1"),
+          makeListen(1586523523, "msid-1"),
+          makeListen(1586523522, "msid-2"),
+        ],
+        0
+      );
+      const dialog = await openConfirmation();
+      await userEvent.click(within(dialog).getByText("Delete all listens"));
+
+      expect(
+        await screen.findByText(/no more listens of this song/)
+      ).toBeInTheDocument();
+      expect(requestBodies).toEqual([{ recording_msid: "msid-1" }]);
+      expect(screen.getAllByTestId("listen")).toHaveLength(1);
+    });
+
+    it("asks the server for the current link of the listen", async () => {
+      const otherSong = "2cfad207-3f55-4aec-8120-86cf66e34d59";
+      const outdatedListen = makeListen(1586523524, "msid-1", undefined, song);
+      const currentListen = {
+        ...outdatedListen,
+        track_metadata: {
+          ...outdatedListen.track_metadata,
+          mbid_mapping: {
+            recording_mbid: otherSong,
+            recording_name: "Immigrant Song",
+            artists: [
+              {
+                artist_credit_name: "Led Zeppelin",
+                artist_mbid: "",
+                join_phrase: "",
+              },
+            ],
+          },
+        },
+      };
+      const sameSong = makeListen(1586523523, "msid-2", undefined, song);
+      await renderPage([outdatedListen, sameSong], 2, [
+        // another listen that was submitted for the same second
+        makeListen(1586523524, "msid-3", undefined, song),
+        currentListen,
+        sameSong,
+      ]);
+
+      const dialog = await openConfirmation();
+      expect(dialog).toHaveTextContent("Immigrant Song by Led Zeppelin");
+      await userEvent.click(within(dialog).getByText("Delete all listens"));
+
+      await waitFor(() =>
+        expect(screen.getAllByTestId("listen")).toHaveLength(1)
+      );
+      expect(requestBodies).toEqual([{ recording_mbid: otherSong }]);
+      expect(screen.getByText("Strangers 1586523523")).toBeInTheDocument();
+    });
+
+    it("only deletes one song when two are clicked in a row", async () => {
+      await renderPage(
+        [makeListen(1586523524, "msid-1"), makeListen(1586523523, "msid-2")],
+        1
+      );
+      const menuItems = screen.getAllByRole("menuitem", {
+        name: "Delete all song listens",
+      });
+      fireEvent.click(menuItems[0]);
+      fireEvent.click(menuItems[1]);
+
+      const dialog = await screen.findByRole("dialog");
+      expect(dialog).toHaveTextContent("Strangers 1586523524");
+      await userEvent.click(within(dialog).getByText("Delete all listens"));
+      await waitFor(() =>
+        expect(screen.getAllByTestId("listen")).toHaveLength(1)
+      );
+      expect(requestBodies).toEqual([{ recording_msid: "msid-1" }]);
+    });
+
+    it("does not ask for confirmation if the listen is already deleted", async () => {
+      await renderPage([makeListen(1586523524, "msid-1")], 1, []);
+      await userEvent.click(
+        screen.getByRole("menuitem", { name: "Delete all song listens" })
+      );
+
+      expect(
+        await screen.findByText(/This listen was not found/)
+      ).toBeInTheDocument();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(requestBodies).toEqual([]);
+    });
+
+    it("keeps the listens on the page if the request fails", async () => {
+      await renderPage([makeListen(1586523524, "msid-1")], 1);
+      server.use(
+        http.post("/1/delete-recording-listens", () =>
+          HttpResponse.json({ error: "Nope" }, { status: 400 })
+        )
+      );
+      const dialog = await openConfirmation();
+      await userEvent.click(within(dialog).getByText("Delete all listens"));
+
+      expect(
+        await screen.findByText("Error while deleting listens")
+      ).toBeInTheDocument();
+      expect(screen.getAllByTestId("listen")).toHaveLength(1);
+    });
+
+    it("does not delete anything when cancelled", async () => {
+      await renderPage([makeListen(1586523524, "msid-1")], 1);
+      const dialog = await openConfirmation();
+      await userEvent.click(within(dialog).getByText("Cancel"));
+
+      await waitFor(() => expect(dialog).not.toBeInTheDocument());
+      expect(requestBodies).toEqual([]);
+      expect(screen.getAllByTestId("listen")).toHaveLength(1);
+    });
   });
 
   describe("websocket features", () => {
