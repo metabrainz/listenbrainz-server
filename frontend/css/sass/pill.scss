@@ -27,7 +27,6 @@
   }
   &:not(.active):not(.disabled):not([disabled]) {
     transition: color 160ms ease;
-
     &:hover,
     &:visited:hover,
     &:focus-visible {
