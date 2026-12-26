@@ -442,12 +442,17 @@ def update_blurb_content_pinned_recording(row_id):
         log_raise_400("JSON document must contain blurb_content", data)
 
     try:
-        blurb_content = data["blurb_content"]
+        updated_pin = WritablePinnedRecording(
+            user_id=pin.user_id,
+            recording_msid=pin.recording_msid,
+            recording_mbid=pin.recording_mbid,
+            blurb_content=data["blurb_content"],
+        )
     except ValidationError as e:
         log_raise_400("Invalid JSON document submitted: %s" % str(e).replace("\n ", ":").replace("\n", " "), data)
 
     try:
-        status = db_pinned_rec.update_comment(db_conn, row_id, blurb_content)
+        status = db_pinned_rec.update_comment(db_conn, row_id, updated_pin.blurb_content)
     except Exception as e:
         current_app.logger.error("Error while inserting pinned track record: {}".format(e))
         raise APIInternalServerError("Something went wrong. Please try again.")
