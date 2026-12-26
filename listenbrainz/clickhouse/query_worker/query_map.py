@@ -1,6 +1,7 @@
 """Maps request query names to their handlers."""
 
 from listenbrainz.clickhouse.ingestion.stats import maintain_live_stats, trim_live_stats
+from listenbrainz.clickhouse.query_worker.artist_map import artist_map
 from listenbrainz.clickhouse.query_worker.artists import artists
 from listenbrainz.clickhouse.query_worker.daily_activity import daily_activity
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity
@@ -12,6 +13,7 @@ from listenbrainz.clickhouse.query_worker.release_groups import release_groups
 functions = {
     'clickhouse.listening_activity': listening_activity,
     'clickhouse.artists': artists,
+    'clickhouse.artist_map': artist_map,
     'clickhouse.recordings': recordings,
     'clickhouse.release_groups': release_groups,
     'clickhouse.daily_activity': daily_activity,

@@ -14,7 +14,7 @@ from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRan
 ENTITY_LIMIT = 1000
 
 
-def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
+def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, extendable=True):
     def prepare_ranges(client, as_of):
         tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
 
@@ -38,7 +38,7 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental):
                     users = users_with_counts(start, query_end.date())
                 return rows(client, users, start, query_end)
 
-            return StatsRange(start, end, query_end.date(), range_rows)
+            return StatsRange(start, end, query_end.date(), range_rows, extendable)
 
         return plan
 
