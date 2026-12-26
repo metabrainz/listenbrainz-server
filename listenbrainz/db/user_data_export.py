@@ -2,6 +2,8 @@ import json
 from typing import Optional, Dict, Any, List
 from sqlalchemy import text
 
+from listenbrainz.db.background import backfill_wait_message
+
 from botocore.exceptions import ClientError
 from listenbrainz.garage import get_error_code, get_garage_client, get_user_data_export_bucket
 
@@ -61,6 +63,17 @@ def request_user_data_export(db_conn, user_id: int, start_time: int | None = Non
     return None
 
 
+def _explain_waiting(db_conn, user_id: int, exports: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """ Tell the user why a waiting export hasn't started, if a Last.fm backfill holds it up. """
+    if any(export["status"] == "waiting" for export in exports):
+        message = backfill_wait_message(db_conn, user_id, "export")
+        if message:
+            for export in exports:
+                if export["status"] == "waiting":
+                    export["progress"] = message
+    return exports
+
+
 def get_export_task(db_conn, user_id: int, export_id: int) -> Optional[Dict[str, Any]]:
     """ Retrieve the requested export's data if it belongs to the specified user """
     result = db_conn.execute(
@@ -71,7 +84,7 @@ def get_export_task(db_conn, user_id: int, export_id: int) -> Optional[Dict[str,
     if row is None:
         return None
 
-    return _row_to_dict(row)
+    return _explain_waiting(db_conn, user_id, [_row_to_dict(row)])[0]
 
 
 def list_export_tasks(db_conn, user_id: int) -> List[Dict[str, Any]]:
@@ -80,7 +93,7 @@ def list_export_tasks(db_conn, user_id: int) -> List[Dict[str, Any]]:
         text("SELECT * FROM user_data_export WHERE user_id = :user_id ORDER BY created DESC"),
         {"user_id": user_id}
     )
-    return [_row_to_dict(row) for row in result.all()]
+    return _explain_waiting(db_conn, user_id, [_row_to_dict(row) for row in result.all()])
 
 
 def get_completed_export_filename(db_conn, user_id: int, export_id: int) -> Optional[str]:

@@ -8,7 +8,7 @@ from listenbrainz.background.registry import task
 class RegistryTestCase(TestCase):
 
     def test_registered_task_types(self):
-        self.assertEqual(set(TASKS), {"delete_user", "delete_listens", "export_all_user_data", "import_listens"})
+        self.assertEqual(set(TASKS), {"delete_user", "delete_listens", "export_all_user_data", "import_listens", "lastfm_backfill"})
         delete_user = TASKS["delete_user"]
         self.assertEqual((delete_user.threads, delete_user.max_attempts, delete_user.timeout), (2, 168, timedelta(minutes=30)))
         import_listens = TASKS["import_listens"]

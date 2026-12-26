@@ -1,4 +1,5 @@
 import json
+from datetime import timezone
 
 from sqlalchemy import text
 
@@ -55,3 +56,30 @@ def create_import_task(db_conn, user_id, service, from_date, to_date, file_path,
         }
 
     return None
+
+
+def backfill_wait_message(db_conn, user_id, what):
+    """ Explain why the user's waiting export or import has not started, if a Last.fm backfill holds it up.
+
+    A user's background tasks run one at a time in the order they were queued, so a backfill chunk backing
+    off after an error holds up whatever the user queued after it until it retries.
+
+    Args:
+        what: the user's word for the waiting task, e.g. "export"
+
+    Returns:
+        the message to show in place of the task's progress, or None if nothing holds it up
+    """
+    retry_at = db_conn.execute(text("""
+        SELECT min(due_at)
+          FROM background_tasks
+         WHERE user_id = :user_id
+           AND task = 'lastfm_backfill'
+           AND claimed_at IS NULL
+           AND failed_at IS NULL
+           AND due_at > now()
+    """), {"user_id": user_id}).scalar()
+    if retry_at is None:
+        return None
+    return (f"Waiting for your Last.fm history import, which ran into an error and retries at "
+            f"{retry_at.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC. Your {what} starts after it.")
