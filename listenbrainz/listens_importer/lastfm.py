@@ -1,10 +1,13 @@
 #!/usr/bin/python3
 
+from uuid import UUID
+
 import requests
 from flask import current_app
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
 
+from listenbrainz.db import listens as listens_db
 from listenbrainz.domain.external_service import ExternalServiceError, ExternalServiceAPIError, LastfmUserNotRetryableException
 from listenbrainz.domain.importer_service import ImporterService
 from listenbrainz.domain.lastfm import LastfmService
@@ -150,6 +153,8 @@ class BaseLastfmImporter(ListensImporter):
         response = self.get_user_recent_tracks(session, user, page=1)
         return int(response["recenttracks"]["@attr"]["totalPages"])
 
+    def filter_existing_listens(self, user_id: int, listens: list[dict]) -> list[dict]:
+        return listens
 
     def process_one_user(self, user: dict) -> int:
         """ Get recently played songs for this user and submit them to ListenBrainz.
@@ -194,7 +199,10 @@ class BaseLastfmImporter(ListensImporter):
                     imported_listen_count += 1
 
                 if listens:
-                    self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
+                    listens = self.filter_existing_listens(user["user_id"], listens)
+                    if listens:
+                        self.submit_listens_to_listenbrainz(user, listens, listen_type=LISTEN_TYPE_IMPORT)
+                    # Advance past the entire page, even if every scrobble was already submitted.
                     self.service.update_latest_listen_ts(user['user_id'], latest_listened_at)
                     current_app.logger.info('imported %d listens for %s' % (len(listens), str(user['musicbrainz_id'])))
                     imported_listen_count += len(listens)
@@ -229,6 +237,35 @@ class LastfmImporter(BaseLastfmImporter):
             api_key=current_app.config["LASTFM_API_KEY"],
             api_base_url=current_app.config["LASTFM_API_URL"],
         )
+
+    @staticmethod
+    def _matches_navidrome(scrobble: dict, existing: dict) -> bool:
+        for field in ("artist_name", "track_name", "release_name"):
+            if (scrobble.get(field) or "").lower() != (existing.get(field) or "").lower():
+                return False
+
+        info = scrobble["additional_info"]
+        submitted = existing["additional_info"]
+        try:
+            if info.get("lastfm_artist_mbid") and submitted.get("artist_mbids"):
+                if UUID(info["lastfm_artist_mbid"]) not in map(UUID, submitted["artist_mbids"]):
+                    return False
+            for lastfm_key, key in (("lastfm_track_mbid", "recording_mbid"), ("lastfm_release_mbid", "release_mbid")):
+                if info.get(lastfm_key) and submitted.get(key) and UUID(info[lastfm_key]) != UUID(submitted[key]):
+                    return False
+        except (AttributeError, ValueError):
+            # Keep the play if a supplied MBID cannot be compared.
+            return False
+        return True
+
+    def filter_existing_listens(self, user_id: int, listens: list[dict]) -> list[dict]:
+        # Last.fm omits duration, so the same play can get a different MSID from Navidrome's submission.
+        existing = listens_db.get_navidrome_listens(user_id, [listen["listened_at"] for listen in listens])
+        return [
+            listen for listen in listens
+            if not any(self._matches_navidrome(listen["track_metadata"], metadata)
+                       for metadata in existing.get(listen["listened_at"], []))
+        ]
 
 
 if __name__ == "__main__":

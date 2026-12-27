@@ -3,7 +3,7 @@
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, Iterator, Optional, Sequence
 
 import psycopg2
@@ -147,6 +147,29 @@ def init_db_connection(connect_str, poolclass=NullPool, **engine_kwargs):
             print("Couldn't establish connection to listens database: {}".format(str(e)))
             print("Sleeping 2 seconds and trying again...")
             time.sleep(2)
+
+
+def get_navidrome_listens(user_id: int, timestamps: Sequence[int]) -> dict[int, list[dict]]:
+    """Fetch the user's Navidrome submissions at the exact timestamps on a Last.fm page."""
+    if engine is None:
+        raise RuntimeError("Listens database is required to check for Navidrome submissions")
+
+    query = sqlalchemy.text("""
+        SELECT listened_at, data
+          FROM listen
+         WHERE user_id = :user_id
+           AND listened_at = ANY(:timestamps)
+           AND lower(data->'additional_info'->>'submission_client') = 'navidrome'
+    """)
+    params = {
+        "user_id": user_id,
+        "timestamps": [datetime.fromtimestamp(ts, timezone.utc) for ts in timestamps],
+    }
+    by_timestamp = {}
+    with engine.connect() as connection:
+        for row in connection.execute(query, params):
+            by_timestamp.setdefault(int(row.listened_at.timestamp()), []).append(row.data)
+    return by_timestamp
 
 
 def insert(rows: Sequence[tuple], user_names: dict[int, str] | None = None) -> list[tuple]:
