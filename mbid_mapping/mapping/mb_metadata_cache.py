@@ -680,6 +680,34 @@ class MusicBrainzMetadataCache(MusicBrainzEntityMetadataCache):
             log("mb metadata cache: cannot query rows for update", err)
             return None
 
+    def update_dirty_cache_items(self, recording_mbids):
+        if recording_mbids:
+            super().update_dirty_cache_items(recording_mbids)
+
+        # A release can have an older timestamp than the watermark by the time
+        # the daily canonical rebuild publishes its recording associations.
+        with self.select_conn.cursor() as curs:
+            curs.execute("SELECT to_regclass('mapping.pending_release_changes')")
+            if curs.fetchone()[0] is None:  # Before the first canonical rebuild.
+                return
+            while True:
+                curs.execute("""
+                    SELECT change_id, recording_mbid
+                      FROM mapping.pending_release_changes
+                  ORDER BY change_id
+                     LIMIT %s FOR UPDATE
+                """, (self.batch_size,))
+                changes = curs.fetchall()
+                if not changes:
+                    return
+                # Commit cache writes first. A crash before acknowledgement
+                # replays this batch; newer events for the same MBID survive.
+                super().update_dirty_cache_items({mbid for _, mbid in changes})
+                curs.execute("""
+                    DELETE FROM mapping.pending_release_changes WHERE change_id = ANY(%s)
+                """, ([change_id for change_id, _ in changes],))
+                self.select_conn.commit()
+
     def get_delete_rows_query(self):
         return f"DELETE FROM {self.table_name} WHERE recording_mbid IN %s"
 

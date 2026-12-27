@@ -63,3 +63,30 @@ To test searching the index:
 To run the mapping tests:
 
 ```manage.py test-mapping```
+
+Testing a late release link
+---------------------------
+
+The regression test uses two fresh PostgreSQL databases on loopback. It
+controls the clock, so the test takes seconds even though the example spans
+two cache updates. No MusicBrainz dump or running cron service is needed.
+
+Use a disposable local cluster with your usual PostgreSQL test credentials.
+Run the following from `mbid_mapping/` with the mapper dependencies installed
+and a local `config.py`. The test creates its own source tables and expects
+empty databases. Use a fresh cluster for each run.
+
+```bash
+export PGHOST=127.0.0.1 PGPORT=55432 PGTZ=UTC TZ=UTC
+createdb lb2130_source_test
+createdb listenbrainz_listens_test
+for part in schemas types tables primary_keys views indexes; do
+    psql -X -v ON_ERROR_STOP=1 -d listenbrainz_listens_test \
+        -f "../admin/listens/create_${part}.sql" || break
+done
+LB2130_PORT="$PGPORT" python -m unittest -v mapping.mapping_test.test_release_race
+```
+
+The control track already has a release when the first update runs. The
+other seven tracks should pick up the same album and cover art after the
+mapper publishes their links, without a second edit to the album.
