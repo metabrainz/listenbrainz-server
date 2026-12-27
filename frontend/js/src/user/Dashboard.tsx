@@ -60,6 +60,19 @@ type ListenLoaderData = ListensProps & {
   };
 };
 
+function getListenAnchor(listen: Listen): string | undefined {
+  const msid = getRecordingMSID(listen);
+  if (
+    !msid ||
+    !Number.isSafeInteger(listen.listened_at) ||
+    listen.listened_at <= 0 ||
+    listen.playing_now
+  ) {
+    return undefined;
+  }
+  return `listen-${listen.listened_at}-${msid}`;
+}
+
 export default function Listen() {
   const location = useLocation();
   const params = useParams();
@@ -70,7 +83,7 @@ export default function Listen() {
 
   const { queryKey, queryFn } = RouteQuery(
     ["dashboard", params, searchParamsObject],
-    location.pathname
+    location.pathname + location.search
   );
 
   const { data, refetch } = useQuery<ListenLoaderData>({
@@ -94,6 +107,11 @@ export default function Listen() {
   const nextListenTs =
     pageTimestamps?.oldest ?? listens[listens.length - 1]?.listened_at;
   const hasListenHistory = previousListenTs !== undefined;
+  const linkedListen = location.hash.slice(1);
+  const missingListen =
+    data &&
+    linkedListen.startsWith("listen-") &&
+    !listens.some((listen) => getListenAnchor(listen) === linkedListen);
 
   const { currentUser, websocketsUrl, APIService } = React.useContext(
     GlobalAppContext
@@ -388,7 +406,7 @@ export default function Listen() {
   });
 
   const getListenCard = React.useCallback(
-    (listen: Listen): JSX.Element => {
+    (listen: Listen, anchor?: string): JSX.Element => {
       const isCurrentUser =
         Boolean(listen.user_name) && listen.user_name === currentUser?.name;
       const listenedAt = get(listen, "listened_at");
@@ -411,9 +429,16 @@ export default function Listen() {
         );
       }
       const shouldBeDeleted = isEqual(deletedListen, listen);
+      // max_ts is exclusive, so include the second in which the listen occurred.
+      const timestampLink = anchor
+        ? `?max_ts=${listenedAt + 1}#${anchor}`
+        : undefined;
       return (
         <ListenCard
           key={getListenCardKey(listen)}
+          id={anchor}
+          aria-current={anchor === linkedListen ? true : undefined}
+          timestampLink={timestampLink}
           showTimestamp
           showUsername={false}
           listen={listen}
@@ -424,7 +449,7 @@ export default function Listen() {
         />
       );
     },
-    [currentUser?.name, deletedListen, deleteListenMutation]
+    [currentUser?.name, deletedListen, deleteListenMutation, linkedListen]
   );
 
   const onChangeDateTimePicker = async (selectedDate: Date) => {
@@ -531,7 +556,13 @@ export default function Listen() {
           {user && <UserSocialNetwork userName={user.name} />}
         </div>
         <div className="col-lg-8 order-lg-1">
-          {!hasListenHistory && (
+          {missingListen && (
+            <div className="alert alert-info" role="status">
+              The linked listen could not be found on this page.{" "}
+              <Link to={location.pathname}>View recent listens</Link>
+            </div>
+          )}
+          {!hasListenHistory && !missingListen && (
             <div className="empty-listens">
               <FontAwesomeIcon icon={faCompactDisc as IconProp} size="10x" />
               {isCurrentUsersPage ? (
@@ -568,7 +599,11 @@ export default function Listen() {
                   type="button"
                   className="btn btn-outline-info"
                   onClick={() => {
-                    refetch();
+                    if (isTimeNavigation) {
+                      setSearchParams({});
+                    } else {
+                      refetch();
+                    }
                     setWebSocketListens([]);
                   }}
                 >
@@ -694,7 +729,9 @@ export default function Listen() {
                 ref={listensTable}
                 style={{ opacity: "1" }}
               >
-                {listens.map(getListenCard)}
+                {listens.map((listen) =>
+                  getListenCard(listen, getListenAnchor(listen))
+                )}
               </div>
               {listens.length < expectedListensPerPage && (
                 <h5 className="text-center">No more listens to show</h5>

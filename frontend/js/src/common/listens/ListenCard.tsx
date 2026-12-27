@@ -76,8 +76,10 @@ import {
 
 export type ListenCardProps = {
   listen: Listen;
+  id?: string;
   className?: string;
   showTimestamp: boolean;
+  timestampLink?: string;
   showUsername: boolean;
   // This show under the first line of listen details. It's meant for reviews, etc.
   additionalContent?: string | JSX.Element;
@@ -105,6 +107,7 @@ export default function ListenCard(props: ListenCardProps) {
     listen: listenProp,
     className,
     showTimestamp,
+    timestampLink,
     showUsername,
     additionalContent,
     beforeThumbnailContent,
@@ -347,12 +350,22 @@ export default function ListenCard(props: ListenCardProps) {
     } else if (displayListen.listened_at) {
       date = displayListen.listened_at * 1000;
     }
+    const timestamp = preciseTimestamp(date);
     timeStampForDisplay = (
       <span
         className="listen-time"
         title={fullLocalizedDateFromTimestampOrISODate(date)}
       >
-        {preciseTimestamp(date)}
+        {timestampLink ? (
+          <Link
+            to={timestampLink}
+            aria-label={`Permalink to ${trackName}, ${timestamp}`}
+          >
+            {timestamp}
+          </Link>
+        ) : (
+          timestamp
+        )}
       </span>
     );
   }

@@ -159,6 +159,85 @@ describe("Dashboard page", () => {
     expect(screen.getAllByTestId("listen")).toHaveLength(26);
   });
 
+  it("links to the exact listen when two recordings share a timestamp", async () => {
+    const first = listens[0];
+    const second = {
+      ...listens[1],
+      listened_at: first.listened_at,
+      listened_at_iso: first.listened_at_iso,
+      recording_msid: "250bc441-926e-4b6f-b91d-d9565660382b",
+    };
+    const withoutMSID = {
+      ...listens[2],
+      track_metadata: { artist_name: "SOHN", track_name: "Still Waters" },
+    };
+    const path = "/user/Some%20Listener/";
+    const requests: string[] = [];
+    server.use(
+      http.post("/user/:username/", ({ request }) => {
+        requests.push(new URL(request.url).search);
+        return HttpResponse.json({
+          ...props,
+          user: { name: "Some Listener" },
+          listens: [first, second, withoutMSID],
+          userPinnedRecording: undefined,
+        });
+      })
+    );
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={[`${path}?min_ts=1586523500`]}>
+        <Listens />
+      </MemoryRouter>,
+      { currentUser },
+      { wrapper: reactQueryWrapper },
+      false
+    );
+
+    const links = await screen.findAllByRole("link", { name: /Permalink/ });
+    expect(links).toHaveLength(2);
+    const firstId = `listen-1586523524-${first.track_metadata.additional_info.recording_msid}`;
+    const secondId = `listen-1586523524-${second.recording_msid}`;
+    expect(links[0]).toHaveAttribute(
+      "href",
+      `${path}?max_ts=1586523525#${firstId}`
+    );
+    expect(links[1]).toHaveAttribute(
+      "href",
+      `${path}?max_ts=1586523525#${secondId}`
+    );
+
+    await userEvent.click(links[1]);
+    const cards = await screen.findAllByTestId("listen");
+    expect(requests).toEqual(["?min_ts=1586523500", "?max_ts=1586523525"]);
+    expect(cards[0]).not.toHaveAttribute("aria-current");
+    expect(cards[1]).toHaveAttribute("id", secondId);
+    expect(cards[1]).toHaveAttribute("aria-current", "true");
+  });
+
+  it("does not highlight another listen when the shared listen is missing", () => {
+    queryClient.setQueryData(["dashboard", {}, { max_ts: "1586523525" }], {
+      ...props,
+      listens: [listens[0]],
+      userPinnedRecording: undefined,
+    });
+    renderWithProviders(
+      <MemoryRouter
+        initialEntries={["/?max_ts=1586523525#listen-1586523524-missing"]}
+      >
+        <Listens />
+      </MemoryRouter>,
+      { currentUser },
+      { wrapper: reactQueryWrapper },
+      false
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      /linked listen could not be found/i
+    );
+    expect(screen.getByTestId("listen")).not.toHaveAttribute("aria-current");
+  });
+
   it("shows the user's listen count component", async () => {
     renderWithProviders(
       <Listens />,
@@ -433,6 +512,30 @@ describe("Dashboard page", () => {
       );
       expect(wsListens).toHaveLength(1);
       expect(screen.queryAllByTestId("listen")).toHaveLength(27);
+    });
+
+    it("returns to recent listens from a permalink when showing fresh listens", async () => {
+      const msid = listens[0].track_metadata.additional_info.recording_msid;
+      const url = `/?max_ts=1586523525#listen-1586523524-${msid}`;
+      renderWithProviders(
+        <MemoryRouter initialEntries={[url]}>
+          <Listens />
+        </MemoryRouter>,
+        { currentUser },
+        { wrapper: reactQueryWrapper },
+        false
+      );
+
+      await screen.findByTestId("listens");
+      await websocketServer.connected;
+      await act(async () => {
+        websocketServer.server.emit("listen", JSON.stringify(mockListen));
+      });
+      await userEvent.click(await screen.findByText("See more fresh listens"));
+      await waitFor(() => {
+        expect(queryClient.getQueryState(queryKey)?.status).toBe("success");
+      });
+      expect(screen.queryByTestId("webSocketListens")).not.toBeInTheDocument();
     });
 
     it('calls correct event for "playing_now" event', async () => {
