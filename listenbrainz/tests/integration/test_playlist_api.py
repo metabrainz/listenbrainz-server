@@ -476,6 +476,37 @@ class PlaylistAPITestCase(IntegrationTestCase):
                 self.assert400(response)
                 self.assertIn("unicode null", response.json["error"])
 
+    def test_playlist_search_and_tag_null_character(self):
+        """ Test that a null character in a playlist search or a deleted tag returns 400 """
+
+        searches = (
+            ("playlist_api_v1.search_playlist", {"query": "road\x00trip"}),
+            ("api_v1.search_user_playlist", {"playlist_user_name": self.user["musicbrainz_id"],
+                                             "query": "road\x00trip"}),
+            ("api_v1.search_user_playlist", {"playlist_user_name": self.user["musicbrainz_id"],
+                                             "query": "road trip", "tag": "ro\x00ck"}),
+        )
+        for endpoint, params in searches:
+            with self.subTest(endpoint=endpoint, params=params):
+                response = self.client.get(self.custom_url_for(endpoint, **params))
+                self.assert400(response)
+                self.assertIn("unicode null", response.json["error"])
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=get_test_data(),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        playlist_mbid = response.json["playlist_mbid"]
+
+        response = self.client.delete(
+            self.custom_url_for("playlist_api_v1.delete_playlist_tag", playlist_mbid=playlist_mbid, tag="ro\x00ck"),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert400(response)
+        self.assertIn("unicode null", response.json["error"])
+
     def test_playlist_edit(self):
         """ Test to ensure editing a playlist works """
 

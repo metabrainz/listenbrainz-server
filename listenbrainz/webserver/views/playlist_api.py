@@ -455,6 +455,8 @@ def search_playlist():
     if not query or len(query) < 3:
         log_raise_400("Query string must be at least 3 characters long.")
 
+    check_for_unicode_null_recursively({"query": query})
+
     playlists, playlist_count = db_playlist.search_playlist(db_conn, query, count, offset)
 
     return jsonify(serialize_playlists(playlists, playlist_count, count, offset))
@@ -924,6 +926,8 @@ def delete_playlist_tag(playlist_mbid, tag):
 
     if playlist.creator_id != user["id"]:
         raise APIForbidden("You are not allowed to edit tags on this playlist.")
+
+    check_for_unicode_null_recursively({"tag": tag})
 
     try:
         db_playlist.remove_tag_from_playlist(db_conn, playlist.id, tag)

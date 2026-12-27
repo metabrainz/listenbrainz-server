@@ -25,7 +25,8 @@ from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR, REJ
 from listenbrainz.webserver.views.api_tools import insert_payload, log_raise_400, validate_listen, \
     is_valid_uuid, MAX_LISTEN_PAYLOAD_SIZE, MAX_LISTENS_PER_REQUEST, MAX_LISTEN_SIZE, LISTEN_TYPE_SINGLE, \
     LISTEN_TYPE_IMPORT, LISTEN_TYPE_PLAYING_NOW, validate_auth_header, \
-    get_non_negative_param, _parse_int_arg, _validate_get_listens_endpoint_params
+    get_non_negative_param, _parse_int_arg, _validate_get_listens_endpoint_params, \
+    check_for_unicode_null_recursively
 from listenbrainz.messybrainz import submit_recording
 
 api_bp = Blueprint('api_v1', __name__)
@@ -811,6 +812,7 @@ def search_user_playlist(playlist_user_name):
         log_raise_400("Query string must be at least 3 characters long.")
 
     tags = request.args.getlist("tag")
+    check_for_unicode_null_recursively({"query": query, "tags": tags})
 
     viewer_id = user["id"] if user else None
     playlists, playlist_count = db_playlist.search_playlists_for_user(
