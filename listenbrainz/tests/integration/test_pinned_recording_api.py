@@ -172,6 +172,27 @@ class PinnedRecAPITestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(response.json["code"], 400)
 
+    def test_pin_null_character(self):
+        """Tests that pin endpoint returns 400 if blurb_content has a null character"""
+        invalid_blurb_content = "great\x00song"
+
+        invalid_pin_1 = {
+            "recording_msid": "7f3d82ee-3817-4367-9eec-f33a312247a1",
+            "recording_mbid": "7f3d82ee-3817-4367-9eec-f33a312247a1",
+            "blurb_content": invalid_blurb_content,
+        }
+
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.pin_recording_for_user"),
+            data=json.dumps(invalid_pin_1),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+
+        self.assert400(response)
+        self.assertEqual(response.json["code"], 400)
+        self.assertIn("unicode null", response.json["error"])
+
     def test_pin_invalid_pinned_until(self):
         """Tests that pin endpoint returns 400 on invalid JSON / validation error"""
         invalid_pin_1 = {
@@ -674,6 +695,33 @@ class PinnedRecAPITestCase(IntegrationTestCase):
         )
         self.assert400(response)
         self.assertEqual(response.json["code"], 400)
+
+        pin_after_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+        self.assertEqual(pin_after_update.blurb_content, self.pinned_rec_samples[0]["blurb_content"])
+
+    def test_update_pin_null_character(self):
+        """ Tests that update pin returns 400 and keeps the old blurb if the new one has a null character """
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.pin_recording_for_user"),
+            data=json.dumps(self.pinned_rec_samples[0]),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+        self.assert200(response)
+
+        pin_to_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
+        invalid_blurb_content = "great\x00song"
+
+        response = self.client.post(
+            self.custom_url_for("pinned_rec_api_bp_v1.update_blurb_content_pinned_recording",
+                                row_id=pin_to_update.row_id),
+            data=json.dumps({"blurb_content": invalid_blurb_content}),
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])},
+            content_type="application/json",
+        )
+        self.assert400(response)
+        self.assertEqual(response.json["code"], 400)
+        self.assertIn("unicode null", response.json["error"])
 
         pin_after_update = db_pinned_rec.get_current_pin_for_user(self.db_conn, self.user["id"])
         self.assertEqual(pin_after_update.blurb_content, self.pinned_rec_samples[0]["blurb_content"])

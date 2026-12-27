@@ -24,7 +24,7 @@ from listenbrainz.webserver.decorators import crossdomain, api_listens_db_needed
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound, APIForbidden, APIError, PlaylistAPIXMLError, APIUnauthorized, APIServiceUnavailable
 from brainzutils.ratelimit import ratelimit
 from listenbrainz.webserver.views.api_tools import log_raise_400, is_valid_uuid, validate_auth_header, \
-    _filter_description_html, get_non_negative_param
+    _filter_description_html, get_non_negative_param, check_for_unicode_null_recursively
 from listenbrainz.db.model.playlist import Playlist, WritablePlaylist, WritablePlaylistRecording, \
     PLAYLIST_EXTENSION_URI, PLAYLIST_TRACK_URI_PREFIX, PLAYLIST_URI_PREFIX, PLAYLIST_TRACK_EXTENSION_URI, \
     PLAYLIST_ARTIST_URI_PREFIX, PLAYLIST_RELEASE_URI_PREFIX
@@ -93,6 +93,8 @@ def validate_playlist(jspf):
 
     if "playlist" not in jspf:
         log_raise_400("JSPF playlist requires 'playlist' element")
+
+    check_for_unicode_null_recursively(jspf)
 
     if "title" in jspf["playlist"]:
         title = jspf["playlist"]["title"]

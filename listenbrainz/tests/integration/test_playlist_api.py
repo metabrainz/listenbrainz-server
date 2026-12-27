@@ -436,6 +436,46 @@ class PlaylistAPITestCase(IntegrationTestCase):
 
         # Check private too
 
+    def test_playlist_null_character(self):
+        """ Test that creating or editing a playlist with a null character returns 400 """
+
+        playlist = get_test_data()
+
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=playlist,
+            headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+        )
+        self.assert200(response)
+        self.assertEqual(response.json["status"], "ok")
+        self.assertNotEqual(response.json["playlist_mbid"], "")
+
+        playlist_mbid = response.json["playlist_mbid"]
+
+        bad_title = get_test_data()
+        bad_title["playlist"]["title"] = "road\x00trip"
+
+        bad_collaborator = get_test_data()
+        bad_collaborator["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["collaborators"] = ["some\x00user"]
+
+        for field, bad_playlist in (("title", bad_title), ("collaborators", bad_collaborator)):
+            with self.subTest(field=field):
+                response = self.client.post(
+                    self.custom_url_for("playlist_api_v1.create_playlist"),
+                    json=bad_playlist,
+                    headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+                )
+                self.assert400(response)
+                self.assertIn("unicode null", response.json["error"])
+
+                response = self.client.post(
+                    self.custom_url_for("playlist_api_v1.edit_playlist", playlist_mbid=playlist_mbid),
+                    json=bad_playlist,
+                    headers={"Authorization": "Token {}".format(self.user["auth_token"])}
+                )
+                self.assert400(response)
+                self.assertIn("unicode null", response.json["error"])
+
     def test_playlist_edit(self):
         """ Test to ensure editing a playlist works """
 
