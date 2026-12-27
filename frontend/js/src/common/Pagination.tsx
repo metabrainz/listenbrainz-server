@@ -15,6 +15,11 @@ export default function Pagination(props: PaginationProps) {
     handleClickPrevious,
     handleClickNext,
   } = props;
+
+  if (!Number.isFinite(currentPageNo) || !Number.isFinite(totalPageCount)) {
+    return null;
+  }
+
   return (
     <nav role="navigation" aria-label="Pagination" style={{ maxWidth: "none" }}>
       <ul className="pagination" style={{ display: "flex" }}>
