@@ -39,7 +39,6 @@ import { RouteQuery } from "../utils/Loader";
 import SimilarArtistComponent from "../explore/music-neighborhood/components/SimilarArtist";
 import EntityCoverArtPlaceholder from "../components/EntityCoverArtPlaceholder";
 import Pill from "../components/Pill";
-import HorizontalScrollContainer from "../components/HorizontalScrollContainer";
 import Username from "../common/Username";
 import CBReview from "../cb-review/CBReview";
 import { setAmbientQueueAtom } from "../common/brainzplayer/BrainzPlayerAtoms";
@@ -102,6 +101,19 @@ export const typeOrder = [
   "Remix",
   "Broadcast",
 ];
+export const getReleaseGroupType = (rg: {
+  type?: string;
+  secondary_types?: string[];
+}): string => rg.secondary_types?.[0] ?? rg.type ?? "Other";
+export const getDefaultSelectedTypes = (availableTypes: string[]): string[] => {
+  const defaults = availableTypes.filter(
+    (type) => type === "Album" || type === "EP"
+  );
+  if (defaults.length > 0) {
+    return defaults;
+  }
+  return availableTypes.length > 0 ? [availableTypes[0]] : [];
+};
 export const sortReleaseGroups = (
   sort: "release_date" | "total_listen_count",
   releaseGroupsInput: ReleaseGroupWithSecondaryTypesAndListenCount[]
@@ -120,7 +132,9 @@ export const sortReleaseGroups = (
     ["desc", "desc", "asc"]
   );
 
-export const getReleaseCard = (rg: ReleaseGroup) => {
+export const getReleaseCard = (
+  rg: ReleaseGroup & { secondary_types?: string[] }
+) => {
   return (
     <ReleaseCard
       key={rg.mbid}
@@ -129,6 +143,7 @@ export const getReleaseCard = (rg: ReleaseGroup) => {
       releaseGroupMBID={rg.mbid}
       releaseName={rg.name}
       releaseTypePrimary={rg.type}
+      releaseTypeSecondary={rg.secondary_types?.[0]}
       artistCredits={rg.artists}
       artistCreditName={rg.artists
         .map((ar) => ar.artist_credit_name + ar.join_phrase)
@@ -181,29 +196,33 @@ export default function ArtistPage(): JSX.Element {
   const [expandPopularTracks, setExpandPopularTracks] = React.useState<boolean>(
     false
   );
-  const [expandDiscography, setExpandDiscography] = React.useState<boolean>(
-    false
+  const [selectedTypes, setSelectedTypes] = React.useState<string[] | null>(
+    null
   );
 
-  // Sort by the more precise secondary type first to create categories like "Live", "Compilation" and "Remix" instead of
-  // "Album + Live", "Single + Live", "EP + Live", "Broadcast + Live" and "Album + Remix", etc.
-  const rgGroups = groupBy(
-    releaseGroups,
-    (rg) => rg.secondary_types?.[0] ?? rg.type ?? "Other"
-  );
+  // Derive each release group's display type (first secondary type, else primary, else "Other")
+  // for both the filter pills and the card labels.
+  const rgGroups = groupBy(releaseGroups, getReleaseGroupType);
 
   const last = Object.keys(rgGroups).length;
-  const sortedRgGroupsKeys = sortBy(Object.keys(rgGroups), (type) =>
+  const availableTypes = sortBy(Object.keys(rgGroups), (type) =>
     typeOrder.indexOf(type) !== -1 ? typeOrder.indexOf(type) : last
   );
 
-  const groupedReleaseGroups: Record<
-    string,
-    ReleaseGroupWithSecondaryTypesAndListenCount[]
-  > = {};
-  sortedRgGroupsKeys.forEach((type) => {
-    groupedReleaseGroups[type] = sortReleaseGroups(sort, rgGroups[type]);
-  });
+  const effectiveSelectedTypes =
+    selectedTypes ?? getDefaultSelectedTypes(availableTypes);
+
+  const toggleType = (type: string) => {
+    const next = effectiveSelectedTypes.includes(type)
+      ? effectiveSelectedTypes.filter((t) => t !== type)
+      : [...effectiveSelectedTypes, type];
+    setSelectedTypes(next);
+  };
+
+  const filteredReleaseGroups = (releaseGroups ?? []).filter((rg) =>
+    effectiveSelectedTypes.includes(getReleaseGroupType(rg))
+  );
+  const sortedReleaseGroups = sortReleaseGroups(sort, filteredReleaseGroups);
 
   // Fetch reviews using React Query
   const { data: reviewsData, isError: reviewsError } = useQuery<{
@@ -289,21 +308,9 @@ export default function ArtistPage(): JSX.Element {
 
   React.useEffect(() => {
     // Reset default view
-    setExpandDiscography(false);
+    setSelectedTypes(null);
     setExpandPopularTracks(false);
   }, [artist?.artist_mbid]);
-
-  const releaseGroupTypesNames = Object.entries(groupedReleaseGroups);
-
-  // Only show "full discography" button if there are more than 4 rows
-  // in total across categories, after which we crop the container
-  const showFullDiscographyButton =
-    releaseGroupTypesNames.reduce(
-      (rows, curr) =>
-        // add up the number of rows (max of 2 rows in the css grid)
-        rows + (curr[1].length > COVER_ART_SINGLE_ROW_COUNT ? 2 : 1),
-      0
-    ) > 4;
 
   const hasSimilarArtists = similarArtists && similarArtists.artists.length > 0;
 
@@ -527,37 +534,41 @@ export default function ArtistPage(): JSX.Element {
             </div>
           )}
         </div>
-        <div
-          className={`discography ${
-            expandDiscography || !showFullDiscographyButton ? "expanded" : ""
-          }`}
-        >
-          {releaseGroupTypesNames.map(([type, rgGroup]) => (
+        <div className="discography">
+          {availableTypes.length > 0 && (
             <div className="albums">
               <div className="listen-header">
-                <h3 className="header-with-line">{type}</h3>
+                <div
+                  className="flex-wrap header-with-line"
+                  role="group"
+                  aria-label="Filter by release type"
+                >
+                  {availableTypes.map((type) => {
+                    const isSelected = effectiveSelectedTypes.includes(type);
+                    return (
+                      <Pill
+                        key={type}
+                        type="secondary"
+                        active={isSelected}
+                        aria-pressed={isSelected}
+                        onClick={() => toggleType(type)}
+                      >
+                        {type}
+                      </Pill>
+                    );
+                  })}
+                </div>
                 <SortingButtons sort={sort} setSort={setSort} />
               </div>
-              <HorizontalScrollContainer
-                className={`cover-art-container ${
-                  rgGroup.length <= COVER_ART_SINGLE_ROW_COUNT
-                    ? "single-row"
-                    : ""
-                }`}
-              >
-                {rgGroup.map(getReleaseCard)}
-              </HorizontalScrollContainer>
-            </div>
-          ))}
-          {showFullDiscographyButton && (
-            <div className="read-more mb-3">
-              <button
-                type="button"
-                className="btn btn-outline-info"
-                onClick={() => setExpandDiscography((prevValue) => !prevValue)}
-              >
-                See {expandDiscography ? "less" : "full discography"}
-              </button>
+              {sortedReleaseGroups.length > 0 ? (
+                <div className="cover-art-container artist-discography">
+                  {sortedReleaseGroups.map(getReleaseCard)}
+                </div>
+              ) : (
+                <p className="text-muted">
+                  No releases match the selected filters.
+                </p>
+              )}
             </div>
           )}
         </div>

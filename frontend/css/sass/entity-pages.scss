@@ -134,6 +134,13 @@ $white-gradient: linear-gradient(to bottom, transparent, #fff 65%);
       padding-bottom: 4em;
     }
   }
+  &.artist-page .entity-page-content .discography {
+    max-height: none;
+    overflow: visible;
+    .listen-header {
+      align-items: flex-start;
+    }
+  }
 
   .top-listeners {
     max-width: 400px;
@@ -228,6 +235,12 @@ $white-gradient: linear-gradient(to bottom, transparent, #fff 65%);
           grid-template-rows: repeat(2, 1fr);
           &.single-row {
             grid-template-rows: repeat(1, 1fr);
+          }
+          &.artist-discography {
+            grid-auto-flow: row;
+            grid-template-columns: repeat(auto-fill, minmax(12em, 1fr));
+            grid-template-rows: none;
+            margin-bottom: 2em;
           }
           .cover-art {
             aspect-ratio: 1;
