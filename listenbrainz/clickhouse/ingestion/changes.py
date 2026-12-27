@@ -94,13 +94,28 @@ def store_deletions(client, instances):
     _insert(client, instances, INSTANCE_COLUMNS, deleted=1)
 
 
-def notify(client, where, parameters=None, external_data=None):
-    """Record the user days of the events matching ``where`` for the next incremental refresh."""
+def notify_days(client, touched):
+    """Keep the day's latest submission and the earliest creation among just the incoming events."""
     client.command(f"""
-        INSERT INTO user_listen_ingestions_live (epoch, user_id, day, last_created)
-        SELECT {{epoch:UInt64}}, user_id, day, max(created) FROM {EVENTS} WHERE {where} GROUP BY user_id, day
-    """, parameters={**(parameters or {}), "epoch": get_import_state(client, STATS_EPOCH)},
-                   external_data=external_data, settings={"async_insert": 0})
+        INSERT INTO user_listen_ingestions_live
+            (epoch, user_id, day, last_created, earliest_created_us, force_recount)
+        SELECT {{epoch:UInt64}}, user_id, day, last_created, earliest_created_us, force_recount
+          FROM (
+              SELECT user_id, day, max(created) AS last_created FROM {EVENTS}
+               WHERE (user_id, day) IN (SELECT user_id, day FROM touched)
+               GROUP BY user_id, day
+          ) AS days INNER JOIN touched USING (user_id, day)
+    """, parameters={"epoch": get_import_state(client, STATS_EPOCH)}, external_data=touched,
+                   settings={"async_insert": 0})
+
+
+def notify_history(client, user):
+    """Mark all stored days for a recount, even when the user has no surviving listens."""
+    client.command(f"""
+        INSERT INTO user_listen_ingestions_live (epoch, user_id, day, last_created, force_recount)
+        SELECT {{epoch:UInt64}}, user_id, day, max(created), 1 FROM {EVENTS}
+         WHERE user_id = {{user:UInt32}} GROUP BY user_id, day
+    """, parameters={"user": user, "epoch": get_import_state(client, STATS_EPOCH)}, settings={"async_insert": 0})
 
 
 def _trim_events(client):
