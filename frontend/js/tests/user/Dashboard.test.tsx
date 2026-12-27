@@ -99,9 +99,19 @@ jest.mock("react-datetime-picker/dist/entry.nostyle", () => {
   return MockDateTimePicker;
 });
 
+let server: SetupServerApi;
+
+// Run after React Testing Library unmounts the dashboard.
+afterEach(async () => {
+  await queryClient.cancelQueries();
+  queryClient.clear();
+  server.resetHandlers();
+  mockSearchParam = {};
+  window.history.replaceState({}, "", "/");
+});
+
 describe("Dashboard page", () => {
   jest.setTimeout(10000);
-  let server: SetupServerApi;
   beforeAll(async () => {
     const handlers = [
       http.post("/", async (path) => HttpResponse.json(props)),
@@ -127,13 +137,6 @@ describe("Dashboard page", () => {
     ];
     server = setupServer(...handlers);
     server.listen();
-  });
-  afterEach(async () => {
-    await queryClient.cancelQueries();
-    queryClient.clear();
-    server.resetHandlers();
-    mockSearchParam = {};
-    window.history.replaceState({}, "", "/");
   });
   afterAll(() => {
     server.close();
