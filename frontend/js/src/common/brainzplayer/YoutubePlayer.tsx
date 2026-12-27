@@ -148,6 +148,8 @@ export default class YoutubePlayer
   // The listen to play once the Youtube player is ready
   pendingListen?: Listen | JSPFTrack;
   pendingListenTimerId?: NodeJS.Timeout;
+  // Set when the player did not load in time, so that the next listens don't wait for it too
+  playerLoadTimedOut = false;
   handleWindowResizeThrottle: (() => void) & {
     cancel: () => void;
     flush: () => void;
@@ -201,6 +203,7 @@ export default class YoutubePlayer
 
   onReady = (event: YT.PlayerEvent): void => {
     this.youtubePlayer = event.target;
+    this.playerLoadTimedOut = false;
     const { pendingListen } = this;
     this.clearPendingListen();
     // Don't start if another music service was selected in the meantime
@@ -222,6 +225,7 @@ export default class YoutubePlayer
     this.pendingListen = listen;
     this.pendingListenTimerId = setTimeout(() => {
       this.clearPendingListen();
+      this.playerLoadTimedOut = true;
       if (store.get(currentDataSourceNameAtom) === this.name) {
         const { onTrackNotFound } = this.props;
         onTrackNotFound();
@@ -389,6 +393,11 @@ export default class YoutubePlayer
   playListen = (listen: Listen | JSPFTrack, streamingUrl?: string) => {
     // The player is only created when the first listen is played, and takes a while to load
     if (!this.youtubePlayer) {
+      if (this.playerLoadTimedOut) {
+        const { onTrackNotFound } = this.props;
+        onTrackNotFound();
+        return;
+      }
       this.playListenWhenReady(listen);
       return;
     }

@@ -341,6 +341,22 @@ describe("YoutubePlayer", () => {
       expect(mockPlayer.loadVideoById).not.toHaveBeenCalled();
     });
 
+    it("does not wait again after the player failed to load, until it is ready", async () => {
+      const playerRef = await setupComponent();
+      playerRef.playListen(createListen("firstvideo1"));
+      jest.advanceTimersByTime(10000);
+      expect(props.onTrackNotFound).toHaveBeenCalledTimes(1);
+
+      playerRef.playListen(createListen("secondvide2"));
+      expect(props.onTrackNotFound).toHaveBeenCalledTimes(2);
+
+      await playerReady();
+      playerRef.playListen(createListen("dQw4w9WgXcQ"));
+      expect(mockPlayer.loadVideoById).toHaveBeenCalledTimes(1);
+      expect(mockPlayer.loadVideoById).toHaveBeenCalledWith("dQw4w9WgXcQ");
+      expect(props.onTrackNotFound).toHaveBeenCalledTimes(2);
+    });
+
     it("does not play the listen after it was stopped", async () => {
       const playerRef = await setupComponent();
       playerRef.playListen(createListen("dQw4w9WgXcQ"));
