@@ -1,0 +1,22 @@
+// dot -Tsvg clickhouse-popularity-selection.dot -o clickhouse-popularity-selection.svg
+digraph popularity_selection {
+    graph [bgcolor="transparent", nodesep=0.35, ranksep=0.33, pad=0.12];
+    node [shape=box, style="rounded,filled", color="#536577", fillcolor="#edf3f7",
+          fontname="DejaVu Sans", fontcolor="#203345", fontsize=12, margin="0.15,0.10"];
+    edge [color="#536577", fontcolor="#384959", fontname="DejaVu Sans", fontsize=11, arrowsize=0.75];
+
+    check [label=<<B>Check all notified days for one user</B><BR/>Any deletion, or any listen created<BR/>at or before the saved cutoff?>];
+    groups [label=<<B>Group membership changed</B><BR/>Listeners of the previous group<BR/>or unresolved release>];
+    add [label=<<B>Additions</B><BR/>Read newer submissions<BR/>on the notified days only>,
+         color="#27765f", fillcolor="#e2f5ee"];
+    recount [label=<<B>Recount</B><BR/>Read the user's entire<BR/>surviving history>,
+             color="#a06d28", fillcolor="#fff3de"];
+    sum [label=<<B>Add to the saved count</B><BR/>current = previous + new plays>];
+    replace [label=<<B>Replace the saved count</B><BR/>current = surviving plays>];
+
+    check -> add [label=" No", color="#27765f"];
+    check -> recount [label=" Yes", color="#a06d28"];
+    groups -> recount [label=" Even without new plays", color="#a06d28"];
+    add -> sum;
+    recount -> replace;
+}

@@ -13,6 +13,11 @@ untouched. The release API and Fresh Releases still query
 ``popularity.release``. Once the scheduled Spark popularity job stops,
 the release tables retain their last values unless updated separately.
 
+.. toctree::
+   :maxdepth: 1
+
+   clickhouse-popularity-calculation
+
 Running a refresh
 -----------------
 

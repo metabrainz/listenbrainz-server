@@ -1,0 +1,23 @@
+// dot -Tsvg clickhouse-popularity-groups.dot -o clickhouse-popularity-groups.svg
+digraph popularity_groups {
+    graph [bgcolor="transparent", nodesep=0.35, ranksep=0.37, pad=0.12];
+    node [shape=box, style="rounded,filled", color="#536577", fillcolor="#edf3f7",
+          fontname="DejaVu Sans", fontcolor="#203345", fontsize=12, margin="0.16,0.10"];
+    edge [color="#536577", fontcolor="#384959", fontname="DejaVu Sans", fontsize=11, arrowsize=0.75];
+
+    before [label=<<B>Before · Group G</B><BR/>5 plays by one listener>];
+    recount [label=<<B>Recount the listener's plays</B><BR/>Resolve each release with the new mapping>,
+             color="#a06d28", fillcolor="#fff3de"];
+    a [label=<<B>Release A</B><BR/>3 plays>];
+    b [label=<<B>Release B</B><BR/>2 plays>];
+    h [label=<<B>After · Group H</B><BR/>3 plays by one listener<BR/><FONT POINT-SIZE="11">+3 plays, +1 listener</FONT>>,
+       color="#27765f", fillcolor="#e2f5ee"];
+    g [label=<<B>After · Group G</B><BR/>2 plays by one listener<BR/><FONT POINT-SIZE="11">−3 plays, no listener change</FONT>>,
+       color="#a06d28", fillcolor="#fff3de"];
+
+    before -> recount [label=" A moves to H"];
+    recount -> a;
+    recount -> b;
+    a -> h [label=" moves to H"];
+    b -> g [label=" stays in G"];
+}
