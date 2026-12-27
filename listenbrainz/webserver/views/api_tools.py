@@ -129,7 +129,8 @@ def _lookup_recording_mbid_for_playing_now(track_metadata):
 def _lookup_playing_now_duration(track_metadata):
     """Resolve track duration in seconds from MusicBrainz metadata when omitted."""
     additional_info = track_metadata.get('additional_info') or {}
-    recording_mbid = additional_info.get('recording_mbid')
+    explicit_recording_mbid = additional_info.get('recording_mbid')
+    recording_mbid = explicit_recording_mbid
     if not recording_mbid:
         recording_mbid = _lookup_recording_mbid_for_playing_now(track_metadata)
     if not recording_mbid:
@@ -143,6 +144,10 @@ def _lookup_playing_now_duration(track_metadata):
     if isinstance(length_ms, (int, float)) and not isinstance(length_ms, bool) and length_ms > 0:
         duration_sec = int(length_ms // 1000)
         if duration_sec > 0:
+            # Name-based lookups can match a shorter studio version when a longer live version is playing,
+            # so never expire sooner than PLAYING_NOW_MAX_DURATION unless an explicit recording_mbid was given.
+            if not explicit_recording_mbid:
+                return max(duration_sec, current_app.config['PLAYING_NOW_MAX_DURATION'])
             return duration_sec
     return None
 

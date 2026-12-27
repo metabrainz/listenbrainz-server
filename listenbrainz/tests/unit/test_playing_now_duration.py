@@ -87,6 +87,41 @@ class PlayingNowDurationTestCase(unittest.TestCase):
         mock_fetch.assert_called_once_with([mbid], [])
         mock_redis.put_playing_now.assert_called_once_with(1, listen, 1412)
 
+    def test_missing_mbid_shorter_duration_uses_default_max_duration(self):
+        from listenbrainz.webserver.views import api_tools
+        from listenbrainz.webserver.views import metadata_api
+
+        mbid = "22222222-2222-2222-2222-222222222222"
+        listen = self._make_listen(additional_info={})
+        mock_query = MagicMock()
+        mock_query.fetch.return_value = [SimpleNamespace(recording_mbid=mbid)]
+
+        with self.app.app_context(), \
+             patch.object(api_tools.redis_connection, "_redis") as mock_redis, \
+             patch("listenbrainz.labs_api.labs.api.artist_credit_recording_lookup.ArtistCreditRecordingLookupQuery", return_value=mock_query), \
+             patch.object(metadata_api, "fetch_metadata", return_value={mbid: {"recording": {"length": 321000}}}) as mock_fetch:
+            mock_redis.get_playing_now.return_value = None
+            api_tools.handle_playing_now(listen)
+
+        mock_query.fetch.assert_called_once()
+        mock_fetch.assert_called_once_with([mbid], [])
+        mock_redis.put_playing_now.assert_called_once_with(1, listen, 600)
+
+    def test_explicit_mbid_shorter_duration_uses_looked_up_duration(self):
+        from listenbrainz.webserver.views import api_tools
+        from listenbrainz.webserver.views import metadata_api
+
+        mbid = "55555555-5555-5555-5555-555555555555"
+        listen = self._make_listen({"recording_mbid": mbid})
+        with self.app.app_context(), \
+             patch.object(api_tools.redis_connection, "_redis") as mock_redis, \
+             patch.object(metadata_api, "fetch_metadata", return_value={mbid: {"recording": {"length": 321000}}}) as mock_fetch:
+            mock_redis.get_playing_now.return_value = None
+            api_tools.handle_playing_now(listen)
+
+        mock_fetch.assert_called_once_with([mbid], [])
+        mock_redis.put_playing_now.assert_called_once_with(1, listen, 321)
+
     def test_lookup_without_length_falls_back_to_default_max_duration(self):
         from listenbrainz.webserver.views import api_tools
         from listenbrainz.webserver.views import metadata_api
