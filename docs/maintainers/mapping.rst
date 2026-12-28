@@ -47,3 +47,36 @@ The mapper will pick up these items and put them on the queue again.
     UPDATE mbid_mapping SET last_updated = 'epoch' WHERE match_type = 'no_match' AND last_updated = now() - interval '1 day';
 
 In the LB production environment these items will be picked up and re-processed once a day.
+
+When MusicBrainz merges two recordings
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A listener can link a track correctly and still lose the album cover after a
+MusicBrainz merge. The listen still points to the old recording, and a cache
+entry for that ID may still exist even though it has no release information.
+
+The daily mapper copies MusicBrainz recording redirects into
+``mapping.recording_mbid_redirect`` in the listens database. When reading a
+listen, the PostgreSQL store first picks the recording using the usual
+mapping preferences. It then follows the redirect before looking up the
+release and artwork. The original listen and the listener's choice stay intact.
+
+For an existing installation, apply
+``admin/listens/updates/2026-12-27-recording-mbid-redirect.sql`` to the listens
+database before deploying the updated reader. The next canonical rebuild
+fills the table. Until then, lookups work as they did before.
+
+To check a merge, look up the old MBID in the listens database. For example,
+this query follows the recording for “Cross the Tracks” in
+`LB-2130 <https://tickets.metabrainz.org/browse/LB-2130>`_.
+
+.. code-block:: sql
+
+    SELECT redirect.new_mbid, cache.release_mbid
+      FROM mapping.recording_mbid_redirect redirect
+      LEFT JOIN mapping.mb_metadata_cache cache
+        ON cache.recording_mbid = redirect.new_mbid
+     WHERE redirect.old_mbid = '44e7f9c7-f132-4cc0-8b1c-ed5ecc7c790f';
+
+If the new MBID appears but the release is still missing, check the metadata
+for the new recording before asking the listener to link the track again.

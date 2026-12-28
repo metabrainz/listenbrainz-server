@@ -6,6 +6,7 @@ from unidecode import unidecode
 from mapping.canonical_musicbrainz_data_base import CanonicalMusicBrainzDataBase
 from mapping.canonical_musicbrainz_data_release_support import CanonicalMusicBrainzDataReleaseSupport
 from mapping.utils import log
+from mapping.recording_mbid_redirect import RecordingMBIDRedirect
 from mapping.custom_sorts import create_custom_sort_tables
 from mapping.canonical_recording_redirect import CanonicalRecordingRedirect
 from mapping.canonical_recording_release_redirect import CanonicalRecordingReleaseRedirect
@@ -86,6 +87,7 @@ def create_canonical_musicbrainz_data(use_lb_conn: bool):
         can = CanonicalRecordingRedirect(mb_conn, lb_conn, unlogged=unlogged)
         mapping = CanonicalMusicBrainzData(mb_conn, lb_conn, unlogged=unlogged)
         mapping.add_additional_bulk_table(can)
+        redirects = RecordingMBIDRedirect(mb_conn, lb_conn, unlogged=unlogged)
         can_rel = CanonicalReleaseRedirect(mb_conn, lb_conn, unlogged=unlogged)
 
         if lb_conn:
@@ -103,9 +105,11 @@ def create_canonical_musicbrainz_data(use_lb_conn: bool):
 
         can_rec_rel.run(no_swap=True)
         mapping_release.run(no_swap=True)
+        redirects.run(no_swap=True)
 
         # Now swap everything into production in a single transaction
         log("canonical_musicbrainz_data: Swap into production")
+        redirects.swap_into_production(no_swap_transaction=True)
         if lb_conn:
             releases.swap_into_production(no_swap_transaction=True, swap_conn=mb_conn)
             mapping_release.swap_into_production(no_swap_transaction=True, swap_conn=lb_conn)

@@ -207,6 +207,14 @@ class PostgresListenStore:
                        AND user_mm.user_id = l.user_id
                  LEFT JOIN mapping.mbid_manual_mapping_top other_mm
                         ON l.recording_msid = other_mm.recording_msid
+              ), resolved_listens AS (
+                    SELECT sl.user_id, sl.recording_msid, sl.submitted_mbid
+                         , COALESCE(redirect_cache.recording_mbid, sl.recording_mbid) AS recording_mbid
+                      FROM selected_listens sl
+                 LEFT JOIN mapping.recording_mbid_redirect redirect
+                        ON redirect.old_mbid = sl.recording_mbid
+                 LEFT JOIN mapping.mb_metadata_cache redirect_cache
+                        ON redirect_cache.recording_mbid = redirect.new_mbid
               )     SELECT sl.user_id
                          , sl.recording_msid::TEXT
                          , sl.submitted_mbid::TEXT
@@ -221,7 +229,7 @@ class PostgresListenStore:
                          , array_agg(artist->>'name' ORDER BY position) AS ac_names
                          , array_agg(artist->>'join_phrase' ORDER BY position) AS ac_join_phrases
                          , bool_or(mbc.recording_mbid IS NOT NULL) AS has_metadata
-                      FROM selected_listens sl
+                      FROM resolved_listens sl
                  LEFT JOIN mapping.mb_metadata_cache mbc
                         ON sl.recording_mbid = mbc.recording_mbid
          LEFT JOIN LATERAL jsonb_array_elements(artist_data->'artists') WITH ORDINALITY artists(artist, position)

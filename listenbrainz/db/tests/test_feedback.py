@@ -390,6 +390,57 @@ class FeedbackDatabaseTestCase(DatabaseTestCase, ListensDatabaseTestCase):
         result = db_feedback.get_feedback_count_for_recording(self.db_conn, "recording_mbid", fb_mbid)
         self.assertEqual(result, 2)
 
+    def test_msid_feedback_does_not_restore_merged_mbid(self):
+        uid = self.user["id"]
+        old = self.sample_feedback[2]["recording_mbid"]
+        current = self.sample_feedback[3]["recording_mbid"]
+        old_msid = self.sample_feedback[0]["recording_msid"]
+        current_msid = self.sample_feedback[3]["recording_msid"]
+
+        # Both scores predate the merge. The newer score wins for the recording.
+        db_feedback.insert(self.db_conn, Feedback(user_id=uid, recording_mbid=old,
+                                                  recording_msid=old_msid, score=1))
+        db_feedback.insert(self.db_conn, Feedback(user_id=uid, recording_mbid=current,
+                                                  recording_msid=current_msid, score=-1))
+        self.listens_conn.execute(sqlalchemy.text("""
+            INSERT INTO mapping.recording_mbid_redirect (old_mbid, new_mbid)
+            VALUES (:old, :current)
+        """), {"old": old, "current": current})
+
+        result = db_feedback.get_feedback_for_multiple_recordings_for_user(
+            self.db_conn, uid, self.user["musicbrainz_id"], [old_msid], [current],
+            listens_conn=self.listens_conn)
+        self.assertCountEqual(
+            [(fb.recording_mbid, fb.recording_msid, fb.score) for fb in result],
+            [(current, current_msid, -1), (None, old_msid, 1)]
+        )
+
+    def test_feedback_follows_recording_redirect(self):
+        old = self.sample_feedback[2]["recording_mbid"]
+        current = "d53ff85d-f126-46d7-b78f-f8f4d144f6d3"
+        uid = self.user["id"]
+        name = self.user["musicbrainz_id"]
+        db_feedback.insert(self.db_conn, Feedback(user_id=uid, recording_mbid=old, score=1))
+        self.listens_conn.execute(sqlalchemy.text("""
+            INSERT INTO mapping.recording_mbid_redirect (old_mbid, new_mbid)
+            VALUES (:old, :current)
+        """), {"old": old, "current": current})
+
+        def scores():
+            result = db_feedback.get_feedback_for_multiple_recordings_for_user(
+                self.db_conn, uid, name, [], [old, current], listens_conn=self.listens_conn)
+            return {fb.recording_mbid: fb.score for fb in result}
+
+        self.assertEqual(scores(), {old: 1, current: 1})
+        db_feedback.insert(self.db_conn, Feedback(user_id=uid, recording_mbid=current, score=-1),
+                           listens_conn=self.listens_conn)
+        self.assertEqual(scores(), {old: -1, current: -1})
+        self.assertEqual(db_feedback.get_feedback_count_for_user(self.db_conn, uid), 1)
+        db_feedback.delete(self.db_conn, Feedback(user_id=uid, recording_mbid=old, score=0),
+                           listens_conn=self.listens_conn)
+        self.assertEqual(scores(), {old: 0, current: 0})
+        self.assertEqual(db_feedback.get_feedback_count_for_user(self.db_conn, uid), 0)
+
     def test_get_feedback_for_multiple_recordings_for_user(self):
         self.insert_test_data(self.user["id"])
 

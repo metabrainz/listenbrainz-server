@@ -68,9 +68,9 @@ def recording_feedback():
                       data)
 
     if feedback.score == FEEDBACK_DEFAULT_SCORE:
-        db_feedback.delete(db_conn, feedback)
+        db_feedback.delete(db_conn, feedback, listens_conn)
     else:
-        db_feedback.insert(db_conn, feedback)
+        db_feedback.insert(db_conn, feedback, listens_conn)
 
     return jsonify({'status': 'ok'})
 
@@ -218,7 +218,8 @@ def _get_feedback_for_recordings_for_user_helper(user_name, recording_msids, rec
             user_id=user["id"],
             user_name=user_name,
             recording_msids=recording_msids,
-            recording_mbids=recording_mbids
+            recording_mbids=recording_mbids,
+            listens_conn=listens_conn
         )
     except ValidationError as e:
         # Validation errors from the Pydantic model are multi-line. While passing it as a response the new lines
