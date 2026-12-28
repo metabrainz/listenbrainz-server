@@ -189,6 +189,15 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/ColinTenaguillo/sonora-tui">
+              sonora-tui
+            </a>
+          </em>
+          , a terminal music player for streaming services, Jellyfin, Plex,
+          Subsonic servers and local files
+        </li>
+        <li>
+          <em>
             <a href="https://www.strawberrymusicplayer.org/">Strawberry</a>
           </em>
           , a cross-platform music player

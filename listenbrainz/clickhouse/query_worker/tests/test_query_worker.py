@@ -5,11 +5,13 @@ from unittest import mock
 import orjson
 from kombu import Connection
 from sqlalchemy import text
+from sqlalchemy.pool import QueuePool
 
 from listenbrainz.clickhouse import jobs, queues
 from listenbrainz.clickhouse.query_worker import query_map, worker
 from listenbrainz.clickhouse.query_worker.worker import ClickHouseQueryWorker
 
+from listenbrainz import db
 from listenbrainz.rabbitmq import create_rabbitmq_connection
 from listenbrainz.webserver import create_app, db_conn
 from listenbrainz.webserver.testing import ServerTestCase
@@ -116,6 +118,13 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
 
         self.assertEqual(self.get_results(), [{"type": "a"}, {"type": "b"}])
 
+    def test_results_are_compressed(self):
+        self.assertEqual(self.consumer.push_to_result_queue([{"type": "a", "data": ["x" * 100_000]}]), 1)
+        queue = queues.CLICKHOUSE_RESULT_QUEUE(self.consumer.connection.default_channel)
+        message = queue.get(no_ack=True)
+        self.assertEqual(message.headers["compression"], "application/zstd")
+        self.assertEqual(orjson.loads(message.body), {"type": "a", "data": ["x" * 100_000]})
+
     def test_results_are_kept_until_the_reader_consumes_them(self):
         queues.CLICKHOUSE_RESULT_QUEUE(self.consumer.connection.default_channel).delete()
         self.send_requests({"query": "emit", "params": {"types": ["a"]}}, {"query": "stop"})
@@ -166,6 +175,41 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
         db_conn.commit()
         self.assertIsNone(jobs.claim_job())
         self.assertEqual(self.get_results(), [{"type": "a"}, {"type": "b"}])
+
+    def test_worker_reconnects_after_postgres_drops_its_connection(self):
+        self.send_requests({"query": "emit", "params": {"types": ["a"]}}, {"query": "stop"})
+        pid = db_conn.execute(text("SELECT pg_backend_pid()")).scalar()
+        db_conn.commit()
+        with db.engine.connect() as other:
+            other.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+
+        with self.assertRaises(StopConsumer):
+            self.consumer.do_run()
+
+        self.assertEqual(self.get_results(), [{"type": "a"}])
+        self.assertNotEqual(db_conn.execute(text("SELECT pg_backend_pid()")).scalar(), pid)
+        # The finished job was removed on the new connection, and the job that stopped the worker remains.
+        self.assertEqual(db_conn.execute(text("SELECT query FROM clickhouse_query_jobs")).scalars().all(), ["stop"])
+
+    def test_pooled_connection_dropped_between_jobs_is_replaced_without_a_retry(self):
+        self.send_requests({"query": "emit", "params": {"types": ["a"]}}, {"query": "stop"})
+        # Tests always connect without a pool, so pool the test database as main() pools the real one.
+        worker._release_db_conn()
+        unpooled = db.engine
+        url = unpooled.url.render_as_string(hide_password=False)
+        db.init_db_connection(url, poolclass=QueuePool, pool_size=1, max_overflow=0, pool_pre_ping=True)
+        self.addCleanup(setattr, db, "engine", unpooled)
+        self.addCleanup(db.engine.dispose)
+        pid = db_conn.execute(text("SELECT pg_backend_pid()")).scalar()
+        worker._release_db_conn()
+        with unpooled.connect() as other:
+            other.execute(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+
+        with self.assertNoLogs(self.app.logger, "WARNING"), self.assertRaises(StopConsumer):
+            self.consumer.do_run()
+
+        self.assertEqual(self.get_results(), [{"type": "a"}])
+        self.assertEqual(db_conn.execute(text("SELECT query FROM clickhouse_query_jobs")).scalars().all(), ["stop"])
 
     def test_claims_survive_commits_and_expire(self):
         self.send_requests({"query": "emit", "params": {"types": []}})

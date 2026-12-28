@@ -2,8 +2,6 @@ from unittest.mock import patch
 
 from freezegun import freeze_time
 
-from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
-from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
 from listenbrainz.clickhouse.query_worker.query_map import functions
 from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase
 from listenbrainz.clickhouse.result_consumer.handlers import RetryClickHouseResult, get_handler
@@ -42,7 +40,7 @@ class DailyActivityTestCase(ActivityTestCase):
 
         previous = self.database_for(batches[0])
         # A new snapshot must discard old users, even when the range becomes empty.
-        delete_matching_listens(self.client, "listens", "1", LIVE_STREAM)
+        self.delete_listens("1")
         with freeze_time("2024-02-12 11:00:00"):
             empty = self.refresh(["month"])
         self.assertEqual([m["type"] for m in empty], ["clk_daily_activity_start", "clk_daily_activity_end"])
@@ -74,6 +72,7 @@ class DailyActivityTestCase(ActivityTestCase):
     @freeze_time("2024-01-15 12:00:00")
     def test_each_range_reads_live_counts(self):
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-02 09:00:00')")
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             messages = functions[self.query_name](["this_month", "all_time"])
             self.addCleanup(messages.close)
@@ -81,6 +80,7 @@ class DailyActivityTestCase(ActivityTestCase):
             self.assertEqual((first["stats_range"], len(first["data"])), ("this_month", 1))
             self.assertEqual(next(messages)["type"], "clk_daily_activity_end")
             self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (2, '2024-01-03 10:00:00')")
+            self.store_listens()
             _, batch, end = messages
         self.assertEqual(end["stats_range"], "all_time")
         self.assertEqual({row["user_id"] for row in batch["data"]}, {1, 2})

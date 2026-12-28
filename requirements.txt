@@ -38,6 +38,7 @@ numpy==2.4.1
 pandas==2.3.3
 pyarrow==23.0.1
 clickhouse-connect==0.14.1
+zstandard==0.26.0  # kombu compresses the ClickHouse result messages with it
 more-itertools==10.8.0
 kombu==5.6.2
 boto3==1.43.83

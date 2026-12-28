@@ -305,9 +305,6 @@ LISTEN_DUMP_TEMP_DIR_ROOT = '''{{template "KEY" "listen_dump_temp_dir"}}'''
 # If set to True, reject listens from users who do not have an email
 REJECT_LISTENS_WITHOUT_USER_EMAIL = {{template "KEY_JSON" "reject_listens_without_email"}}
 
-# If set to True, do not allow new users without email to register and warn existing without email
-REJECT_NEW_USERS_WITHOUT_EMAIL = {{template "KEY_JSON" "reject_new_users_without_email"}}
-
 # Garage object storage, user data exports are stored here.
 GARAGE_ENDPOINT = "virtual-garage.service.consul:3900"
 GARAGE_ACCESS_KEY = '''{{template "KEY" "garage/access_key"}}'''
@@ -337,10 +334,7 @@ CLICKHOUSE_DATABASE = '''{{ keyOrDefault (printf "docker-server-configs/LB/confi
 CLICKHOUSE_USERNAME = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_username" (env "DEPLOY_ENV")) "default" }}'''
 CLICKHOUSE_PASSWORD = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_password" (env "DEPLOY_ENV")) "" }}'''
 CLICKHOUSE_MAPPER_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapper_queue" (env "DEPLOY_ENV")) "clickhouse_mapper" }}'''
+CLICKHOUSE_MAPPED_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_mapped_queue" (env "DEPLOY_ENV")) "clickhouse_mapped" }}'''
 CLICKHOUSE_DELETE_QUEUE = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_delete_queue" (env "DEPLOY_ENV")) "clickhouse_deletes" }}'''
-
-# FTP settings for dump download
-FTP_SERVER_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/ftp_server_uri" (env "DEPLOY_ENV")) "ftp.eu.metabrainz.org" }}'''
-FTP_LISTENS_DIR = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/ftp_listens_dir" (env "DEPLOY_ENV")) "/pub/musicbrainz/listenbrainz/" }}'''
-# A full listen dump is hundreds of GB: a volume with room for it, not the container's /tmp
-CLICKHOUSE_DUMP_DOWNLOAD_DIR = '''{{template "KEY" "clickhouse_dump_download_dir"}}'''
+CLICKHOUSE_BACKFILL_DATABASE_URI = '''{{ keyOrDefault (printf "docker-server-configs/LB/config.%s.json/clickhouse_backfill_database_uri" (env "DEPLOY_ENV")) "" }}'''
+CLICKHOUSE_MAPPER_FUZZY = {{template "KEY_JSON" "prefer_clickhouse_stats"}}

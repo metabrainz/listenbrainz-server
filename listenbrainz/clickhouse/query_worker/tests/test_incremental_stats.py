@@ -1,16 +1,10 @@
 from contextlib import closing
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from freezegun import freeze_time
 
-from listenbrainz.clickhouse.query_worker.listens.aggregates import LIVE_STREAM
-from listenbrainz.clickhouse.query_worker.listens.deletions import delete_matching_listens
-from listenbrainz.clickhouse.query_worker.listens.ftp import DumpType
-from listenbrainz.clickhouse.query_worker.listens.load_dump import _load_parquet_files, merge_staged_listens, read_archive
 from listenbrainz.clickhouse.query_worker.query_map import functions
-from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase, TEST_DATA_PATH, archive_parquet_files
+from listenbrainz.clickhouse.query_worker.tests import ActivityTestCase
 from listenbrainz.clickhouse.query_worker.worker import ClickHouseQueryWorker
 from listenbrainz.clickhouse.result_consumer.handlers import RetryClickHouseResult, get_handler
 from listenbrainz.db import couchdb
@@ -39,7 +33,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
 
         # Backdated, with the same submission timestamp as the original listens.
         insert([1, 4], "2024-01-10")
-        delete_matching_listens(self.client, "listens", "user_id = 3", LIVE_STREAM)
+        self.delete_listens("user_id = 3")
         with freeze_time("2024-02-01 01:00"):
             for stat in stats:
                 with self.subTest(stat=stat):
@@ -58,21 +52,78 @@ class IncrementalStatsTestCase(ActivityTestCase):
                     self.assertEqual(sum(row["listen_count"] for row in fetch(4)["data"]), 1)
                     self.assertEqual(self.refresh(["all_time"], incremental=True), [])
 
+    def test_extension_clears_pending_history_before_maintenance(self):
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, created) VALUES
+                (1, '2024-01-01', '2024-01-01'), (1, '2024-01-01', '2024-01-02'),
+                (2, '2024-01-01', '2024-01-01')
+        """)
+        with freeze_time("2024-01-02"):
+            _, baseline, _ = self.refresh(["this_month"])
+        database = self.database_for(baseline)
+        self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 2)
+        unchanged = couchdb.fetch_exact_data(database, "2")
+
+        # The writer has stored the cutoff. Run the stats job directly because refresh() runs maintenance.
+        self.client.command("INSERT INTO deleted_user_history_live VALUES (1, '2024-01-01')")
+        with freeze_time("2024-01-03"):
+            messages = list(functions[self.query_name](["this_month"], incremental=True))
+            self.assertEqual([m["type"] for m in messages], ["clk_daily_activity"])
+            batch, = messages
+            self.assertEqual(batch["data"], [{"user_id": 1, "removed": True}])
+            get_handler(batch["type"])(batch)
+            self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", 1))
+            self.assertEqual(couchdb.fetch_exact_data(database, "2"), unchanged)
+
+            # Maintenance makes the listen created after the cutoff visible again.
+            self.refresh(["this_month"], incremental=True)
+            self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 1)
+
+    def test_extension_ignores_counts_deleted_before_publication(self):
+        self.query_name = "clickhouse.artists"
+        # Keep the older positive versions on disk when January 3 enters the range.
+        self.client.command("SYSTEM STOP MERGES listen_stat_artists_counts")
+        self.addCleanup(self.client.command, "SYSTEM START MERGES listen_stat_artists_counts")
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name) VALUES
+                (1, '2024-01-01', 'Kept'), (1, '2024-01-03', 'Deleted'), (2, '2024-01-03', 'Deleted')
+        """)
+        self.store_listens()
+        self.delete_listens("artist_name = 'Deleted'")
+        with freeze_time("2024-01-02"):
+            _, baseline, _ = self.refresh(["this_month"])
+        database = self.database_for(baseline)
+        unchanged = couchdb.fetch_exact_data(database, "1")
+        with freeze_time("2024-01-03"):
+            self.assertEqual(self.refresh(["this_month"], incremental=True), [])
+        self.assertEqual(couchdb.fetch_exact_data(database, "1"), unchanged)
+        self.assertIsNone(couchdb.fetch_exact_data(database, "2"))
+
     def test_calendar_changes_and_independent_range_checkpoints(self):
         self.client.command("""
             INSERT INTO listens (user_id, listened_at) VALUES
                 (1, '2024-01-01'), (2, '2024-01-03'), (3, '2023-12-01')
         """)
         with freeze_time("2024-01-02"):
-            self.refresh(["all_time", "this_month", "month"])
+            all_time_database = self.database_for(self.refresh(["all_time", "this_month", "month"])[2])
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (3, '2023-12-15')")
         with freeze_time("2024-01-03"):
-            _, month, end = self.refresh(["this_month"], incremental=True)
-            self.assertEqual({row["user_id"] for row in month["data"]}, {1, 2})
-            self.assertTrue(end["type"].endswith("_end"))
-            _, lifetime, end = self.refresh(["all_time"], incremental=True)
-            self.assertEqual({row["user_id"] for row in lifetime["data"]}, {1, 2, 3})
-            self.assertTrue(end["type"].endswith("_end"))
+            # The ongoing month now ends after January 3, so only the users with listens that day are added.
+            month, = self.refresh(["this_month"], incremental=True)
+            self.assertTrue(month["incremental"])
+            self.assertEqual([row["user_id"] for row in month["data"]], [2])
+            for user in (1, 2):
+                self.assertIsNotNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", user))
+            self.assertEqual(self.refresh(["this_month"], incremental=True), [])
+            # all_time is extended the same way. User 3's backdated listen is a change.
+            lifetime, = self.refresh(["all_time"], incremental=True)
+            self.assertTrue(lifetime["incremental"])
+            self.assertEqual({row["user_id"] for row in lifetime["data"]}, {2, 3})
+            self.assertEqual(self.database_for(lifetime), all_time_database)
+            to_ts = {user: couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", user)["to_ts"]
+                     for user in (1, 2)}
+            self.assertLess(to_ts[1], to_ts[2])
+            self.assertEqual(self.refresh(["all_time"], incremental=True), [])
             december, = self.refresh(["month"], incremental=True)
             self.assertEqual([row["user_id"] for row in december["data"]], [3])
             self.assertTrue(december["incremental"])
@@ -81,12 +132,61 @@ class IncrementalStatsTestCase(ActivityTestCase):
             self.assertEqual([m["type"] for m in empty], ["clk_daily_activity_start", "clk_daily_activity_end"])
             self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_this_month_", 2))
 
+    def test_all_time_top_entities_extend_only_for_users_with_new_counts(self):
+        # The January listen is already counted before the first publication. It falls on a day
+        # between refreshes, so the worker must check every day added to the range.
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name, release_name, recording_name) VALUES
+            (1, '2023-12-31', 'Artist', 'Album', 'Song'), (2, '2023-12-31', 'Artist', 'Album', 'Song'),
+            (2, '2024-01-01', 'Artist', 'Album', 'Song')
+        """)
+        for stat in ("artists", "release_groups", "recordings"):
+            with self.subTest(stat=stat):
+                self.query_name = f"clickhouse.{stat}"
+                with freeze_time("2023-12-31"):
+                    _, baseline, _ = self.refresh(["all_time"])
+                    database = self.database_for(baseline)
+                    unchanged = couchdb.fetch_exact_data(database, "1")
+                    self.assertEqual(couchdb.fetch_exact_data(database, "2")["data"][0]["listen_count"], 1)
+
+                with freeze_time("2024-01-02"):
+                    messages = self.refresh(["all_time"], incremental=True)
+                    self.assertEqual([m["type"] for m in messages], [f"clk_{stat}"])
+                    batch, = messages
+                    self.assertTrue(batch["incremental"])
+                    self.assertEqual([row["user_id"] for row in batch["data"]], [2])
+                    self.assertEqual(self.database_for(batch), database)
+                    self.assertEqual(couchdb.fetch_exact_data(database, "1"), unchanged)
+                    updated = couchdb.fetch_exact_data(database, "2")
+                    self.assertEqual(updated["data"][0]["listen_count"], 2)
+                    self.assertGreater(updated["to_ts"], unchanged["to_ts"])
+                    self.assertEqual(self.refresh(["all_time"], incremental=True), [])
+
+    def test_all_time_listening_activity_rebuilds_for_an_empty_new_year(self):
+        self.query_name = "clickhouse.listening_activity"
+        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2023-12-31')")
+        with freeze_time("2023-12-31"):
+            _, baseline, _ = self.refresh(["all_time"])
+            database = self.database_for(baseline)
+        with freeze_time("2024-01-01"):
+            messages = self.refresh(["all_time"], incremental=True)
+            self.assertEqual([m["type"] for m in messages], [
+                "clk_listening_activity_start", "clk_listening_activity", "clk_listening_activity_end"
+            ])
+            replacement = self.database_for(messages[-1])
+            self.assertNotEqual(replacement, database)
+            doc = couchdb.fetch_exact_data(replacement, "1")
+            self.assertEqual([(row["time_range"], row["listen_count"]) for row in doc["data"][-2:]],
+                             [("2023", 1), ("2024", 0)])
+            self.assertEqual(self.refresh(["all_time"], incremental=True), [])
+
     def test_rejected_incremental_batch_preserves_published_cursor(self):
         self.refresh(["all_time"])
         self.client.command("""
             INSERT INTO listens (user_id, listened_at)
             SELECT number + 1, toDateTime('2024-01-01') FROM numbers(26)
         """)
+        self.store_listens()
         worker = ClickHouseQueryWorker()
         with patch.object(type(self.connection), "from_config", return_value=self.connection), \
                 patch.object(worker, "publish", side_effect=[True, False]), \
@@ -111,9 +211,11 @@ class IncrementalStatsTestCase(ActivityTestCase):
         baseline = self.refresh(["all_time"])[-1]
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
+            self.store_listens()
             old_batch, = functions[self.query_name](["all_time"], incremental=True)
             replacement = list(functions[self.query_name](["all_time"]))
             self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (2, '2024-01-01')")
+            self.store_listens()
             new_batch, = functions[self.query_name](["all_time"], incremental=True)
         handle = get_handler(new_batch["type"])
         self.assertEqual(old_batch["run_id"], baseline["run_id"])
@@ -136,6 +238,7 @@ class IncrementalStatsTestCase(ActivityTestCase):
             INSERT INTO listens (user_id, listened_at)
             SELECT number + 1, toDateTime('2024-01-01') FROM numbers(26)
         """)
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             first, second = functions[self.query_name](["all_time"], incremental=True)
         for message in (second, second, first):
@@ -148,23 +251,6 @@ class IncrementalStatsTestCase(ActivityTestCase):
         get_handler(first["type"])(first)
         get_handler(bulk["type"])(bulk)
         self.assertEqual(couchdb.fetch_exact_data(database, "1")["data"][0]["listen_count"], 2)
-        self.assertEqual(self.refresh(["all_time"], incremental=True), [])
-
-    def test_full_dump_resets_incremental_progress(self):
-        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (999999, '2024-01-01')")
-        before = self.refresh(["all_time"])[-1]
-        with TemporaryDirectory() as tmp:
-            archive = archive_parquet_files(TEST_DATA_PATH / "full-dump-1", Path(tmp) / "dump.tar")
-            members, _ = read_archive(archive)
-            result = _load_parquet_files(members, self.connection, DumpType.FULL)
-        self.assertFalse(result["errors"])
-        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions"), 0)
-        messages = self.refresh(["all_time"], incremental=True)
-        after = messages[-1]
-        self.assertEqual(after["type"], "clk_daily_activity_end")
-        self.assertNotEqual(before["run_id"], after["run_id"])
-        self.assertTrue(any(m.get("data") for m in messages))
-        self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", 999999))
         self.assertEqual(self.refresh(["all_time"], incremental=True), [])
 
     def test_listening_calendar_change_rebuilds_every_user(self):
@@ -185,10 +271,12 @@ class IncrementalStatsTestCase(ActivityTestCase):
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
         self.refresh(["all_time"])
         self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (2, '2024-01-01')")
+        self.store_listens()
         with patch.object(type(self.connection), "from_config", return_value=self.connection):
             pending = list(functions[self.query_name](["all_time"], incremental=True))
             self.assertEqual([m["type"] for m in pending], ["clk_daily_activity"])
-            delete_matching_listens(self.client, "listens", "user_id = 2", LIVE_STREAM)
+            self.delete_listens("user_id = 2")
+            self.store_listens()
             newer = list(functions[self.query_name](["all_time"], incremental=True))
             self.assertEqual([m["type"] for m in newer], ["clk_daily_activity"])
             self.assertEqual(newer[0]["run_id"], pending[0]["run_id"])
@@ -197,20 +285,6 @@ class IncrementalStatsTestCase(ActivityTestCase):
             get_handler(message["type"])(message)
         self.assertIsNone(couchdb.fetch_clickhouse_stats("clickhouse_daily_activity_all_time_", 2))
 
-    def test_first_stats_job_upgrades_an_existing_installation(self):
-        self.client.command("DROP VIEW user_listen_ingestions_mv")
-        self.client.command("DROP TABLE user_listen_ingestions")
-        self.client.command("INSERT INTO listens (user_id, listened_at) VALUES (1, '2024-01-01')")
-        first = self.refresh(["all_time"], incremental=True)
-        self.assertEqual(first[-1]["type"], "clk_daily_activity_end")
-        self.assertEqual(self.client.command("SELECT count() FROM user_listen_ingestions"), 0)
-        self.client.command("INSERT INTO listens (user_id, listened_at, created) VALUES (2, '2024-01-02', '2024-01-15')")
-        self.assertEqual(self.client.query("""
-            SELECT user_id, toString(max(last_created)) FROM user_listen_ingestions GROUP BY user_id
-        """).result_rows, [(2, "2024-01-15 00:00:00.000")])
-        batch, = self.refresh(["all_time"], incremental=True)
-        self.assertEqual([row["user_id"] for row in batch["data"]], [2])
-
     def test_corrected_listen_updates_ranking_once(self):
         self.query_name = "clickhouse.artists"
         self.client.command("""
@@ -218,16 +292,16 @@ class IncrementalStatsTestCase(ActivityTestCase):
                 (1, '2024-01-01', '2024-02-01', 'Old credit'), (2, '2024-01-02', '2024-02-01', 'Other')
         """)
         self.refresh(["all_time"])
-        self.client.command("CREATE TABLE correction AS listens")
+        # The user deletes the listen and submits it again with another credit.
         self.client.command("""
-            INSERT INTO correction SELECT * REPLACE (created + INTERVAL 1 DAY AS created, 'Corrected' AS artist_name)
+            INSERT INTO listens SELECT * REPLACE (created + INTERVAL 1 DAY AS created, 'Corrected' AS artist_name,
+                                                  0 AS stored)
             FROM listens WHERE user_id = 1
         """)
-        merge_staged_listens(self.client, "correction")
+        self.delete_listens("user_id = 1 AND artist_name = 'Old credit'")
         batch, = self.refresh(["all_time"], incremental=True)
         self.assertEqual([user["user_id"] for user in batch["data"]], [1])
         self.assertEqual(batch["data"][0]["data"], [
             {"artist_name": "Corrected", "artist_mbid": None, "listen_count": 1}
         ])
-        merge_staged_listens(self.client, "correction")
         self.assertEqual(self.refresh(["all_time"], incremental=True), [])

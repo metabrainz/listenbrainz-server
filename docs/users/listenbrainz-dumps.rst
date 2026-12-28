@@ -93,7 +93,7 @@ Incremental dumps
 =================
 
 ListenBrainz provides incremental data dumps that you can use to keep up to date with
-the ListenBrainz dataset without needing to download the full dumps everytime. These
+the ListenBrainz dataset without needing to download the full dumps every time. These
 dumps have the same structure as the corresponding full dumps, but only contain
 data that has been submitted since the creation of the previous dump. We create
 incremental data dumps daily.
