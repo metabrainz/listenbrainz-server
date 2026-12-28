@@ -1,0 +1,42 @@
+Year in Music
+=============
+
+Run a comparison
+----------------
+
+Use one ClickHouse query worker and one ordered result consumer. Check the
+historical backfill first. See :doc:`clickhouse-ingestion` and :doc:`clickhouse-stats`.
+
+The start message recreates the staging table for the year. Each batch
+merges reports by user. The end message swaps the staged table into place.
+Wait for earlier messages to drain before retrying a job.
+
+Comparisons read the existing live counts. To include
+listens and deletions since the last scheduled maintenance, run
+``python manage.py clickhouse maintain_live_stats`` separately and wait for
+it to finish before queuing Year in Music.
+
+Queue a comparison of annual listen counts for one UTC calendar year.
+
+.. code-block:: console
+
+   $ python manage.py clickhouse year_in_music --year 2025
+
+Each successful comparison replaces ``statistics.clickhouse_year_in_music_2025``
+in the listens database with just the requested reports. The site continues to
+use ``statistics.year_in_music_2025`` and its existing covers.
+
+For example, after a full comparison, check for missing listeners and
+differences in annual counts.
+
+.. code-block:: sql
+
+   SELECT user_id, live.data->'total_listen_count' AS published,
+          ch.data->'total_listen_count' AS comparison
+     FROM statistics.year_in_music_2025 AS live
+     FULL JOIN statistics.clickhouse_year_in_music_2025 AS ch USING (user_id)
+    WHERE live.data->'total_listen_count' IS DISTINCT FROM ch.data->'total_listen_count';
+
+Backdated listens, deletions and metadata changes can explain differences
+from an earlier snapshot. The reports use the same live labels as the other
+ClickHouse stats.

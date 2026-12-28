@@ -11,14 +11,17 @@ ClickHouse stats
    clickhouse-recordings
    clickhouse-entity-listeners
    clickhouse-sitewide
+   clickhouse-year-in-music
 
 Refreshing stats
 ----------------
 
 The stats jobs read the counts of the maintenance job described below. Each
-command accepts repeated ``--range`` options. Omitting ``--range`` refreshes
-all nine ranges. Each range reads the live count tables. A listen written
-between two range queries can appear in the later result.
+user, entity listener and sitewide command accepts repeated ``--range``
+options. Omitting ``--range`` refreshes all nine ranges.
+Each range reads the live count tables. A listen written
+between two range queries can appear in the later result. For a single UTC
+calendar year, use :doc:`clickhouse-year-in-music` with ``--year``.
 
 Maintenance
 -----------

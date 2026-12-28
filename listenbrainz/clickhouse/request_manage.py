@@ -2,8 +2,9 @@ import click
 import orjson
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse import listener_messages, sitewide_messages
+from listenbrainz.clickhouse import listener_messages, sitewide_messages, yim_messages
 from listenbrainz.clickhouse.jobs import add_job
+from listenbrainz.clickhouse.query_worker.year_in_music import REPORTS
 from listenbrainz.webserver import create_app
 
 
@@ -96,6 +97,15 @@ def entity_listeners(entities, stats_ranges):
     """Publish top listener comparisons for artists and release groups from existing live counts."""
     send_request_to_clickhouse("clickhouse.entity_listeners", entities=entities or tuple(listener_messages.ENTITIES),
                                stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE)
+
+
+@cli.command(name="year_in_music")
+@click.option("--year", type=click.IntRange(yim_messages.FIRST_YEAR, yim_messages.LAST_YEAR), required=True)
+@click.option("--stat", "stats", type=click.Choice(tuple(REPORTS)), multiple=True,
+              help="Include this stat. Repeat to select several. Defaults to all stats.")
+def year_in_music(year, stats):
+    """Build a separate Year in Music comparison for one calendar year."""
+    send_request_to_clickhouse("clickhouse.year_in_music", year=year, stats=stats or None)
 
 
 @cli.command(name="trim_live_stats")

@@ -6,8 +6,8 @@ to PostgreSQL, and counts them per user and day to compute stats. The
 management commands queue jobs in PostgreSQL. The ClickHouse query worker
 claims the maintenance, stats and popularity jobs. The worker sends stats
 and popularity results through RabbitMQ. The ClickHouse result consumer
-writes user, entity listener and sitewide stats to CouchDB and popularity to
-the listens PostgreSQL database.
+writes user, entity listener and sitewide stats to CouchDB. It stores
+popularity and :doc:`clickhouse-year-in-music` in the listens PostgreSQL database.
 
 .. toctree::
    :maxdepth: 2

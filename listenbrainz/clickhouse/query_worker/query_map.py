@@ -15,6 +15,7 @@ from listenbrainz.clickhouse.query_worker.popularity import popularity
 from listenbrainz.clickhouse.query_worker.recordings import recordings
 from listenbrainz.clickhouse.query_worker.release_groups import release_groups
 from listenbrainz.clickhouse.query_worker.sitewide import sitewide_stats
+from listenbrainz.clickhouse.query_worker.year_in_music import year_in_music
 
 functions = {
     'clickhouse.listening_activity': listening_activity,
@@ -28,6 +29,7 @@ functions = {
     'clickhouse.artist_evolution_activity': artist_evolution_activity,
     'clickhouse.genre_activity': genre_activity,
     'clickhouse.sitewide_stats': sitewide_stats,
+    'clickhouse.year_in_music': year_in_music,
     'clickhouse.schema.init': handlers.init_schema,
     'clickhouse.update_metadata_cache': update_metadata_cache,
     'clickhouse.popularity': popularity,

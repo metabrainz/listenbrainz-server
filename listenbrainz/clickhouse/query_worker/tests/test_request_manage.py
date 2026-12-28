@@ -96,3 +96,12 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
             ("clickhouse.artist_evolution_activity", refresh),
             ("clickhouse.genre_activity", refresh),
         ])
+
+    def test_year_in_music_queues_one_job(self):
+        result = CliRunner().invoke(request_manage.cli, ["year_in_music", "--year", "2024",
+                                                        "--stat", "total_listen_count"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        job = jobs.claim_job()
+        self.assertEqual(job.query, "clickhouse.year_in_music")
+        self.assertEqual(job.params, {"year": 2024, "stats": ["total_listen_count"]})
+        self.assertIsNone(jobs.claim_job())

@@ -6,8 +6,8 @@ from flask import current_app
 from requests import HTTPError
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse import listener_messages, popularity_messages, sitewide_messages
-from listenbrainz.clickhouse.result_consumer import popularity
+from listenbrainz.clickhouse import listener_messages, popularity_messages, sitewide_messages, yim_messages
+from listenbrainz.clickhouse.result_consumer import popularity, year_in_music
 from listenbrainz.db import couchdb, stats
 
 
@@ -110,6 +110,9 @@ def handle_sitewide_stats(message):
 RESPONSE_HANDLERS = {
     "clk_schema_initialization": handle_schema_initialized,
     sitewide_messages.RESULT: handle_sitewide_stats,
+    yim_messages.START: year_in_music.handle_start,
+    yim_messages.BATCH: year_in_music.handle_batch,
+    yim_messages.END: year_in_music.handle_end,
     popularity_messages.START: popularity.handle_start,
     popularity_messages.BATCH: popularity.handle_batch,
     popularity_messages.END: popularity.handle_end,
