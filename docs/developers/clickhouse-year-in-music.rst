@@ -25,7 +25,7 @@ Queue one UTC calendar year, or repeat ``--stat`` for a smaller comparison.
 .. code-block:: console
 
    $ python manage.py clickhouse year_in_music --year 2025
-   $ python manage.py clickhouse year_in_music --year 2025 --stat day_of_week
+   $ python manage.py clickhouse year_in_music --year 2025 --stat top_artists --stat artist_map
 
 Each successful comparison replaces ``statistics.clickhouse_year_in_music_2025``
 in the listens database with just the requested reports. The site continues to
@@ -52,5 +52,8 @@ Reports
 * ``total_listen_count``, ``day_of_week`` and ``listens_per_day`` use UTC
   hourly counts. Weekday ties start with Monday. The calendar includes
   inactive days.
-* ``artist_evolution_activity`` includes every credited artist by month.
+* ``top_artists``, ``top_recordings`` and ``top_release_groups`` retain 50
+  entries and store the full distinct counts. ``artist_map`` groups the top
+  50 artists by country, omitting those without a known country. ``artist_evolution_activity`` includes
+  every credited artist by month.
 * ``genre_activity`` keeps ten genres per hour.

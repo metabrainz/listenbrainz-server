@@ -23,7 +23,10 @@ def handle_start(message):
 
 def _documents(stat, rows):
     for row in rows:
-        yield row["user_id"], orjson.dumps({stat: row["data"]}).decode()
+        document = {stat: row["data"]}
+        if "count" in row:
+            document[f"total_{stat.removeprefix('top_')}_count"] = row["count"]
+        yield row["user_id"], orjson.dumps(document).decode()
 
 
 def handle_batch(message):

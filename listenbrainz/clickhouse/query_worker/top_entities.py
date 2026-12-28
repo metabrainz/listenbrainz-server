@@ -70,19 +70,20 @@ def query_entity_batches(client, users, start, end, counts_query, rows_query):
             yield from groupby(rows, itemgetter(0))
 
 
-def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers, labels):
+def ranked_entities(client, counts, users, start, end, entity_id, fields, tie_breakers, labels,
+                    limit=ENTITY_LIMIT):
     # Artists and release groups can be ranked before looking up labels. Keep ties at the
     # cutoff until the labels are available to break them.
     candidates = f"""
         SELECT *, count() OVER (PARTITION BY user_id) AS total
           FROM ({summed_counts(counts, entity_id)})
-       QUALIFY rank() OVER (PARTITION BY user_id ORDER BY listens DESC) <= {ENTITY_LIMIT}
+       QUALIFY rank() OVER (PARTITION BY user_id ORDER BY listens DESC) <= {limit}
     """
     query = f"""
         SELECT user_id, listens, total, {fields}
           FROM entity_counts
           ANY LEFT JOIN ({labels}) AS labels USING ({entity_id})
          ORDER BY user_id, listens DESC, {tie_breakers}
-         LIMIT {ENTITY_LIMIT} BY user_id
+         LIMIT {limit} BY user_id
     """
     yield from query_entity_batches(client, users, start, end, candidates, query)

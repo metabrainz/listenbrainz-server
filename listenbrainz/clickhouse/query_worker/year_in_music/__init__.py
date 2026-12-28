@@ -6,7 +6,11 @@ from functools import cached_property
 from more_itertools import chunked
 
 from listenbrainz.clickhouse import yim_messages as messages
+from listenbrainz.clickhouse.query_worker.artist_map import artist_map_rows
+from listenbrainz.clickhouse.query_worker.artists import artist_rows
 from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client
+from listenbrainz.clickhouse.query_worker.recordings import recording_rows
+from listenbrainz.clickhouse.query_worker.release_groups import release_group_rows
 from listenbrainz.clickhouse.query_worker.stats import BATCH_SIZE
 from listenbrainz.clickhouse.query_worker.year_in_music import activity
 
@@ -49,10 +53,19 @@ class Year:
             yield from rows
 
 
+def ranking(rows):
+    # Apply the limit in ClickHouse, before dropping invalid entries or grouping artists by country.
+    return lambda window: rows(window.client, window.users, window.start, window.end, "year", limit=50)
+
+
 REPORTS = {
     "total_listen_count": activity.total_listen_count,
     "day_of_week": activity.day_of_week,
     "genre_activity": activity.genre_activity,
+    "top_artists": ranking(artist_rows),
+    "artist_map": ranking(artist_map_rows),
+    "top_recordings": ranking(recording_rows),
+    "top_release_groups": ranking(release_group_rows),
     # Add the largest arrays last so fewer PostgreSQL upserts rewrite them.
     "listens_per_day": activity.listens_per_day,
     "artist_evolution_activity": activity.artist_evolution_activity,

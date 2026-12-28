@@ -8,7 +8,7 @@ from listenbrainz.clickhouse.query_worker.top_entities import (
 # Recording IDs distinguish spellings. Look up all their labels to combine case variants before ranking.
 RECORDING_COUNTS = summed_counts(DAILY_RECORDING_COUNTS, "recording_id, release_group_id")
 
-RECORDING_ROWS = f"""
+RECORDING_ROWS = """
     WITH spellings AS (
         SELECT user_id, track_name, recording_mbid, artist_name, artist_mbids, release_name, release_mbid, listens,
                matched_credit, artists, caa_id, caa_release_mbid
@@ -33,12 +33,13 @@ RECORDING_ROWS = f"""
      ORDER BY user_id, plays DESC, title DESC, toString(recording_mbid) DESC NULLS LAST, credit DESC,
               arrayMap(id -> toString(id), artist_mbids) DESC, album DESC NULLS LAST,
               toString(release_mbid) DESC NULLS LAST
-     LIMIT {ENTITY_LIMIT} BY user_id
+     LIMIT {limit} BY user_id
 """
 
 
-def _recording_rows(client, users, start, end, stats_range):
-    for user_id, records in query_entity_batches(client, users, start, end, RECORDING_COUNTS, RECORDING_ROWS):
+def recording_rows(client, users, start, end, stats_range, limit=ENTITY_LIMIT):
+    query = RECORDING_ROWS.format(limit=limit)
+    for user_id, records in query_entity_batches(client, users, start, end, RECORDING_COUNTS, query):
         data = []
         invalid = 0
         for (_, total, plays, title, mbid, credit, mbids, album, release,
@@ -56,4 +57,4 @@ def _recording_rows(client, users, start, end, stats_range):
 
 
 def recordings(stats_ranges=None, incremental=False):
-    yield from refresh_top_entities("recordings", stats_ranges, DAILY_RECORDING_COUNTS, _recording_rows, incremental)
+    yield from refresh_top_entities("recordings", stats_ranges, DAILY_RECORDING_COUNTS, recording_rows, incremental)

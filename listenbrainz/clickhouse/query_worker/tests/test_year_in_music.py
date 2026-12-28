@@ -150,3 +150,56 @@ class YearInMusicTestCase(ListensTestCase):
         self.assertEqual(data[1][0], {"time_unit": "January", "artist_name": "Artist 20",
                                       "artist_mbid": artists[-1], "listen_count": 2})
         self.assertEqual(data[1][-1]["time_unit"], "February")
+
+    def test_top_artists_store_the_uncapped_total_with_the_ranking(self):
+        engine = self.database()
+        self.client.command("""
+            INSERT INTO listens (user_id, listened_at, artist_name)
+            SELECT 1, '2024-01-01', toString(number) FROM numbers(51)
+        """)
+        self.store_listens()
+        for message in functions["clickhouse.year_in_music"](2024, ["top_artists"]):
+            deliver(message)
+        with engine.connect() as conn:
+            data = conn.exec_driver_sql("SELECT data FROM statistics.clickhouse_year_in_music_2024").scalar_one()
+        self.assertEqual(len(data["top_artists"]), 50)
+        self.assertEqual(data["total_artists_count"], 51)
+
+    def test_artist_map_only_maps_artists_in_the_top_fifty(self):
+        self.client.insert("artist_country_cache", [(ARTIST, "A", "GBR"), (GUEST, "B", "CAN")])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, artist_name, artist_credit_mbids)
+            SELECT 1, '2024-01-01', toString(number), [] FROM numbers(49)
+            UNION ALL SELECT 1, '2024-01-02', toString(number), [] FROM numbers(49)
+            UNION ALL SELECT 1, '2024-01-03', 'A', [toUUID('{ARTIST}')] FROM numbers(2)
+            UNION ALL SELECT 1, '2024-01-04', 'B', [toUUID('{GUEST}')]
+        """)
+        self.assertEqual(self.reports("artist_map")["artist_map"][1], [
+            {"country": "GBR", "artist_count": 1, "listen_count": 2,
+             "artists": [{"artist_name": "A", "artist_mbid": ARTIST, "listen_count": 2}]}
+        ])
+
+    def test_top_recordings_preserve_edition_and_cover_art(self):
+        self.client.insert("release_metadata_cache", [(RELEASE, GROUP, 42, RELEASE)],
+                           column_names=["release_mbid", "release_group_mbid", "caa_id", "caa_release_mbid"])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, recording_name, artist_name, recording_mbid, release_mbid)
+            VALUES (1, '2024-01-01', 'Track', 'A', '{TRACK}', '{RELEASE}'),
+                   (1, '2024-01-01', 'track', 'A', '{TRACK}', '{RELEASE}'),
+                   (1, '2024-01-01', 'Track', 'A', '{TRACK}', NULL)
+        """)
+        first, second = self.reports("top_recordings")["top_recordings"][1]
+        self.assertEqual((first["listen_count"], first["recording_mbid"], first["caa_id"]), (2, TRACK, 42))
+        self.assertIsNone(second["release_mbid"])
+
+    def test_top_release_groups_combine_editions(self):
+        self.client.insert("release_metadata_cache", [(RELEASE, GROUP), (OTHER, GROUP)],
+                           column_names=["release_mbid", "release_group_mbid"])
+        self.client.insert("release_group_metadata_cache", [(GROUP, "Album", 42, RELEASE)],
+                           column_names=["release_group_mbid", "title", "caa_id", "caa_release_mbid"])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, release_mbid) VALUES
+            (1, '2024-01-01', '{RELEASE}'), (1, '2024-12-31', '{OTHER}')
+        """)
+        album, = self.reports("top_release_groups")["top_release_groups"][1]
+        self.assertEqual((album["listen_count"], album["release_group_mbid"], album["caa_id"]), (2, GROUP, 42))

@@ -4,7 +4,7 @@ from collections import defaultdict
 from listenbrainz.clickhouse.query_worker.artists import FIELDS, TIE_BREAKERS
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_ARTIST_COUNTS
 from listenbrainz.clickhouse.query_worker.metadata_tables import ARTIST_COUNTRY_CACHE
-from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities
+from listenbrainz.clickhouse.query_worker.top_entities import ENTITY_LIMIT, ranked_entities, refresh_top_entities
 
 
 # The artist labels, as for top artists, with the country of the artist's MBID. The country lookup reads only
@@ -52,10 +52,10 @@ def ensure_country_cache(client):
                    f"ENGINE = MergeTree ORDER BY {ARTIST_COUNTRY_CACHE.order_by}")
 
 
-def _artist_map_rows(client, users, start, end, stats_range):
+def artist_map_rows(client, users, start, end, stats_range, limit=ENTITY_LIMIT):
     ensure_country_cache(client)
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
-                                            f"{FIELDS}, country", TIE_BREAKERS, LABELS):
+                                            f"{FIELDS}, country", TIE_BREAKERS, LABELS, limit):
         countries = group_by_country((listens, name, mbid, country)
                                      for _, listens, _, name, mbid, country in records)
         # As in Spark, a user without an artist from a known country has no artist map. During an
@@ -68,5 +68,5 @@ def artist_map(stats_ranges=None, incremental=False):
     # The countries come from the metadata cache, which an extended publication would never reread for users
     # without new listens. all_time, whose to_ts moves each day, is therefore rebuilt daily. The other ranges
     # pick up country changes when their period next starts.
-    yield from refresh_top_entities("artist_map", stats_ranges, DAILY_ARTIST_COUNTS, _artist_map_rows, incremental,
+    yield from refresh_top_entities("artist_map", stats_ranges, DAILY_ARTIST_COUNTS, artist_map_rows, incremental,
                                     extendable=False)

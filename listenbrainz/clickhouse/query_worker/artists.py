@@ -1,6 +1,6 @@
 """Per-user top artists from the live daily counts and their labels."""
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import DAILY_ARTIST_COUNTS
-from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, refresh_top_entities
+from listenbrainz.clickhouse.query_worker.top_entities import ENTITY_LIMIT, ranked_entities, refresh_top_entities
 
 
 LABELS = """
@@ -16,9 +16,9 @@ FIELDS = "artist_name, nullIf(mbid, '') AS result_mbid"
 TIE_BREAKERS = "artist_name DESC, result_mbid DESC NULLS LAST"
 
 
-def _artist_rows(client, users, start, end, stats_range):
+def artist_rows(client, users, start, end, stats_range, limit=ENTITY_LIMIT):
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
-                                            FIELDS, TIE_BREAKERS, LABELS):
+                                            FIELDS, TIE_BREAKERS, LABELS, limit):
         data = []
         invalid = 0
         for _, listens, total, name, mbid in records:
@@ -32,4 +32,4 @@ def _artist_rows(client, users, start, end, stats_range):
 
 
 def artists(stats_ranges=None, incremental=False):
-    yield from refresh_top_entities("artists", stats_ranges, DAILY_ARTIST_COUNTS, _artist_rows, incremental)
+    yield from refresh_top_entities("artists", stats_ranges, DAILY_ARTIST_COUNTS, artist_rows, incremental)
