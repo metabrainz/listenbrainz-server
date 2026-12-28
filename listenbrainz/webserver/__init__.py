@@ -30,6 +30,31 @@ API_LISTENED_AT_ALLOWED_SKEW = 60 * 60  # allow a skew of 1 hour in listened_at 
 RATELIMIT_PER_TOKEN = 100000  # a very high limit so that troi can make virtually unlimited requests
 
 
+def _add_retry_after_header(response):
+    """Add a standards-based retry delay to app-generated 429 responses."""
+    if response.status_code != 429:
+        return response
+
+    if "Retry-After" not in response.headers:
+        reset_in = response.headers.get("X-RateLimit-Reset-In")
+        if reset_in is not None:
+            response.headers["Retry-After"] = reset_in
+
+    if "Retry-After" in response.headers:
+        exposed_headers = response.headers.get("Access-Control-Expose-Headers")
+        header_names = [
+            name.strip()
+            for name in (exposed_headers.split(",") if exposed_headers else [])
+            if name.strip()
+        ]
+        lower_names = {name.lower() for name in header_names}
+        if "retry-after" not in lower_names:
+            header_names.append("Retry-After")
+        response.headers["Access-Control-Expose-Headers"] = ", ".join(header_names)
+
+    return response
+
+
 def _get_db_conn():
     _db_conn = getattr(g, "_db_conn", None)
     if _db_conn is None:
@@ -269,7 +294,8 @@ def create_app(
 
     @app.after_request
     def after_request_callbacks(response):
-        return inject_x_rate_headers(response)
+        response = inject_x_rate_headers(response)
+        return _add_retry_after_header(response)
 
     @app.after_request
     def add_cache_header(response):
