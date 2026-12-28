@@ -485,6 +485,12 @@ class PlaylistAPITestCase(IntegrationTestCase):
                                              "query": "road\x00trip"}),
             ("api_v1.search_user_playlist", {"playlist_user_name": self.user["musicbrainz_id"],
                                              "query": "road trip", "tag": "ro\x00ck"}),
+            ("api_v1.get_playlists_for_user", {"playlist_user_name": self.user["musicbrainz_id"],
+                                               "tag": "ro\x00ck"}),
+            ("api_v1.get_playlists_created_for_user", {"playlist_user_name": self.user["musicbrainz_id"],
+                                                       "tag": "ro\x00ck"}),
+            ("api_v1.get_playlists_collaborated_on_for_user", {"playlist_user_name": self.user["musicbrainz_id"],
+                                                               "tag": "ro\x00ck"}),
         )
         for endpoint, params in searches:
             with self.subTest(endpoint=endpoint, params=params):
