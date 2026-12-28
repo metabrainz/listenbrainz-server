@@ -9,6 +9,7 @@ ClickHouse stats
    clickhouse-artists
    clickhouse-release-groups
    clickhouse-recordings
+   clickhouse-sitewide
 
 Refreshing stats
 ----------------
@@ -26,8 +27,8 @@ The count tables use IDs and labels resolved with the MusicBrainz caches at the
 time of each recount. Days counted before a cache refresh keep their earlier IDs
 until they change again.
 
-Every 30 minutes, cron queues a maintenance job for the ClickHouse query worker.
-To queue one by hand, run:
+Cron queues maintenance before user stats every four hours.
+To queue a maintenance job by hand, run
 
 .. code-block:: console
 
@@ -53,10 +54,10 @@ A daily ``trim_live_stats`` job removes listens deleted more than 30 days ago,
 together with their delete rows, and day notifications that no stats range still
 needs.
 
-Incremental refreshes
----------------------
+Incremental user stats
+----------------------
 
-Add ``--incremental`` to any of the five commands to refresh users whose listens
+Add ``--incremental`` to a user stats command to refresh users whose listens
 have changed in the requested range. This command updates last month's top artists.
 
 .. code-block:: console
@@ -93,8 +94,8 @@ each day for its ongoing ranges.
 An incremental run with no relevant changes produces no result messages. Omit ``--incremental`` for a complete refresh, including
 changes to shared metadata for users who have no new listen activity.
 
-CouchDB delivery
-----------------
+User stats delivery
+-------------------
 
 Every message identifies the stat, range and bulk generation. The result
 consumer chooses the CouchDB database. Each batch contains up to 25 users.
@@ -118,17 +119,15 @@ through, the next request retries the affected users for an incremental run
 or rebuilds the range for a bulk run. A permanently lost delivery after broker
 acceptance can be recovered with a bulk refresh.
 
-Serving stats
--------------
+Serving user stats
+------------------
 
 Set the Consul key ``prefer_clickhouse_stats`` to the JSON boolean ``true`` to
-serve the stats listed above from ClickHouse-generated CouchDB documents.
-The server reads the newest database for the stat and range. While a bulk
-refresh is writing that database, some users may still receive their Spark stats.
-If the requested user's document is missing or fails to load or validate,
-the server reads the Spark stats for the same user and range. With the key
-unset or set to ``false``, the server reads Spark stats directly.
+serve supported user stats from ClickHouse-generated CouchDB documents.
+The server reads the newest database for the stat and range. A missing
+or invalid document returns no data. With the key unset or set to
+``false``, the server reads Spark user stats directly.
 
-Successful responses from the five user stats endpoints listed above temporarily
+Successful responses from the migrated user stats endpoints temporarily
 include ``payload.source``. Its value is ``clickhouse`` or ``spark``, depending on
 which system generated the returned stats.

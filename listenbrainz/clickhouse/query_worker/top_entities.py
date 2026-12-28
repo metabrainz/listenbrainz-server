@@ -14,10 +14,17 @@ from listenbrainz.clickhouse.query_worker.stats import USERS_PER_QUERY, StatsRan
 ENTITY_LIMIT = 1000
 
 
+def entity_range(stats_range, as_of):
+    """Return the reported boundaries and the exclusive end of the days to count."""
+    tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
+    start, end = dates_for_stats_range(stats_range, as_of)
+    if stats_range == "all_time":
+        end = tomorrow
+    return start, end, min(end, tomorrow)
+
+
 def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, extendable=True):
     def prepare_ranges(client, as_of):
-        tomorrow = datetime.combine(as_of.date() + timedelta(days=1), time.min, as_of.tzinfo)
-
         def users_with_counts(start, end_day):
             # The stored rows, without merging their versions: a user whose latest count is zero only
             # costs a query that returns nothing for them.
@@ -28,10 +35,7 @@ def refresh_top_entities(stat, stats_ranges, counts, rows, incremental, extendab
             return [user_id for (user_id,) in users]
 
         def plan(stats_range):
-            start, end = dates_for_stats_range(stats_range, as_of)
-            if stats_range == "all_time":
-                end = tomorrow
-            query_end = min(end, tomorrow)
+            start, end, query_end = entity_range(stats_range, as_of)
 
             def range_rows(users):
                 if users is None:

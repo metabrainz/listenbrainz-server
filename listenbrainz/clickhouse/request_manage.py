@@ -2,6 +2,7 @@ import click
 import orjson
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
+from listenbrainz.clickhouse import sitewide_messages
 from listenbrainz.clickhouse.jobs import add_job
 from listenbrainz.webserver import create_app
 
@@ -57,7 +58,7 @@ def maintain_live_stats():
 
 @cli.command(name="cron_refresh_live_stats")
 def cron_refresh_live_stats():
-    """Recount the live stats, then incrementally refresh every stat over every range.
+    """Recount the live stats, then incrementally refresh every user stat over every range.
 
     The worker claims jobs in the order they were queued, so the refreshes see the new counts.
     """
@@ -67,6 +68,23 @@ def cron_refresh_live_stats():
             add_job(f"clickhouse.{stat}", {"stats_ranges": ALLOWED_STATISTICS_RANGE, "incremental": True})
 
     click.echo("Requested live stats maintenance and incremental refreshes of " + ", ".join(STATS))
+
+
+@cli.command(name="sitewide_stats")
+@click.option("--range", "stats_ranges", type=click.Choice(ALLOWED_STATISTICS_RANGE), multiple=True,
+              help="Range to refresh. Repeat to select several. Defaults to all ranges.")
+@click.option("--stat", "stats", type=click.Choice(sitewide_messages.STATS), multiple=True,
+              help="Sitewide report to refresh. Repeat to select several. Defaults to all reports.")
+def sitewide_stats(stats_ranges, stats):
+    """Write sitewide comparisons to CouchDB from the existing live counts."""
+    send_request_to_clickhouse("clickhouse.sitewide_stats", stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE,
+                               stats=stats or sitewide_messages.STATS)
+
+
+@cli.command(name="cron_refresh_sitewide_stats")
+def cron_refresh_sitewide_stats():
+    """Refresh all sitewide reports from the existing live counts in one job."""
+    send_request_to_clickhouse("clickhouse.sitewide_stats")
 
 
 @cli.command(name="trim_live_stats")

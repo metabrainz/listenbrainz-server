@@ -6,7 +6,7 @@ from flask import current_app
 from requests import HTTPError
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse import popularity_messages
+from listenbrainz.clickhouse import popularity_messages, sitewide_messages
 from listenbrainz.clickhouse.result_consumer import popularity
 from listenbrainz.db import couchdb, stats
 
@@ -94,8 +94,21 @@ def handle_stats_end(message):
     couchdb.delete_database(prefix, older_than=database)
 
 
+@_handle_couchdb_errors
+def handle_sitewide_stats(message):
+    stat, stats_range = message["stat"], message["stats_range"]
+    if stat not in sitewide_messages.STATS or stats_range not in ALLOWED_STATISTICS_RANGE:
+        raise ValueError("Invalid sitewide stat or range")
+    report = {"data": message["data"], "stats_epoch": message["epoch"]}
+    if stat in sitewide_messages.ENTITIES:
+        report["count"] = message["count"]
+    # Keep manual comparisons separate from the documents served by the sitewide API.
+    stats.insert_sitewide_stats(f"clickhouse_{stat}", stats_range, message["from_ts"], message["to_ts"], report)
+
+
 RESPONSE_HANDLERS = {
     "clk_schema_initialization": handle_schema_initialized,
+    sitewide_messages.RESULT: handle_sitewide_stats,
     popularity_messages.START: popularity.handle_start,
     popularity_messages.BATCH: popularity.handle_batch,
     popularity_messages.END: popularity.handle_end,

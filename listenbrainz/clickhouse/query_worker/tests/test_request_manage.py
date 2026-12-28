@@ -46,6 +46,23 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
         self.assertEqual((refresh.query, refresh.params), ("clickhouse.popularity", {"incremental": True}))
         self.assertIsNone(jobs.claim_job())
 
+    def test_select_sitewide_reports_and_ranges(self):
+        result = CliRunner().invoke(request_manage.cli, [
+            "sitewide_stats", "--range", "week", "--range", "month", "--stat", "recordings", "--stat", "releases"
+        ])
+        self.assertEqual(result.exit_code, 0, result.output)
+        job = jobs.claim_job()
+        self.assertEqual(job.query, "clickhouse.sitewide_stats")
+        self.assertEqual(job.params, {"stats_ranges": ["week", "month"], "stats": ["recordings", "releases"]})
+        self.assertIsNone(jobs.claim_job())
+
+    def test_cron_refresh_sitewide_stats_queues_a_single_job(self):
+        result = CliRunner().invoke(request_manage.cli, ["cron_refresh_sitewide_stats"])
+        self.assertEqual(result.exit_code, 0, result.output)
+        job = jobs.claim_job()
+        self.assertEqual((job.query, job.params), ("clickhouse.sitewide_stats", {}))
+        self.assertIsNone(jobs.claim_job())
+
     def test_cron_refresh_live_stats_queues_maintenance_before_incremental_refreshes(self):
         result = CliRunner().invoke(request_manage.cli, ["cron_refresh_live_stats"])
         self.assertEqual(result.exit_code, 0, result.output)

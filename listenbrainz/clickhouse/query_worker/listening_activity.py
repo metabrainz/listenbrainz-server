@@ -22,6 +22,11 @@ def _calendar(start, end_day, step, label):
     return calendar
 
 
+def listening_activity_data(calendar, cells):
+    counts = dict(cells)
+    return [{**record, "listen_count": counts.get(day, 0)} for day, record in calendar.items()]
+
+
 def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
     user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
     query = f"""
@@ -37,13 +42,10 @@ def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
     """
     with client.query_rows_stream(query, parameters={"start": start.date(), "end": end_day, "users": users}) as rows:
         for user_id, cells in rows:
-            counts = dict(cells)
-            yield {"user_id": user_id, "data": [
-                {**record, "listen_count": counts.get(day, 0)} for day, record in calendar.items()
-            ]}
+            yield {"user_id": user_id, "data": listening_activity_data(calendar, cells)}
 
 
-def _listening_activity_range(client, stats_range, as_of):
+def listening_activity_calendar(stats_range, as_of):
     if stats_range == "all_time":
         start, _ = dates_for_stats_range(stats_range, as_of)
         end = as_of.replace(hour=23, minute=59, second=59, microsecond=0)
@@ -65,7 +67,11 @@ def _listening_activity_range(client, stats_range, as_of):
             step, bucket = timedelta(days=1), "day"
             label = "%A %d %B %Y" if period == "week" else "%d %B %Y"
 
-    calendar = _calendar(start, end_day, step, label)
+    return start, end, end_day, bucket, _calendar(start, end_day, step, label)
+
+
+def _listening_activity_range(client, stats_range, as_of):
+    start, end, end_day, bucket, calendar = listening_activity_calendar(stats_range, as_of)
     # Every user's report lists each bucket of the calendar, so a calendar change rebuilds them all.
     return StatsRange(start, end, end_day,
                       lambda users: _listening_activity_rows(client, start, end_day, bucket, calendar, users),

@@ -66,16 +66,20 @@ ARTIST_UNITS = f"""
 """
 
 
+def evolution_data(records, label):
+    data = [{"time_unit": label(value), "artist_mbid": mbid, "artist_name": name, "listen_count": listens}
+            for value, mbid, name, listens in records]
+    # Spark sorts the entries in descending order of all their fields.
+    data.sort(key=lambda e: (e["time_unit"], e["artist_mbid"], e["artist_name"], e["listen_count"]), reverse=True)
+    return data
+
+
 def _artist_evolution_rows(client, users, start, end, stats_range):
     unit, label = TIME_UNITS[stats_range]
     for user_id, records in query_entity_batches(client, users, start, end, _unit_counts(unit), ARTIST_UNITS):
-        data = [{"time_unit": label(value), "artist_mbid": mbid, "artist_name": name, "listen_count": listens}
-                for _, value, mbid, name, listens in records]
-        # Spark sorts the entries in descending order of all their fields.
-        data.sort(key=lambda e: (e["time_unit"], e["artist_mbid"], e["artist_name"], e["listen_count"]), reverse=True)
         # As in Spark, a user without a listen to a credited recording has no artist evolution. During an
         # incremental refresh, the missing row clears earlier activity.
-        yield {"user_id": user_id, "data": data}
+        yield {"user_id": user_id, "data": evolution_data((row[1:] for row in records), label)}
 
 
 def artist_evolution_activity(stats_ranges=None, incremental=False):

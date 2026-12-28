@@ -27,14 +27,14 @@ LABELS = f"""
 """
 
 
-def _countries(records):
+def group_by_country(records):
     """Group the ranked artists with a country by that country, ordered as the Spark artist map orders them.
 
     An artist without metadata has no MBID to place it in a country, so it is left out like an artist of
     unknown country, rather than failing the refresh for every user.
     """
     artists = defaultdict(list)
-    for _, listens, _, name, mbid, country in records:
+    for listens, name, mbid, country in records:
         if name and country is not None:
             artists[country].append({"artist_name": name, "artist_mbid": mbid, "listen_count": listens})
     countries = []
@@ -46,13 +46,18 @@ def _countries(records):
     return countries
 
 
-def _artist_map_rows(client, users, start, end, stats_range):
+def ensure_country_cache(client):
     # The metadata cache job creates the cache, which stays empty without a MusicBrainz database.
     client.command(f"CREATE TABLE IF NOT EXISTS {ARTIST_COUNTRY_CACHE.name} ({ARTIST_COUNTRY_CACHE.columns}) "
                    f"ENGINE = MergeTree ORDER BY {ARTIST_COUNTRY_CACHE.order_by}")
+
+
+def _artist_map_rows(client, users, start, end, stats_range):
+    ensure_country_cache(client)
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
                                             f"{FIELDS}, country", TIE_BREAKERS, LABELS):
-        countries = _countries(records)
+        countries = group_by_country((listens, name, mbid, country)
+                                     for _, listens, _, name, mbid, country in records)
         # As in Spark, a user without an artist from a known country has no artist map. During an
         # incremental refresh, the missing row clears an earlier map.
         if countries:

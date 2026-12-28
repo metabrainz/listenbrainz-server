@@ -8,6 +8,20 @@ from listenbrainz.clickhouse.result_consumer.testing import ClickHouseResultCons
 
 class ClickHouseResultConsumerCallbackTestCase(ClickHouseResultConsumerTestCase):
 
+    def test_transient_failure_requeues_sitewide_result(self):
+        report = {"type": "clk_sitewide", "stat": "artists", "stats_range": "month", "epoch": 7,
+                  "from_ts": 0, "to_ts": 1, "data": [], "count": 0}
+        self.publish_result(report, compression="zstd")
+        with patch("listenbrainz.clickhouse.result_consumer.handlers.stats.insert_sitewide_stats",
+                   side_effect=requests.Timeout):
+            self.reader.callback(self.result_queue.get())
+        retry = self.result_queue.get()
+        self.assertTrue(retry.delivery_info["redelivered"])
+        with patch("listenbrainz.clickhouse.result_consumer.handlers.stats.insert_sitewide_stats") as insert:
+            self.reader.callback(retry)
+        insert.assert_called_once_with("clickhouse_artists", "month", 0, 1, {"data": [], "count": 0, "stats_epoch": 7})
+        self.assertEqual(self.queued_result_count(), 0)
+
     def test_transient_failure_requeues_batch(self):
         run_id = "20240201000000000000-00000000000000000007"
         row = {"user_id": 1, "data": []}
