@@ -99,6 +99,137 @@ export type ListenCardProps = {
   // Hide play button
   disablePlayback?: boolean;
 };
+function getThumbnailElement(
+  thumbnailSrc: string | undefined,
+  displayListen: Listen,
+  currentUser: ListenBrainzUser,
+  openMBIDMappingModal: () => Promise<void>
+): JSX.Element {
+  const isLoggedIn = !isEmpty(currentUser);
+  const recordingMSID = getRecordingMSID(displayListen);
+  const recordingMBID = getRecordingMBID(displayListen);
+  const releaseMBID = getReleaseMBID(displayListen);
+  const releaseGroupMBID = getReleaseGroupMBID(displayListen);
+  const releaseName = getReleaseName(displayListen);
+  const spotifyURL = SpotifyPlayer.getURLFromListen(displayListen);
+  const youtubeURL = YoutubePlayer.getURLFromListen(displayListen);
+  const soundcloudURL = SoundcloudPlayer.getURLFromListen(displayListen);
+
+  let thumbnail;
+  if (thumbnailSrc) {
+    let thumbnailLink;
+    let thumbnailTitle;
+    let optionalAttributes = {};
+    if (releaseMBID) {
+      thumbnailLink = `/release/${releaseMBID}`;
+      thumbnailTitle = releaseName;
+    } else if (releaseGroupMBID) {
+      thumbnailLink = `/album/${releaseGroupMBID}`;
+      thumbnailTitle = get(
+        displayListen,
+        "track_metadata.mbid_mapping.release_group_name"
+      );
+    } else {
+      thumbnailLink = spotifyURL || youtubeURL || soundcloudURL;
+      thumbnailTitle = "Cover art";
+      optionalAttributes = {
+        target: "_blank",
+        rel: "noopener noreferrer",
+      };
+    }
+    thumbnail = thumbnailLink ? (
+      <div className="listen-thumbnail">
+        <Link to={thumbnailLink} title={thumbnailTitle} {...optionalAttributes}>
+          <CoverArtWithFallback
+            imgSrc={thumbnailSrc}
+            altText={thumbnailTitle}
+          />
+        </Link>
+      </div>
+    ) : (
+      <div className="listen-thumbnail">
+        <CoverArtWithFallback imgSrc={thumbnailSrc} altText={thumbnailTitle} />
+      </div>
+    );
+  } else if (releaseMBID) {
+    thumbnail = (
+      <a
+        href={`https://musicbrainz.org/release/${releaseMBID}/cover-art`}
+        title="Add cover art in MusicBrainz"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="listen-thumbnail"
+      >
+        <div className="add-cover-art">
+          <span className="fa-layers fa-fw">
+            <FontAwesomeIcon icon={faImage} />
+            <FontAwesomeIcon
+              icon={faSquare}
+              transform="shrink-10 start-5 up-2.5"
+            />
+            <FontAwesomeIcon
+              icon={faPlus}
+              inverse
+              transform="shrink-11 start-2.5 up-2.5"
+              style={{ stroke: "white", strokeWidth: "60" }}
+            />
+          </span>
+        </div>
+      </a>
+    );
+  } else if (isLoggedIn && Boolean(recordingMSID)) {
+    thumbnail = (
+      <div
+        className="listen-thumbnail"
+        title="Link with MusicBrainz"
+        onClick={openMBIDMappingModal}
+        onKeyDown={openMBIDMappingModal}
+        role="button"
+        tabIndex={0}
+      >
+        <div className="not-mapped">
+          <FontAwesomeIcon icon={faLink} />
+        </div>
+      </div>
+    );
+  } else if (recordingMBID || releaseGroupMBID) {
+    const link = recordingMBID
+      ? `/track/${recordingMBID}`
+      : `/album/${releaseGroupMBID}`;
+    thumbnail = (
+      <Link
+        to={link}
+        title="Could not load cover art"
+        className="listen-thumbnail"
+      >
+        <div className="cover-art-fallback">
+          <span className="fa-layers fa-fw">
+            <FontAwesomeIcon icon={faImage} />
+            <FontAwesomeIcon
+              icon={faSquare}
+              transform="shrink-10 start-5 up-2.5"
+            />
+          </span>
+        </div>
+      </Link>
+    );
+  } else {
+    thumbnail = (
+      <div className="listen-thumbnail">
+        <div className="cover-art-fallback">
+          <span className="fa-layers fa-fw">
+            <FontAwesomeIcon icon={faImage} />
+            <FontAwesomeIcon
+              icon={faSquare}
+              transform="shrink-10 start-5 up-2.5"
+            />
+          </span>
+        </div>
+      </div>
+    );
+  }
+  return thumbnail;
+}
 
 export default function ListenCard(props: ListenCardProps) {
   const {
@@ -614,136 +745,4 @@ export default function ListenCard(props: ListenCardProps) {
       )}
     </Card>
   );
-}
-
-function getThumbnailElement(
-  thumbnailSrc: string | undefined,
-  displayListen: Listen,
-  currentUser: ListenBrainzUser,
-  openMBIDMappingModal: () => Promise<void>
-): JSX.Element {
-  const isLoggedIn = !isEmpty(currentUser);
-  const recordingMSID = getRecordingMSID(displayListen);
-  const recordingMBID = getRecordingMBID(displayListen);
-  const releaseMBID = getReleaseMBID(displayListen);
-  const releaseGroupMBID = getReleaseGroupMBID(displayListen);
-  const releaseName = getReleaseName(displayListen);
-  const spotifyURL = SpotifyPlayer.getURLFromListen(displayListen);
-  const youtubeURL = YoutubePlayer.getURLFromListen(displayListen);
-  const soundcloudURL = SoundcloudPlayer.getURLFromListen(displayListen);
-
-  let thumbnail;
-  if (thumbnailSrc) {
-    let thumbnailLink;
-    let thumbnailTitle;
-    let optionalAttributes = {};
-    if (releaseMBID) {
-      thumbnailLink = `/release/${releaseMBID}`;
-      thumbnailTitle = releaseName;
-    } else if (releaseGroupMBID) {
-      thumbnailLink = `/album/${releaseGroupMBID}`;
-      thumbnailTitle = get(
-        displayListen,
-        "track_metadata.mbid_mapping.release_group_name"
-      );
-    } else {
-      thumbnailLink = spotifyURL || youtubeURL || soundcloudURL;
-      thumbnailTitle = "Cover art";
-      optionalAttributes = {
-        target: "_blank",
-        rel: "noopener noreferrer",
-      };
-    }
-    thumbnail = thumbnailLink ? (
-      <div className="listen-thumbnail">
-        <Link to={thumbnailLink} title={thumbnailTitle} {...optionalAttributes}>
-          <CoverArtWithFallback
-            imgSrc={thumbnailSrc}
-            altText={thumbnailTitle}
-          />
-        </Link>
-      </div>
-    ) : (
-      <div className="listen-thumbnail">
-        <CoverArtWithFallback imgSrc={thumbnailSrc} altText={thumbnailTitle} />
-      </div>
-    );
-  } else if (releaseMBID) {
-    thumbnail = (
-      <a
-        href={`https://musicbrainz.org/release/${releaseMBID}/cover-art`}
-        title="Add cover art in MusicBrainz"
-        target="_blank"
-        rel="noopener noreferrer"
-        className="listen-thumbnail"
-      >
-        <div className="add-cover-art">
-          <span className="fa-layers fa-fw">
-            <FontAwesomeIcon icon={faImage} />
-            <FontAwesomeIcon
-              icon={faSquare}
-              transform="shrink-10 start-5 up-2.5"
-            />
-            <FontAwesomeIcon
-              icon={faPlus}
-              inverse
-              transform="shrink-11 start-2.5 up-2.5"
-              style={{ stroke: "white", strokeWidth: "60" }}
-            />
-          </span>
-        </div>
-      </a>
-    );
-  } else if (isLoggedIn && Boolean(recordingMSID)) {
-    thumbnail = (
-      <div
-        className="listen-thumbnail"
-        title="Link with MusicBrainz"
-        onClick={openMBIDMappingModal}
-        onKeyDown={openMBIDMappingModal}
-        role="button"
-        tabIndex={0}
-      >
-        <div className="not-mapped">
-          <FontAwesomeIcon icon={faLink} />
-        </div>
-      </div>
-    );
-  } else if (recordingMBID || releaseGroupMBID) {
-    const link = recordingMBID
-      ? `/track/${recordingMBID}`
-      : `/album/${releaseGroupMBID}`;
-    thumbnail = (
-      <Link
-        to={link}
-        title="Could not load cover art"
-        className="listen-thumbnail"
-      >
-        <div className="cover-art-fallback">
-          <span className="fa-layers fa-fw">
-            <FontAwesomeIcon icon={faImage} />
-            <FontAwesomeIcon
-              icon={faSquare}
-              transform="shrink-10 start-5 up-2.5"
-            />
-          </span>
-        </div>
-      </Link>
-    );
-  } else {
-    thumbnail = (
-      <div className="listen-thumbnail">
-        <div className="cover-art-fallback">
-          <span className="fa-layers fa-fw">
-            <FontAwesomeIcon icon={faImage} />
-            <FontAwesomeIcon
-              icon={faSquare}
-              transform="shrink-10 start-5 up-2.5"
-            />
-          </span>
-        </div>
-      </div>
-    );
-  }
-  return thumbnail;
 }
