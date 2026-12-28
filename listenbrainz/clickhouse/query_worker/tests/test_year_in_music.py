@@ -250,3 +250,14 @@ class YearInMusicTestCase(ListensTestCase):
         result = self.reports("new_releases_of_top_artists")["new_releases_of_top_artists"][1]
         self.assertCountEqual([r["title"] for r in result], ["Collaboration", "Single 0", "Single 1",
                                                             "Single 2", "Single 3"])
+
+    def test_new_artists_split_collaborations_and_check_history_by_mbid(self):
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, artist_name, artist_credit_mbids) VALUES
+            (1, '2001-01-01', 'B', ['{GUEST}']), (1, '2002-01-01', 'A', ['{ARTIST}']),
+            (1, '2024-01-01', 'A & B', ['{ARTIST}', '{GUEST}']), (1, '2024-02-01', 'B', ['{GUEST}']),
+            (1, '2024-01-01', 'Unknown', []), (2, '2024-01-01', 'A & B', ['{ARTIST}', '{GUEST}']),
+            (3, '2023-01-01', 'A', ['{ARTIST}']), (3, '2024-01-01', 'A', ['{ARTIST}'])
+        """)
+        stat = "total_new_artists_discovered"
+        self.assertEqual(self.reports(stat)[stat], {1: 1, 2: 2})

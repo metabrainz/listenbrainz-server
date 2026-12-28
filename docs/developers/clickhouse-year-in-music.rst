@@ -5,7 +5,7 @@ Run a comparison
 ----------------
 
 Use one ClickHouse query worker and one ordered result consumer. Check the
-historical backfill first. Refresh
+historical backfill first, including earlier years for discoveries. Refresh
 the MusicBrainz caches with ``python manage.py clickhouse update_metadata_cache``.
 If the live stats installation predates the genre cache, complete
 ``python manage.py clickhouse backfill_genre_counts`` before requesting genre
@@ -63,3 +63,6 @@ Reports
 * ``genre_activity`` keeps ten genres per hour. ``top_genres`` counts tag
   votes once per recording and genre, preferring recording votes, then
   release group votes, then artist votes. It includes ties at rank 25.
+* ``total_new_artists_discovered`` counts artists first heard during the
+  requested year, using listening history back to 2002. Each credited
+  artist counts once, including artists heard in collaborations.

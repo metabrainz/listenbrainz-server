@@ -84,3 +84,27 @@ def new_releases_of_top_artists(window):
          SETTINGS enable_named_columns_in_function_tuple = 1
     """):
         yield {"user_id": user_id, "data": releases}
+
+
+def total_new_artists_discovered(window):
+    # Different credits can give one artist multiple internal IDs. Check the first listen by MBID.
+    for user_id, count in window.rows("""
+        WITH first_plays AS (
+            SELECT user_id, artist_id, min(day) AS first_day
+              FROM {user_artist_stats_daily:Identifier}
+             WHERE day >= makeDate({first:UInt16}, 1, 1) AND day < {end:Date}
+             GROUP BY user_id, artist_id
+        ), discoveries AS (
+            SELECT user_id, artist_mbid
+              FROM first_plays
+             INNER JOIN (
+                 SELECT artist_id, artist_mbid FROM {artist_metadata:Identifier} FINAL
+                  WHERE notEmpty(artist_mbid)
+             ) AS labels USING (artist_id)
+             GROUP BY user_id, artist_mbid
+            HAVING min(first_day) >= {start:Date}
+        )
+        SELECT user_id, count() FROM discoveries GROUP BY user_id
+         SETTINGS join_algorithm = 'full_sorting_merge'
+    """):
+        yield {"user_id": user_id, "data": count}

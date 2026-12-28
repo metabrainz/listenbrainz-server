@@ -25,7 +25,7 @@ class Year:
         self.client = client
         self.start = datetime(year, 1, 1, tzinfo=timezone.utc)
         self.end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
-        self.params = {"start": self.start.date(), "end": self.end.date(), "year": year}
+        self.params = {"start": self.start.date(), "end": self.end.date(), "year": year, "first": messages.FIRST_YEAR}
 
     @cached_property
     def summary(self):
@@ -77,6 +77,7 @@ REPORTS = {
     "most_listened_year": metadata.most_listened_year,
     "top_genres": metadata.top_genres,
     "new_releases_of_top_artists": metadata.new_releases_of_top_artists,
+    "total_new_artists_discovered": metadata.total_new_artists_discovered,
     # Add the largest arrays last so fewer PostgreSQL upserts rewrite them.
     "listens_per_day": activity.listens_per_day,
     "artist_evolution_activity": activity.artist_evolution_activity,
