@@ -428,10 +428,6 @@ $youtube-expanded-width: 1280px;
     transform-origin: left;
   }
   &.buffering {
-    .progress-bar {
-      animation: brainzplayer-buffering-fade 1.2s ease-in-out infinite;
-    }
-
     &::after {
       content: "";
       position: absolute;
@@ -439,23 +435,20 @@ $youtube-expanded-width: 1280px;
       background: linear-gradient(
         90deg,
         transparent 0%,
-        color.change($primary-color, $alpha: 80%) 50%,
+        transparent 25%,
+        color.change($primary-color, $alpha: 25%) 50%,
+        transparent 75%,
         transparent 100%
       );
       background-size: 200% 100%;
       pointer-events: none;
-      animation: brainzplayer-buffering-shimmer 1.2s ease-in-out infinite;
+      animation: brainzplayer-buffering-shimmer 2.6s ease-in-out infinite;
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .progress-bar {
-        animation: none;
-        opacity: 0.75;
-      }
-
       &::after {
         animation: none;
-        background: color.change($primary-color, $alpha: 35%);
+        background: color.change($primary-color, $alpha: 15%);
       }
     }
   }
@@ -493,17 +486,7 @@ $youtube-expanded-width: 1280px;
     background-position: 200% 0;
   }
   100% {
-    background-position: -200% 0;
-  }
-}
-
-@keyframes brainzplayer-buffering-fade {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
+    background-position: -100% 0;
   }
 }
 
