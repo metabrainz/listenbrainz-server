@@ -4,7 +4,7 @@ from unittest.mock import patch
 from uuid import UUID, uuid4
 
 from sqlalchemy import create_engine
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, OperationalError
 
 from listenbrainz import db
 from listenbrainz.clickhouse.query_worker import metadata_cache
@@ -106,6 +106,45 @@ class MetadataCacheTestCase(ListensTestCase):
             conn.exec_driver_sql("UPDATE recording_feedback SET score = 1")
         self.refresh()
         self.assertEqual(self.rows("SELECT * FROM recording_feedback_cache"), [(81, None, 1)])
+
+    def cancel_source_reads(self, condition):
+        """Fail reads like a hot standby does, for the row reads (counted across attempts) matching condition."""
+        with self.feedback.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE recording_feedback RENAME TO previous_feedback")
+            # A sequence keeps its value when the cancelled transaction rolls back.
+            conn.exec_driver_sql("CREATE TEMP SEQUENCE row_reads")
+            conn.exec_driver_sql(f"""
+                CREATE FUNCTION pg_temp.read_score() RETURNS int LANGUAGE plpgsql VOLATILE AS $$
+                DECLARE n bigint := nextval('row_reads');
+                BEGIN
+                    IF {condition} THEN
+                        RAISE 'canceling statement due to conflict with recovery' USING ERRCODE = '40001';
+                    END IF;
+                    RETURN 1;
+                END $$
+            """)
+            conn.exec_driver_sql("""
+                CREATE TEMP VIEW recording_feedback AS
+                SELECT i AS user_id, NULL::uuid AS recording_mbid, pg_temp.read_score() AS score
+                  FROM generate_series(1, 2) i
+            """)
+
+    def test_cancelled_source_query_reloads_the_table(self):
+        self.cancel_source_reads("n = 2")  # After the first batch is staged.
+        with patch.object(metadata_cache, "BATCH_SIZE", 1), \
+                patch.object(metadata_cache, "SOURCE_RETRY_DELAYS", (0,)):
+            self.refresh()
+        self.assertEqual(self.rows("SELECT * FROM recording_feedback_cache ORDER BY user_id"),
+                         [(1, None, 1), (2, None, 1)])
+
+    def test_repeatedly_cancelled_source_query_fails_and_preserves_cache(self):
+        self.refresh()
+        self.cancel_source_reads("true")
+        with patch.object(metadata_cache, "SOURCE_RETRY_DELAYS", (0, 0)), self.assertRaises(OperationalError):
+            self.refresh()
+        with self.feedback.connect() as conn:
+            self.assertEqual(conn.exec_driver_sql("SELECT last_value FROM row_reads").scalar(), 3)
+        self.assertEqual(self.rows("SELECT * FROM recording_feedback_cache"), [(81, None, -1)])
 
     def test_slow_source_with_idle_transaction_timeout(self):
         artist = metadata_cache.MUSICBRAINZ_TABLES[0]

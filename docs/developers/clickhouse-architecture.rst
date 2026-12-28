@@ -47,7 +47,10 @@ PostgreSQL. With MusicBrainz unconfigured, only the feedback cache refreshes.
 For each cache, the worker streams rows into a session-local ClickHouse
 table, then replaces the live table's single partition atomically. Readers
 keep the previous contents if loading fails. ClickHouse discards temporary
-tables when the session expires. Retrying the job refreshes all caches.
+tables when the session expires. MusicBrainz is read from a hot standby, which
+may cancel a long query to continue replication, so the worker reloads a table
+up to four times if PostgreSQL cancels its query or drops the connection.
+Retrying the job refreshes all caches.
 If jobs overlap, the last successful publication wins for each table.
 
 Daily counts

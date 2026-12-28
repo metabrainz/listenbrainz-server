@@ -1,6 +1,7 @@
 """Refresh ClickHouse metadata from the same PostgreSQL sources as Spark."""
 
 import logging
+import time
 from contextlib import closing
 from uuid import uuid4
 
@@ -8,6 +9,7 @@ from brainzutils import musicbrainz_db
 from clickhouse_connect.driver import Client
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 
 from listenbrainz import db
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
@@ -16,6 +18,9 @@ from listenbrainz.clickhouse.query_worker.metadata_tables import MUSICBRAINZ_TAB
 
 logger = logging.getLogger(__name__)
 BATCH_SIZE = 50_000
+# Seconds between attempts to read a source table. MusicBrainz is read from a hot standby, which cancels
+# queries that block WAL replay, and a long scan can run into that at any time.
+SOURCE_RETRY_DELAYS = (10, 30, 60, 120)
 
 
 def _refresh_table(client: Client, source: Engine, table: MetadataTable):
@@ -36,6 +41,18 @@ def _refresh_table(client: Client, source: Engine, table: MetadataTable):
         client.command("DROP TEMPORARY TABLE IF EXISTS metadata_load SETTINGS max_table_size_to_drop = 0")
 
 
+def _refresh_table_with_retry(client: Client, source: Engine, table: MetadataTable):
+    """Reload a table from the start if PostgreSQL cancels the query or drops the connection."""
+    for delay in (*SOURCE_RETRY_DELAYS, None):
+        try:
+            return _refresh_table(client, source, table)
+        except OperationalError:
+            if delay is None:
+                raise
+            logger.warning("Reading %s from PostgreSQL failed, retrying in %ds", table.name, delay, exc_info=True)
+            time.sleep(delay)
+
+
 def update_metadata_cache():
     """Publish one complete snapshot per cache, including feedback from ListenBrainz."""
     connection = ClickHouseConnection.from_config()
@@ -45,5 +62,5 @@ def update_metadata_cache():
             logger.info("Skipping MusicBrainz metadata caches because MB_DATABASE_URI is unconfigured")
         else:
             for table in MUSICBRAINZ_TABLES:
-                _refresh_table(client, musicbrainz_db.engine, table)
-        _refresh_table(client, db.engine, RECORDING_FEEDBACK)
+                _refresh_table_with_retry(client, musicbrainz_db.engine, table)
+        _refresh_table_with_retry(client, db.engine, RECORDING_FEEDBACK)
