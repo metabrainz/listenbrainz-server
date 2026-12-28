@@ -75,6 +75,7 @@ export async function authorizeWithAppleMusic(
         throw error;
       }
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.debug("Could not set user's Apple Music token:", error);
     }
   }
@@ -254,6 +255,7 @@ export default class AppleMusicPlayer
       }
       // No good match, onTrackNotFound will be called in the code block below
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.debug("Apple Music API request failed:", error);
     }
     onTrackNotFound();
@@ -347,6 +349,7 @@ export default class AppleMusicPlayer
         appleMusicUser?.developer_token
       );
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.debug(error);
       if (retryCount >= 5) {
         const { onInvalidateDataSource } = this.props;
@@ -368,6 +371,7 @@ export default class AppleMusicPlayer
         appleMusicUser.music_user_token = userToken;
       }
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.debug(error);
       this.handleAccountError();
     }

@@ -811,6 +811,7 @@ async function getOrFetchMBGenres(forceExpiry = false) {
     return localStorageObject.genre_list;
   } catch (error) {
     // Cookies disabled or localStorage error, for example in Firefox Enhanced Tracking Protection mode
+    // eslint-disable-next-line no-console
     console.error(
       "Cookie or storage error, some feature may not work as expected",
       error

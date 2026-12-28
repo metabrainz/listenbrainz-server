@@ -165,6 +165,7 @@ export default function AlbumPage(): JSX.Element {
           setCoverArtSrc(fetchedCoverArtSrc);
         }
       } catch (error) {
+        // eslint-disable-next-line no-console
         console.error(error);
       }
     }

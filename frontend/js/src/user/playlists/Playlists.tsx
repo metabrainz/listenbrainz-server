@@ -461,6 +461,7 @@ export default class UserPlaylists extends React.Component<
       );
       this.setState({ tags: response?.tags ?? [] });
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.error(error);
       this.setState({ tags: [] });
     }

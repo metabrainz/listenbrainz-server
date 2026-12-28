@@ -247,6 +247,7 @@ export default function ListenCard(props: ListenCardProps) {
         return newVal;
       });
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.error("Error mapping a listen:", error);
     }
   }, [displayListen, setDisplayListen]);

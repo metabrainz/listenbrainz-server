@@ -38,6 +38,7 @@ export default function useCrossTabSync(
       window?.localStorage?.setItem("BrainzPlayer_stop", Date.now().toString());
     } catch (error) {
       // localStorage error, for example in Firefox Enhanced Tracking Protection mode
+      // eslint-disable-next-line no-console
       console.error(
         "Cookie or storage error, some feature may not work as expected",
         error

@@ -94,6 +94,7 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
           }))
         );
       } catch (error) {
+        // eslint-disable-next-line no-console
         console.error(error);
         if (!cancelled) {
           setOwnerPlaylistTagOptions([]);
@@ -155,6 +156,7 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
         const JSPFObject: JSPFObject = await response.json();
         return JSPFObject.playlist;
       } catch (error) {
+        // eslint-disable-next-line no-console
         console.error(error);
         return newPlaylist.playlist;
       }
@@ -301,6 +303,7 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
             playlistToResolve = jspf.playlist;
           } catch (err) {
             // Tags are saved; they show up on the next load.
+            // eslint-disable-next-line no-console
             console.error(err);
           }
         }

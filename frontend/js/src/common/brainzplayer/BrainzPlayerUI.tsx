@@ -261,6 +261,7 @@ function BrainzPlayerUI(props: React.PropsWithChildren<BrainzPlayerUIProps>) {
       .then((palette) => {
         setMusicPlayerColorPalette(palette);
       })
+      // eslint-disable-next-line no-console
       .catch(console.error);
   }, [currentTrackCoverURL]);
 
