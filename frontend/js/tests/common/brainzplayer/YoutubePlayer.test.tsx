@@ -28,6 +28,7 @@ jest.mock("react-youtube", () => {
     ENDED: 0,
     PLAYING: 1,
     PAUSED: 2,
+    BUFFERING: 3,
   };
   return {
     __esModule: true,
@@ -66,6 +67,7 @@ const props: YoutubePlayerProps = {
   } as YoutubeUser,
   refreshYoutubeToken: jest.fn().mockResolvedValue("new-token"),
   onPlayerPausedChange: jest.fn(),
+  onBufferingChange: jest.fn(),
   onProgressChange: jest.fn(),
   onDurationChange: jest.fn(),
   onTrackInfoChange: jest.fn(),
@@ -123,6 +125,7 @@ describe("YoutubePlayer", () => {
         });
       });
       expect(props.onPlayerPausedChange).toHaveBeenCalledWith(true);
+      expect(props.onBufferingChange).toHaveBeenCalledWith(false);
     });
 
     it("calls onPlayerPausedChange when player state changes to PLAYING", async () => {
@@ -138,6 +141,21 @@ describe("YoutubePlayer", () => {
         });
       });
       expect(props.onPlayerPausedChange).toHaveBeenCalledWith(false);
+      expect(props.onBufferingChange).toHaveBeenCalledWith(false);
+    });
+
+    it("calls onBufferingChange(true) when player state changes to BUFFERING", async () => {
+      await setupComponent();
+      await act(() => {
+        mockYoutubeProps.onReady?.({ target: mockPlayer });
+      });
+      await act(() => {
+        mockYoutubeProps.onStateChange?.({
+          data: YT.PlayerState.BUFFERING,
+          target: mockPlayer,
+        });
+      });
+      expect(props.onBufferingChange).toHaveBeenCalledWith(true);
     });
 
     it("calls onTrackEnd when player state changes to ENDED", async () => {
@@ -152,6 +170,7 @@ describe("YoutubePlayer", () => {
           target: mockPlayer,
         });
       });
+      expect(props.onBufferingChange).toHaveBeenCalledWith(false);
       expect(props.onTrackEnd).toHaveBeenCalledTimes(1);
     });
 

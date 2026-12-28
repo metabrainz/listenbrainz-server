@@ -2253,6 +2253,21 @@
         border-right-color: var(--lb-accent) !important;
       }
 
+      .progress.buffering::after {
+        background: linear-gradient(
+          90deg,
+          transparent 0%,
+          color-mix(in srgb, var(--lb-accent) 85%, transparent) 50%,
+          transparent 100%
+        );
+        background-size: 200% 100%;
+
+        @media (prefers-reduced-motion: reduce) {
+          animation: none;
+          background: color-mix(in srgb, var(--lb-accent) 45%, transparent);
+        }
+      }
+
       .progress .progress-handle {
         background-color: var(--lb-accent) !important;
         border: 2px solid var(--lb-surface-raised);

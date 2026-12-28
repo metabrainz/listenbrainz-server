@@ -594,6 +594,52 @@ describe("FunkwhalePlayer", () => {
       expect(onProgressChange).toHaveBeenCalledWith(45000);
     });
 
+    it("should emit buffering changes on audio buffering events", () => {
+      const onBufferingChange = jest.fn();
+      render(
+        <GlobalAppContext.Provider value={defaultContext}>
+          <FunkwhalePlayer
+            {...defaultProps}
+            onBufferingChange={onBufferingChange}
+          />
+        </GlobalAppContext.Provider>
+      );
+
+      const audio = screen.getByTestId(
+        "funkwhale-audio"
+      ) as HTMLAudioElement;
+
+      act(() => {
+        audio.dispatchEvent(new Event("waiting"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("playing"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        audio.dispatchEvent(new Event("stalled"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("canplay"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        audio.dispatchEvent(new Event("seeking"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("pause"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+    });
+
     it("should call onTrackNotFound and handleError on audio error", () => {
       const onTrackNotFound = jest.fn();
       const handleError = jest.fn();

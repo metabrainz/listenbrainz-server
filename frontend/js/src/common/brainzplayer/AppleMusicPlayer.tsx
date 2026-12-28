@@ -164,6 +164,8 @@ export default class AppleMusicPlayer
   };
 
   stop = () => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.appleMusicPlayer?.stop();
   };
 
@@ -288,6 +290,8 @@ export default class AppleMusicPlayer
   };
 
   stopAndClear = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.setState({ currentAppleMusicTrack: undefined });
     if (this.appleMusicPlayer) {
       this.appleMusicPlayer.pause();
@@ -397,14 +401,32 @@ export default class AppleMusicPlayer
   onPlaybackStateChange = ({
     state: currentState,
   }: MusicKit.PlayerPlaybackState) => {
-    const { onPlayerPausedChange, onTrackEnd } = this.props;
+    const { onPlayerPausedChange, onBufferingChange, onTrackEnd } = this.props;
+    if (
+      currentState === MusicKit.PlaybackStates.loading ||
+      currentState === MusicKit.PlaybackStates.waiting ||
+      currentState === MusicKit.PlaybackStates.stalled ||
+      currentState === MusicKit.PlaybackStates.seeking
+    ) {
+      onBufferingChange?.(true);
+      return;
+    }
     if (currentState === MusicKit.PlaybackStates.playing) {
+      onBufferingChange?.(false);
       onPlayerPausedChange(false);
     }
     if (currentState === MusicKit.PlaybackStates.paused) {
+      onBufferingChange?.(false);
       onPlayerPausedChange(true);
     }
+    if (
+      currentState === MusicKit.PlaybackStates.stopped ||
+      currentState === MusicKit.PlaybackStates.ended
+    ) {
+      onBufferingChange?.(false);
+    }
     if (currentState === MusicKit.PlaybackStates.completed) {
+      onBufferingChange?.(false);
       onTrackEnd();
     }
   };

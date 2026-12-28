@@ -367,6 +367,8 @@ export default class SpotifyPlayer
   };
 
   stop = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.setState({ currentSpotifyTrack: undefined });
     this.pause();
   };
@@ -548,6 +550,7 @@ export default class SpotifyPlayer
     }
     const {
       paused,
+      loading,
       position,
       duration,
       track_window: { current_track, previous_tracks },
@@ -557,6 +560,7 @@ export default class SpotifyPlayer
     this.spotifyPlayer?.setVolume((volume ?? 100) / 100);
     const {
       onPlayerPausedChange,
+      onBufferingChange,
       onProgressChange,
       onDurationChange,
     } = this.props;
@@ -564,6 +568,7 @@ export default class SpotifyPlayer
     if (paused !== playerPaused) {
       onPlayerPausedChange(paused);
     }
+    onBufferingChange?.(!paused && Boolean(loading));
 
     if (!current_track) {
       // Assume we got a state update from another device, and don't try to do anything
@@ -580,6 +585,7 @@ export default class SpotifyPlayer
         -1
     ) {
       // Track finished or skipped, play next track
+      onBufferingChange?.(false);
       this.debouncedOnTrackEnd();
       return;
     }

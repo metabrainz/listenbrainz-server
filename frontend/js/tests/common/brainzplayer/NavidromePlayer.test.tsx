@@ -623,4 +623,50 @@ describe("NavidromePlayer", () => {
       searchSpy.mockRestore();
     });
   });
+
+  describe("Buffering state", () => {
+    it("should emit buffering changes on audio buffering events", () => {
+      const onBufferingChange = jest.fn();
+      const { container } = render(
+        <GlobalAppContext.Provider value={defaultContext}>
+          <NavidromePlayer
+            {...defaultProps}
+            onBufferingChange={onBufferingChange}
+          />
+        </GlobalAppContext.Provider>
+      );
+
+      const audio = container.querySelector("audio") as HTMLAudioElement;
+
+      act(() => {
+        audio.dispatchEvent(new Event("waiting"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("playing"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        audio.dispatchEvent(new Event("stalled"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("canplay"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      act(() => {
+        audio.dispatchEvent(new Event("seeking"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      act(() => {
+        audio.dispatchEvent(new Event("pause"));
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+    });
+  });
 });

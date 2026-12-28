@@ -70,6 +70,7 @@ export const currentTrackCoverURLAtom = atomWithReset<string | undefined>(
   undefined
 );
 export const playerPausedAtom = atomWithReset<boolean>(true);
+export const isBufferingAtom = atomWithReset<boolean>(false);
 export const isActivatedAtom = atomWithReset<boolean>(false);
 export const volumeAtom = atomWithStorage<number>("brainzplayer-volume", 100);
 export const showVolumeSliderAtom = atomWithReset<boolean>(false);
@@ -97,6 +98,7 @@ export const setAmbientQueueAtom = atom(
 
 export const setPlaybackTimerAtom = atom(null, (get, set) => {
   const playerPaused = get(playerPausedAtom);
+  const isBuffering = get(isBufferingAtom);
   const progressMs = get(progressMsAtom);
   const updateTime = get(updateTimeAtom);
   const durationMs = get(durationMsAtom);
@@ -105,7 +107,7 @@ export const setPlaybackTimerAtom = atom(null, (get, set) => {
   let newProgressMs: number;
   let elapsedTimeSinceLastUpdate: number;
 
-  if (playerPaused) {
+  if (playerPaused || isBuffering) {
     newProgressMs = progressMs || 0;
     elapsedTimeSinceLastUpdate = 0;
   } else {

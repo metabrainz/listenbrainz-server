@@ -95,6 +95,8 @@ export default class NavidromePlayer
   };
 
   stop = () => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.pause();
   };
 
@@ -105,6 +107,10 @@ export default class NavidromePlayer
     audioElement.addEventListener("loadedmetadata", this.onLoadedMetadata);
     audioElement.addEventListener("timeupdate", this.onTimeUpdate);
     audioElement.addEventListener("play", this.onPlay);
+    audioElement.addEventListener("playing", this.onBufferingEnd);
+    audioElement.addEventListener("waiting", this.onBufferingStart);
+    audioElement.addEventListener("stalled", this.onBufferingStart);
+    audioElement.addEventListener("seeking", this.onBufferingStart);
     audioElement.addEventListener("pause", this.onPause);
     audioElement.addEventListener("ended", this.onTrackEnd);
     audioElement.addEventListener("error", this.onError);
@@ -120,10 +126,24 @@ export default class NavidromePlayer
     audioElement.removeEventListener("loadedmetadata", this.onLoadedMetadata);
     audioElement.removeEventListener("timeupdate", this.onTimeUpdate);
     audioElement.removeEventListener("play", this.onPlay);
+    audioElement.removeEventListener("playing", this.onBufferingEnd);
+    audioElement.removeEventListener("waiting", this.onBufferingStart);
+    audioElement.removeEventListener("stalled", this.onBufferingStart);
+    audioElement.removeEventListener("seeking", this.onBufferingStart);
     audioElement.removeEventListener("pause", this.onPause);
     audioElement.removeEventListener("ended", this.onTrackEnd);
     audioElement.removeEventListener("error", this.onError);
     audioElement.removeEventListener("canplay", this.onCanPlay);
+  };
+
+  onBufferingStart = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(true);
+  };
+
+  onBufferingEnd = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
   };
 
   onLoadedMetadata = (event: Event): void => {
@@ -150,22 +170,26 @@ export default class NavidromePlayer
   };
 
   onPause = (event: Event): void => {
-    const { onPlayerPausedChange } = this.props;
+    const { onPlayerPausedChange, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     onPlayerPausedChange(true);
   };
 
   onTrackEnd = (event: Event): void => {
-    const { onTrackEnd } = this.props;
+    const { onTrackEnd, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     onTrackEnd();
   };
 
   handleTrackEnd = (): void => {
-    const { onTrackEnd } = this.props;
+    const { onTrackEnd, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     onTrackEnd();
   };
 
   onError = (event: Event): void => {
-    const { handleError, onTrackNotFound } = this.props;
+    const { handleError, onTrackNotFound, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     const audioElement = event.target as HTMLAudioElement;
 
     let errorMessage = "Audio playback error";
@@ -186,6 +210,8 @@ export default class NavidromePlayer
   };
 
   onCanPlay = (event: Event): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     const { currentTrack } = this.state;
     if (currentTrack) {
       this.updateTrackInfo();

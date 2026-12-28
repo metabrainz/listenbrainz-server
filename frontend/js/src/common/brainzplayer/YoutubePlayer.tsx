@@ -183,6 +183,8 @@ export default class YoutubePlayer
   }
 
   stop = () => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.youtubePlayer?.stopVideo();
     // Clear playlist
     this.youtubePlayer?.cueVideoById("");
@@ -221,12 +223,14 @@ export default class YoutubePlayer
     const { data: state, target: player } = event;
     const {
       onPlayerPausedChange,
+      onBufferingChange,
       onDurationChange,
       onProgressChange,
       onTrackInfoChange,
     } = this.props;
     if (state === YouTube.PlayerState.ENDED) {
       const { onTrackEnd } = this.props;
+      onBufferingChange?.(false);
       onTrackEnd();
       return;
     }
@@ -246,10 +250,15 @@ export default class YoutubePlayer
         onTrackInfoChange(title, videoUrl, undefined, undefined, images);
       }
     }
+    if (state === YouTube.PlayerState.BUFFERING) {
+      onBufferingChange?.(true);
+    }
     if (state === YouTube.PlayerState.PAUSED) {
+      onBufferingChange?.(false);
       onPlayerPausedChange(true);
     }
     if (state === YouTube.PlayerState.PLAYING) {
+      onBufferingChange?.(false);
       onPlayerPausedChange(false);
     }
     onProgressChange(player.getCurrentTime() * 1000);
@@ -386,7 +395,8 @@ export default class YoutubePlayer
 
   onError = (event: YT.OnErrorEvent): void => {
     const { data: errorNumber } = event;
-    const { handleError, onTrackNotFound } = this.props;
+    const { handleError, onTrackNotFound, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     if (this.checkVideoLoadedTimerId) {
       clearTimeout(this.checkVideoLoadedTimerId);
     }
