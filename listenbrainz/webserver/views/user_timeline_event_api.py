@@ -19,7 +19,7 @@
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
-from typing import List, Dict, Iterable
+from typing import List, Dict, Iterable, Optional, Set
 
 import pydantic
 import orjson
@@ -58,6 +58,17 @@ DEFAULT_LISTEN_EVENT_WINDOW = timedelta(days=14)
 DEFAULT_LISTEN_EVENT_WINDOW_NEW = timedelta(days=7)
 
 user_timeline_event_api_bp = Blueprint('user_timeline_event_api_bp', __name__)
+
+#: the event types that the feed returns and that can be requested with the ``event_types`` parameter
+FEED_EVENT_TYPES = (
+    UserTimelineEventType.FOLLOW,
+    UserTimelineEventType.RECORDING_RECOMMENDATION,
+    UserTimelineEventType.PERSONAL_RECORDING_RECOMMENDATION,
+    UserTimelineEventType.THANKS,
+    UserTimelineEventType.CRITIQUEBRAINZ_REVIEW,
+    UserTimelineEventType.NOTIFICATION,
+    UserTimelineEventType.RECORDING_PIN,
+)
 
 
 @user_timeline_event_api_bp.post('/user/<mb_username:user_name>/timeline-event/create/recording')
@@ -262,6 +273,11 @@ def user_feed(user_name: str):
     :type min_ts: ``int``
     :param count: Optional, number of events to return. Default: :data:`~webserver.views.api.DEFAULT_ITEMS_PER_GET` . Max: :data:`~webserver.views.api.MAX_ITEMS_PER_GET`
     :type count: ``int``
+    :param event_types: Optional, a comma separated list of the event types to return, for example
+        ``follow,recording_pin``. Possible values are ``follow``, ``recording_recommendation``,
+        ``personal_recording_recommendation``, ``thanks``, ``critiquebrainz_review``, ``notification``
+        and ``recording_pin``. Defaults to all of them.
+    :type event_types: ``str``
     :reqheader Authorization: Token <user token>
     :reqheader Content-Type: *application/json*
     :statuscode 200: Successful query, you have feed events!
@@ -280,12 +296,14 @@ def user_feed(user_name: str):
     min_ts, max_ts, count = _validate_get_endpoint_params()
     if min_ts is None and max_ts is None:
         max_ts = int(time.time())
+    event_types = _parse_feed_event_types()
 
     users_following = db_user_relationship.get_following_for_user(
         db_conn, user['id'])
 
     user_events = get_feed_events_for_user(
-        user=user, followed_users=users_following, min_ts=min_ts, max_ts=max_ts, count=count)
+        user=user, followed_users=users_following, min_ts=min_ts, max_ts=max_ts, count=count,
+        event_types=event_types)
 
     user_events = user_events[:count]
 
@@ -796,14 +814,43 @@ def create_thanks_event(user_name):
         raise APIInternalServerError("Something went wrong, please try again.")
 
 
+def _parse_feed_event_types() -> Optional[Set[UserTimelineEventType]]:
+    """ Parse the event_types argument of the feed endpoint.
+
+    Returns:
+        the requested event types, or None if the argument was not given
+
+    Raises:
+        APIBadRequest: if a requested event type is not one the feed returns
+    """
+    value = request.args.get("event_types")
+    if value is None:
+        return None
+
+    event_types = set()
+    for name in value.split(","):
+        name = name.strip()
+        if name not in FEED_EVENT_TYPES:
+            raise APIBadRequest(
+                f"Invalid event type: '{name}'. Allowed values: {', '.join(FEED_EVENT_TYPES)}"
+            )
+        event_types.add(UserTimelineEventType(name))
+    return event_types
+
+
 def get_feed_events_for_user(
     user: Dict,
     followed_users: List[Dict],
     min_ts: int,
     max_ts: int,
     count: int,
+    event_types: Optional[Set[UserTimelineEventType]] = None,
 ) -> List[APITimelineEvent]:
-    """Gets all user events in the feed, fetching all event types concurrently."""
+    """Gets the user events in the feed, fetching the event types concurrently.
+
+    Args:
+        event_types: only fetch events of these types, all types are fetched if None
+    """
 
     users_for_events = followed_users + [user]
     min_ts = min_ts or 0
@@ -818,14 +865,16 @@ def get_feed_events_for_user(
         return run
 
     tasks = {
-        "follow": in_context(get_follow_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
-        "rec_rec": in_context(get_recording_recommendation_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
-        "personal": in_context(get_personal_recording_recommendation_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
-        "thanks": in_context(get_thanks_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
-        "cb_review": in_context(get_cb_review_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
-        "notification": in_context(get_notification_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
-        "pin": in_context(get_recording_pin_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.FOLLOW: in_context(get_follow_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.RECORDING_RECOMMENDATION: in_context(get_recording_recommendation_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.PERSONAL_RECORDING_RECOMMENDATION: in_context(get_personal_recording_recommendation_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.THANKS: in_context(get_thanks_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.CRITIQUEBRAINZ_REVIEW: in_context(get_cb_review_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.NOTIFICATION: in_context(get_notification_events, user=user, min_ts=min_ts, max_ts=max_ts, count=count),
+        UserTimelineEventType.RECORDING_PIN: in_context(get_recording_pin_events, users_for_events=users_for_events, min_ts=min_ts, max_ts=max_ts, count=count),
     }
+    if event_types is not None:
+        tasks = {event_type: fn for event_type, fn in tasks.items() if event_type in event_types}
 
     all_events = []
     with ThreadPoolExecutor(max_workers=len(tasks)) as executor:

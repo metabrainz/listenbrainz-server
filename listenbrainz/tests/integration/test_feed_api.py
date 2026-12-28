@@ -483,3 +483,38 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(4, r.json['payload']['count'])  # 3 events we created + 2 own follow events
         self.assertEqual('recording_recommendation', r.json['payload']['events'][0]['event_type'])
         self.assertEqual('follow', r.json['payload']['events'][1]['event_type'])
+
+    def test_it_returns_only_the_requested_event_types(self):
+        self.insert_metadata()
+        db_user_timeline_event.create_user_track_recommendation_event(
+            self.db_conn,
+            user_id=self.following_user_1['id'],
+            metadata=RecordingRecommendationMetadata(recording_mbid="34c208ee-2de7-4d38-b47e-907074866dd3")
+        )
+        time.sleep(1)  # the feed only returns events created before the current second
+        url = self.custom_url_for('user_timeline_event_api_bp.user_feed', user_name=self.main_user['musicbrainz_id'])
+        headers = {'Authorization': f"Token {self.main_user['auth_token']}"}
+
+        r = self.client.get(url, headers=headers)
+        self.assert200(r)
+        event_types = {event['event_type'] for event in r.json['payload']['events']}
+        self.assertEqual({'follow', 'recording_recommendation'}, event_types)
+
+        r = self.client.get(url, headers=headers, query_string={'event_types': 'recording_recommendation'})
+        self.assert200(r)
+        self.assertEqual(1, r.json['payload']['count'])
+        self.assertEqual('recording_recommendation', r.json['payload']['events'][0]['event_type'])
+
+        r = self.client.get(url, headers=headers, query_string={'event_types': 'follow, recording_pin'})
+        self.assert200(r)
+        self.assertGreater(r.json['payload']['count'], 0)
+        for event in r.json['payload']['events']:
+            self.assertEqual('follow', event['event_type'])
+
+    def test_it_rejects_invalid_event_types(self):
+        url = self.custom_url_for('user_timeline_event_api_bp.user_feed', user_name=self.main_user['musicbrainz_id'])
+        headers = {'Authorization': f"Token {self.main_user['auth_token']}"}
+        for value in ('listen', 'follow,unknown', ''):
+            r = self.client.get(url, headers=headers, query_string={'event_types': value})
+            self.assert400(r)
+            self.assertIn('Invalid event type', r.json['error'])
