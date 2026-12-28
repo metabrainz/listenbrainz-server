@@ -763,6 +763,28 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(metadata["attempted_count"], 3)
         self.assertEqual(metadata["success_count"], 3)
 
+    def test_import_librefm_with_bom(self):
+        """ A CSV saved with a byte order mark (e.g. by Excel) still has its header row found. """
+        data = {
+            "service": "librefm",
+            "file": open(self.path_to_data_file("librefm_with_bom.csv"), "rb")
+        }
+        response = self.client.post(
+            self.custom_url_for("import_listens_api_v1.create_import_task"),
+            data=data,
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="multipart/form-data"
+        )
+        self.assert200(response)
+
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=3, attempts=20)
+        listens = response.json["payload"]["listens"]
+        self.assertEqual(len(listens), 3)
+        self.assertEqual(listens[0]["listened_at"], 1760532855)
+        self.assertEqual(listens[0]["track_metadata"]["artist_name"], "Vega Trails")
+        self.assertEqual(listens[2]["track_metadata"]["track_name"], "New Ice Age")
+
     def test_import_librefm_no_header(self):
         data = {
             "service": "librefm",
@@ -1235,6 +1257,44 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(metadata["attempted_count"], 5)
         self.assertEqual(metadata["success_count"], 3)
 
+
+    def test_import_spinitron_short_row(self):
+        """ A row with fewer columns than the header is skipped instead of failing the import. """
+        data = {
+            "service": "spinitron",
+            "file": open(self.path_to_data_file("spinitron_short_row.csv"), "rb"),
+        }
+        response = self.client.post(
+            self.custom_url_for("import_listens_api_v1.create_import_task"),
+            data=data,
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="multipart/form-data"
+        )
+        self.assert200(response)
+        import_id = response.json["import_id"]
+
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=2, attempts=20)
+        listens = response.json["payload"]["listens"]
+        self.assertEqual(len(listens), 2)
+        self.assertEqual(listens[0]["track_metadata"]["artist_name"], "Microdisney")
+        self.assertEqual(listens[1]["track_metadata"]["artist_name"], "Kramer")
+
+        import time
+        for _ in range(20):
+            r = self.client.get(
+                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
+                headers={"Authorization": f"Token {self.user['auth_token']}"},
+            )
+            self.assert200(r)
+            metadata = r.json["metadata"]
+            if metadata["status"] in ["completed", "failed"]:
+                break
+            time.sleep(0.25)
+
+        self.assertEqual(metadata["status"], "completed")
+        self.assertEqual(metadata["attempted_count"], 3)
+        self.assertEqual(metadata["success_count"], 2)
 
     def create_import_row(self, file_path, status="waiting", service="spotify"):
         """ Insert a user data import row directly, as if the file had been uploaded to disk. """

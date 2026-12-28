@@ -27,7 +27,9 @@ class SpinitronListensImporter(BaseListensImporter):
         self._from_date = import_task["from_date"]
         self._to_date = import_task["to_date"]
 
-        with open(import_task["file_path"], mode="r", newline="", encoding="utf-8") as file:
+        # utf-8-sig drops the byte order mark that e.g. Excel adds when saving a CSV,
+        # which would otherwise hide the header row
+        with open(import_task["file_path"], mode="r", newline="", encoding="utf-8-sig") as file:
             header_line = self._read_header_line(file)
             reader = csv.DictReader(file, fieldnames=header_line)
             yield from chunked(reader, self.batch_size)
@@ -37,7 +39,8 @@ class SpinitronListensImporter(BaseListensImporter):
         listens = []
         for item in batch:
             try:
-                datetime_str = item.get("date-time", "").strip()
+                # a row with fewer columns than the header has None for the missing ones
+                datetime_str = (item.get("date-time") or "").strip()
                 if not datetime_str:
                     current_app.logger.debug("Missing Date-time in Spinitron item: %s", item)
                     continue
@@ -53,8 +56,8 @@ class SpinitronListensImporter(BaseListensImporter):
             if not (self._from_date <= datetime.fromtimestamp(ts, tz=timezone.utc) <= self._to_date):
                 continue
 
-            artist = item.get("artist", "").strip()
-            song = item.get("song", "").strip()
+            artist = (item.get("artist") or "").strip()
+            song = (item.get("song") or "").strip()
             if not artist or not song:
                 current_app.logger.debug("Missing artist name or song title in Spinitron item: %s", item)
                 continue
@@ -67,7 +70,7 @@ class SpinitronListensImporter(BaseListensImporter):
                 },
             }
 
-            release = item.get("release", "").strip()
+            release = (item.get("release") or "").strip()
             if release:
                 listen["track_metadata"]["release_name"] = release
 
@@ -76,7 +79,7 @@ class SpinitronListensImporter(BaseListensImporter):
                 "original_submission_client": "spinitron",
             }
 
-            label = item.get("label", "").strip()
+            label = (item.get("label") or "").strip()
             if label:
                 additional_info["label"] = label
 
