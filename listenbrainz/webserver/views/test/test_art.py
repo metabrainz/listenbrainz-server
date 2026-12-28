@@ -170,3 +170,71 @@ class ArtViewsTestCase(IntegrationTestCase):
         self.assert200(resp)
         self.assertTrue(resp.text.startswith("<svg"))
         self.assertNotEqual(resp.text.find("2273480607"), -1)
+
+    def test_cover_art_grid_stats_invalid_dimension(self):
+        resp = self.client.get(
+            self.custom_url_for('art_api_v1.cover_art_grid_stats',
+                                user_name="rob",
+                                time_range="week",
+                                dimension=0,
+                                layout=0,
+                                image_size=500))
+        self.assert400(resp)
+        self.assertEqual(resp.json["error"], "dimension must be between 1 and 5, inclusive.")
+
+    def test_cover_art_grid_stats_invalid_layout(self):
+        resp = self.client.get(
+            self.custom_url_for('art_api_v1.cover_art_grid_stats',
+                                user_name="rob",
+                                time_range="week",
+                                dimension=3,
+                                layout=99,
+                                image_size=500))
+        self.assert400(resp)
+        self.assertIn("layout 99 is not available for dimension 3", resp.json["error"])
+
+    def test_cover_art_grid_post_invalid_parameters(self):
+        url = self.custom_url_for('art_api_v1.cover_art_grid_post')
+
+        # Missing image_size
+        resp = self.client.post(url, json={
+            "dimension": 3,
+            "background": "transparent",
+            "skip-missing": True,
+            "show-caa": False,
+        })
+        self.assert400(resp)
+        self.assertIn("image size must be between", resp.json["error"])
+
+        # Missing background
+        resp = self.client.post(url, json={
+            "dimension": 3,
+            "image_size": 500,
+            "skip-missing": True,
+            "show-caa": False,
+        })
+        self.assert400(resp)
+        self.assertIn("background must be one of", resp.json["error"])
+
+        # Missing both release_mbids and release_group_mbids
+        resp = self.client.post(url, json={
+            "dimension": 3,
+            "image_size": 500,
+            "background": "transparent",
+            "skip-missing": True,
+            "show-caa": False,
+        })
+        self.assert400(resp)
+        self.assertEqual(resp.json["error"], "release_mbids or release_group_mbids must be specified.")
+
+        # Empty release_group_mbids should not raise UnboundLocalError
+        resp = self.client.post(url, json={
+            "dimension": 3,
+            "image_size": 500,
+            "background": "transparent",
+            "skip-missing": True,
+            "show-caa": False,
+            "release_group_mbids": [],
+        })
+        self.assert200(resp)
+        self.assertTrue(resp.text.startswith("<svg"))

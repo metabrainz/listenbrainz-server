@@ -136,7 +136,7 @@ def cover_art_grid_post():
         Sanity checks and gets `release_group_mbids` in response.
         """
         if "release_group_mbids" not in r:
-            return
+            raise APIBadRequest("release_mbids or release_group_mbids must be specified.")
 
         if not isinstance(r["release_group_mbids"], list):
             raise APIBadRequest("release_group_mbids must be a list of strings specifying release_group_mbids")
@@ -234,7 +234,7 @@ def cover_art_grid_stats(user_name, time_range, dimension, layout, image_size):
     try:
         _ = cac.GRID_TILE_DESIGNS[dimension][layout]
     except IndexError:
-        return f"layout {layout} is not available for dimension {dimension}."
+        raise APIBadRequest(f"layout {layout} is not available for dimension {dimension}.")
 
     try:
         images, eng_time_range = cac.create_grid_stats_cover(user_name, time_range, layout)
