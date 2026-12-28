@@ -765,16 +765,16 @@ declare type SearchUser = {
 };
 
 declare type BrainzPlayerSettings = {
-  youtubeEnabled : boolean;
-  spotifyEnabled : boolean;
-  soundcloudEnabled : boolean;
-  appleMusicEnabled : boolean;
-  internetArchiveEnabled : boolean;
-  funkwhaleEnabled : boolean;
-  navidromeEnabled : boolean;
-  brainzplayerEnabled : boolean;
-  notificationsEnabled : boolean;
-  dataSourcesPriority : Array<
+  youtubeEnabled: boolean;
+  spotifyEnabled: boolean;
+  soundcloudEnabled: boolean;
+  appleMusicEnabled: boolean;
+  internetArchiveEnabled: boolean;
+  funkwhaleEnabled: boolean;
+  navidromeEnabled: boolean;
+  brainzplayerEnabled: boolean;
+  notificationsEnabled: boolean;
+  dataSourcesPriority: Array<
     | "spotify"
     | "youtube"
     | "soundcloud"
