@@ -53,7 +53,8 @@ class MetadataCacheTestCase(ListensTestCase):
         ]
         self.assertEqual(self.rows("SELECT artist_mbids, artists FROM recording_artist_cache"),
                          [([first, second], artists)])
-        self.assertEqual(self.rows("SELECT * FROM release_group_membership_cache"), [(UUID(int=7), UUID(int=6), 6)])
+        self.assertEqual(self.rows("SELECT * FROM release_group_membership_cache ORDER BY release_mbid"),
+                         [(UUID(int=7), UUID(int=6), 6), (UUID(int=9), UUID(int=6), 6)])
         self.assertEqual(self.rows("SELECT * FROM release_metadata_cache"),
                          [(UUID(int=7), UUID(int=6), None, "Release", "Both", None, None, [first, second], artists)])
         self.assertEqual(self.rows("SELECT * FROM release_group_metadata_cache"),

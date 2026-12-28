@@ -47,12 +47,19 @@ RECORDING_ARTIST_CACHE = MetadataTable(
     "recording_artist_cache", f"recording_mbid UUID, artist_mbids Array(UUID), artists {ARTISTS}",
     "recording_mbid", get_recording_artist_cache_query(),
 )
-# Resolve submitted release MBIDs to groups even when display metadata is missing.
+# Resolve submitted release MBIDs to groups even when display metadata is missing. Listens keep the MBID
+# they were submitted with, so the MBIDs of merged releases must resolve too.
 RELEASE_GROUP_MEMBERSHIP_CACHE = MetadataTable(
     "release_group_membership_cache", "release_mbid UUID, release_group_mbid UUID, release_group_id Int32",
     "release_mbid", """
         SELECT r.gid AS release_mbid, rg.gid AS release_group_mbid, rg.id AS release_group_id
-          FROM musicbrainz.release r
+          FROM (
+              SELECT gid, release_group FROM musicbrainz.release
+              UNION ALL
+              SELECT redirect.gid, target.release_group
+                FROM musicbrainz.release_gid_redirect redirect
+                JOIN musicbrainz.release target ON target.id = redirect.new_id
+          ) r
           JOIN musicbrainz.release_group rg ON rg.id = r.release_group
     """,
 )

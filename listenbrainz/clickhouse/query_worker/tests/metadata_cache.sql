@@ -13,6 +13,7 @@ CREATE TABLE release_group (id int, gid uuid, name text, artist_credit int, type
 CREATE TABLE release_group_meta (id int, first_release_date_year smallint, first_release_date_month smallint, first_release_date_day smallint);
 CREATE TABLE release_group_primary_type (id int, name text);
 CREATE TABLE release (id int, gid uuid, name text, artist_credit int, release_group int);
+CREATE TABLE release_gid_redirect (gid uuid, new_id int);
 CREATE TABLE release_country (release int, date_year smallint, date_month smallint, date_day smallint);
 CREATE TABLE release_unknown_country (LIKE release_country);
 CREATE TABLE cover_art_archive.release_group_cover_art (release int);
@@ -39,6 +40,7 @@ INSERT INTO recording_gid_redirect VALUES ('00000000-0000-0000-0000-000000000005
 INSERT INTO release_group VALUES (6, '00000000-0000-0000-0000-000000000006', 'Group', 1, NULL);
 INSERT INTO release_group_meta VALUES (6, NULL, NULL, NULL);
 INSERT INTO release VALUES (7, '00000000-0000-0000-0000-000000000007', 'Release', 1, 6);
+INSERT INTO release_gid_redirect VALUES ('00000000-0000-0000-0000-000000000009', 7);
 INSERT INTO medium VALUES (8, 7);
 INSERT INTO track VALUES (8, 4);
 INSERT INTO tag VALUES (10, 'jazz'), (11, 'live');

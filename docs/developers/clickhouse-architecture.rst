@@ -34,7 +34,8 @@ refreshes the following ClickHouse tables.
   ``recording_artist_cache``, ``release_metadata_cache``, and
   ``release_group_metadata_cache`` preserve the order of artist credits.
 * ``release_group_membership_cache`` maps each release MBID to its release
-  group's integer ID and MBID for popularity calculations.
+  group's integer ID and MBID for popularity calculations. It includes the
+  MBIDs of releases that were merged into another release.
 * The recording, artist, and release-group tag and genre caches are all keyed
   by recording MBID. For example, ``artist_genre_cache`` contains genre counts
   contributed by the recording's credited artists.
