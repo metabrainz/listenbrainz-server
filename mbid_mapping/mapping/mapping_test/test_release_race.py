@@ -101,3 +101,31 @@ class TestReleaseRace(TestCase):
             with self.subTest(track=name):
                 print(name, gid, 'release and artwork:', after[gid])
                 self.assertEqual(after[gid], (RELEASE, '45660074470'))
+
+        # Replay one change with no new MusicBrainz edits. A failed cache
+        # write must leave the event available for the next incremental run.
+        gid, _ = TRACKS[8]
+        with self.mb, self.mb.cursor() as c:
+            c.execute("SELECT count(*) FROM mapping.pending_release_changes")
+            self.assertEqual(c.fetchone()[0], 0)
+            c.execute("""INSERT INTO mapping.pending_release_changes (recording_mbid)
+                         VALUES (%s) RETURNING change_id""", (gid,))
+            change_id = c.fetchone()[0]
+        with self.lb, self.lb.cursor() as c:
+            c.execute("DELETE FROM mapping.mb_metadata_cache WHERE recording_mbid = %s", (gid,))
+
+        with patch.object(base, 'insert_rows', side_effect=RuntimeError('cache write failed')):
+            with self.assertRaisesRegex(RuntimeError, 'cache write failed'):
+                self.tick(12)
+        self.assertNotIn(gid, self.snapshot())
+        self.assertEqual(base.select_metadata_cache_timestamp(self.lb, MB_METADATA_CACHE_TIMESTAMP_KEY),
+                         datetime(2026, 1, 1, 8))
+        with self.mb.cursor() as c:
+            c.execute("SELECT change_id, recording_mbid::text FROM mapping.pending_release_changes")
+            self.assertEqual(c.fetchall(), [(change_id, gid)])
+
+        self.tick(16)
+        self.assertEqual(self.snapshot()[gid], (RELEASE, '45660074470'))
+        with self.mb.cursor() as c:
+            c.execute("SELECT count(*) FROM mapping.pending_release_changes")
+            self.assertEqual(c.fetchone()[0], 0)
