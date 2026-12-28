@@ -23,7 +23,7 @@ TOP_GENRES_BY_HOUR = f"""
 """
 
 
-def _genre_activity_rows(client, users, start, end, stats_range):
+def genre_activity_rows(client, users, start, end, stats_range):
     for user_id, records in query_entity_batches(client, users, start, end, GENRE_COUNTS, TOP_GENRES_BY_HOUR):
         # Spark sorts the entries in ascending order of genre, hour and count. As in Spark, a user without a
         # listen to a recording with a genre has no genre activity. During an incremental refresh, the missing
@@ -44,5 +44,5 @@ def genre_activity(stats_ranges=None, incremental=False):
     # had when its days were last recounted. A genre added or changed in MusicBrainz reaches listens already
     # counted only when their days are recounted. Matching Spark would mean recounting every genre count after
     # each metadata cache update.
-    yield from refresh_top_entities("genre_activity", stats_ranges, HOURLY_GENRE_COUNTS, _genre_activity_rows,
+    yield from refresh_top_entities("genre_activity", stats_ranges, HOURLY_GENRE_COUNTS, genre_activity_rows,
                                     incremental)

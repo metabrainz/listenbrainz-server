@@ -5,7 +5,11 @@ Run a comparison
 ----------------
 
 Use one ClickHouse query worker and one ordered result consumer. Check the
-historical backfill first. See :doc:`clickhouse-ingestion` and :doc:`clickhouse-stats`.
+historical backfill first. Refresh
+the MusicBrainz caches with ``python manage.py clickhouse update_metadata_cache``.
+If the live stats installation predates the genre cache, complete
+``python manage.py clickhouse backfill_genre_counts`` before requesting genre
+activity. See :doc:`clickhouse-ingestion` and :doc:`clickhouse-stats`.
 
 The start message recreates the staging table for the year. Each batch
 merges reports by user. The end message swaps the staged table into place.
@@ -16,11 +20,12 @@ listens and deletions since the last scheduled maintenance, run
 ``python manage.py clickhouse maintain_live_stats`` separately and wait for
 it to finish before queuing Year in Music.
 
-Queue a comparison of annual listen counts for one UTC calendar year.
+Queue one UTC calendar year, or repeat ``--stat`` for a smaller comparison.
 
 .. code-block:: console
 
    $ python manage.py clickhouse year_in_music --year 2025
+   $ python manage.py clickhouse year_in_music --year 2025 --stat day_of_week
 
 Each successful comparison replaces ``statistics.clickhouse_year_in_music_2025``
 in the listens database with just the requested reports. The site continues to
@@ -40,3 +45,12 @@ differences in annual counts.
 Backdated listens, deletions and metadata changes can explain differences
 from an earlier snapshot. The reports use the same live labels as the other
 ClickHouse stats.
+
+Reports
+-------
+
+* ``total_listen_count``, ``day_of_week`` and ``listens_per_day`` use UTC
+  hourly counts. Weekday ties start with Monday. The calendar includes
+  inactive days.
+* ``artist_evolution_activity`` includes every credited artist by month.
+* ``genre_activity`` keeps ten genres per hour.

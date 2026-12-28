@@ -1,6 +1,7 @@
 """Refresh a calendar year's reports in a single ClickHouse job."""
 
 from datetime import datetime, timezone
+from functools import cached_property
 
 from more_itertools import chunked
 
@@ -13,11 +14,35 @@ from listenbrainz.clickhouse.query_worker.year_in_music import activity
 class Year:
     """The UTC range and active users shared by the reports."""
 
-    def __init__(self, client, year):
+    def __init__(self, client, year, stats):
+        self.stats = stats
         self.client = client
         self.start = datetime(year, 1, 1, tzinfo=timezone.utc)
         self.end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
         self.params = {"start": self.start.date(), "end": self.end.date(), "year": year}
+
+    @cached_property
+    def summary(self):
+        # Break weekday ties in calendar order, starting with Monday.
+        return list(self.rows("""
+            SELECT user_id, sum(plays), argMin(weekday, (-plays, weekday))
+              FROM (
+                  SELECT user_id, toDayOfWeek(day) AS weekday, sum(listen_count) AS plays
+                    FROM {hourly_listen_counts:Identifier}
+                   WHERE day >= {start:Date} AND day < {end:Date}
+                   GROUP BY user_id, weekday
+              )
+             GROUP BY user_id ORDER BY user_id
+        """))
+
+    @cached_property
+    def users(self):
+        if "total_listen_count" in self.stats or "day_of_week" in self.stats:
+            return [user_id for user_id, _, _ in self.summary]
+        return [user_id for user_id, in self.rows("""
+            SELECT DISTINCT user_id FROM {hourly_listen_counts:Identifier}
+             WHERE day >= {start:Date} AND day < {end:Date} ORDER BY user_id
+        """)]
 
     def rows(self, query):
         with self.client.query_rows_stream(query, parameters=self.params, query_formats={"UUID": "string"}) as rows:
@@ -26,6 +51,11 @@ class Year:
 
 REPORTS = {
     "total_listen_count": activity.total_listen_count,
+    "day_of_week": activity.day_of_week,
+    "genre_activity": activity.genre_activity,
+    # Add the largest arrays last so fewer PostgreSQL upserts rewrite them.
+    "listens_per_day": activity.listens_per_day,
+    "artist_evolution_activity": activity.artist_evolution_activity,
 }
 
 
@@ -40,7 +70,7 @@ def year_in_music(year, stats=None):
             SET optimize_aggregation_in_order = 1, join_algorithm = 'auto',
                 max_bytes_before_external_group_by = 4294967296, max_bytes_before_external_sort = 4294967296
         """)
-        window = Year(client, year)
+        window = Year(client, year, selected)
         yield {"year": year, "type": messages.START}
         for stat in selected:
             for batch in chunked(REPORTS[stat](window), BATCH_SIZE):

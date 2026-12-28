@@ -7,7 +7,7 @@ from data.stats_range import dates_for_stats_range
 from listenbrainz.clickhouse.query_worker.stats import StatsRange, refresh_activity
 
 
-def _calendar(start, end_day, step, label):
+def calendar_buckets(start, end_day, step, label):
     # Build the calendar once so every active user gets the same ordered buckets.
     calendar = {}
     cursor = start
@@ -27,7 +27,7 @@ def listening_activity_data(calendar, cells):
     return [{**record, "listen_count": counts.get(day, 0)} for day, record in calendar.items()]
 
 
-def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
+def listening_activity_rows(client, start, end_day, bucket, calendar, users):
     user_filter = "AND user_id IN {users:Array(UInt32)}" if users is not None else ""
     query = f"""
         SELECT user_id, groupArray((period, total))
@@ -67,14 +67,14 @@ def listening_activity_calendar(stats_range, as_of):
             step, bucket = timedelta(days=1), "day"
             label = "%A %d %B %Y" if period == "week" else "%d %B %Y"
 
-    return start, end, end_day, bucket, _calendar(start, end_day, step, label)
+    return start, end, end_day, bucket, calendar_buckets(start, end_day, step, label)
 
 
 def _listening_activity_range(client, stats_range, as_of):
     start, end, end_day, bucket, calendar = listening_activity_calendar(stats_range, as_of)
     # Every user's report lists each bucket of the calendar, so a calendar change rebuilds them all.
     return StatsRange(start, end, end_day,
-                      lambda users: _listening_activity_rows(client, start, end_day, bucket, calendar, users),
+                      lambda users: listening_activity_rows(client, start, end_day, bucket, calendar, users),
                       extendable=False)
 
 

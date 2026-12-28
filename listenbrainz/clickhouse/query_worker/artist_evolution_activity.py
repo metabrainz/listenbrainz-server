@@ -41,7 +41,7 @@ RECORDING_MBIDS = """
      WHERE recording_id IN (SELECT recording_id FROM entity_counts) AND isNotNull(recording_mbid)
      GROUP BY recording_id
 """
-ARTIST_UNITS = f"""
+ALL_ARTIST_UNITS = f"""
     WITH artist_units AS (
         SELECT user_id, unit, toString(artist.artist_mbid) AS artist_mbid, artist.artist_credit_name AS artist_name,
                sum(listens) AS listens
@@ -55,7 +55,10 @@ ARTIST_UNITS = f"""
              ) AS credits USING (mbid)
           )
          GROUP BY user_id, unit, artist_mbid, artist_name
-    ), totals AS (
+    )
+"""
+ARTIST_UNITS = ALL_ARTIST_UNITS + f"""
+    , totals AS (
         SELECT *, sum(listens) OVER (PARTITION BY user_id, artist_mbid, artist_name) AS total FROM artist_units
     )
     SELECT user_id, unit, artist_mbid, artist_name, listens
@@ -74,9 +77,11 @@ def evolution_data(records, label):
     return data
 
 
-def _artist_evolution_rows(client, users, start, end, stats_range):
+def artist_evolution_rows(client, users, start, end, stats_range, *, all_artists=False):
+    """Format either the usual top artists or every credited artist for Year in Music."""
     unit, label = TIME_UNITS[stats_range]
-    for user_id, records in query_entity_batches(client, users, start, end, _unit_counts(unit), ARTIST_UNITS):
+    query = ALL_ARTIST_UNITS + "SELECT * FROM artist_units ORDER BY user_id" if all_artists else ARTIST_UNITS
+    for user_id, records in query_entity_batches(client, users, start, end, _unit_counts(unit), query):
         # As in Spark, a user without a listen to a credited recording has no artist evolution. During an
         # incremental refresh, the missing row clears earlier activity.
         yield {"user_id": user_id, "data": evolution_data((row[1:] for row in records), label)}
@@ -87,4 +92,4 @@ def artist_evolution_activity(stats_ranges=None, incremental=False):
     # without new listens. all_time, whose to_ts moves each day, is therefore rebuilt daily. The other ranges
     # pick up credit changes when their period next starts.
     yield from refresh_top_entities("artist_evolution_activity", stats_ranges, DAILY_RECORDING_COUNTS,
-                                    _artist_evolution_rows, incremental, extendable=False)
+                                    artist_evolution_rows, incremental, extendable=False)
