@@ -1642,17 +1642,6 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(
             response.json["error"], "invalid recording_msid: Recording MSID format invalid.")
 
-    def test_delete_listen_null_body(self):
-        """ Test the POST /1/delete-listen returns 400 when body is null. """
-        response = self.client.post(
-            self.custom_url_for("api_v1.delete_listen"),
-            data="null",
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="application/json",
-        )
-        self.assert400(response)
-        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
-
     def test_followers_returns_the_followers_of_a_user(self):
         r = self.client.post(self.follow_user_url, headers=self.follow_user_headers)
         self.assert200(r)
@@ -1794,33 +1783,6 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assertGreater(len(keys), 0)
         self.assertEqual(len(r.json[keys[0]][0]), 4)
 
-    def test_metadata_recording_post_null_body(self):
-        """ Test that POST /1/metadata/recording/ returns 400 when body is null. """
-        response = self.client.post(
-            self.custom_url_for("metadata.metadata_recording_post"),
-            data=json.dumps(None),
-            content_type="application/json",
-        )
-        self.assert400(response)
-        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
-
-    def test_metadata_recording_post_invalid_body(self):
-        """ Test that POST /1/metadata/recording/ returns 400 for non-object, malformed, or empty bodies. """
-        invalid_bodies = (
-            ("[1]", "Request body must be a JSON object."),
-            ("{", "Invalid JSON document submitted."),
-            ("", "Invalid JSON document submitted."),
-        )
-        for body, expected_error in invalid_bodies:
-            with self.subTest(body=body):
-                response = self.client.post(
-                    self.custom_url_for("metadata.metadata_recording_post"),
-                    data=body,
-                    content_type="application/json",
-                )
-                self.assert400(response)
-                self.assertEqual(response.json["error"], expected_error)
-
     def test_metadata_recording_post_null_mbids(self):
         """ Test that POST /1/metadata/recording/ returns 400 when recording_mbids is null."""
         response = self.client.post(
@@ -1833,17 +1795,6 @@ class APITestCase(ListenAPIIntegrationTestCase):
             response.json["error"],
             "recording_mbids JSON element must be present and contain a list of recording_mbids",
         )
-
-    def test_metadata_lookup_post_null_body(self):
-        """ Test that POST /1/metadata/lookup/ returns 400 when body is null. """
-        response = self.client.post(
-            self.custom_url_for("metadata.get_mbid_mapping_post"),
-            data=json.dumps(None),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="application/json",
-        )
-        self.assert400(response)
-        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
 
     def test_metadata_lookup_post_invalid_recordings(self):
         """ Test that POST /1/metadata/lookup/ returns 400 when recordings has the wrong shape. """
@@ -1863,17 +1814,6 @@ class APITestCase(ListenAPIIntegrationTestCase):
                     content_type="application/json",
                 )
                 self.assert400(response)
-
-    def test_submit_manual_mapping_null_body(self):
-        """ Test that POST /1/metadata/submit_manual_mapping/ returns 400 when body is null. """
-        response = self.client.post(
-            self.custom_url_for("metadata.submit_manual_mapping"),
-            data=json.dumps(None),
-            headers={"Authorization": f"Token {self.user['auth_token']}"},
-            content_type="application/json",
-        )
-        self.assert400(response)
-        self.assertEqual(response.json["error"], "Request body must be a JSON object.")
 
     def test_make_acrr_input_null_release_name(self):
         """ Test that make_acrr_input returns None when release_name is None or empty. """

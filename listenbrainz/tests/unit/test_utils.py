@@ -20,13 +20,48 @@ import unittest
 import uuid
 
 from listenbrainz.webserver import create_app
-from listenbrainz.webserver.views.api_tools import is_valid_uuid
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, get_json_object
+from listenbrainz.webserver.errors import APIBadRequest
+from werkzeug.exceptions import UnsupportedMediaType
 
 
 class ListenBrainzUtilsTestCase(unittest.TestCase):
 
     def setUp(self):
         self.app = create_app(debug=True) # create an app for config value access
+
+    def test_get_json_object(self):
+        with self.app.test_request_context(
+            method="POST",
+            data='{"a": 1}',
+            content_type="application/json",
+        ):
+            self.assertEqual(get_json_object(), {"a": 1})
+
+        invalid_bodies = (
+            ("null", "Request body must be a JSON object."),
+            ("[1]", "Request body must be a JSON object."),
+            ("{", "Invalid JSON document submitted."),
+            ("", "Invalid JSON document submitted."),
+        )
+        for body, expected_error in invalid_bodies:
+            with self.subTest(body=body):
+                with self.app.test_request_context(
+                    method="POST",
+                    data=body,
+                    content_type="application/json",
+                ):
+                    with self.assertRaises(APIBadRequest) as cm:
+                        get_json_object()
+                    self.assertEqual(cm.exception.message, expected_error)
+
+        with self.app.test_request_context(
+            method="POST",
+            data='{"a": 1}',
+            content_type="text/plain",
+        ):
+            with self.assertRaises(UnsupportedMediaType):
+                get_json_object()
 
     def test_valid_uuid(self):
         self.assertTrue(is_valid_uuid(str(uuid.uuid4())))
