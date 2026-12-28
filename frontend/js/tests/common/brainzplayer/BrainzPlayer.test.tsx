@@ -15,6 +15,7 @@ import { listenOrJSPFTrackToQueueItem } from "../../../src/common/brainzplayer/u
 import IntersectionObserver from "../../__mocks__/intersection-observer";
 import { ReactQueryWrapper } from "../../test-react-query";
 import {
+  continuousPlaybackTimeAtom,
   queueAtom,
   ambientQueueAtom,
   BrainzPlayerContextT,
@@ -324,7 +325,8 @@ describe("BrainzPlayer", () => {
     });
   });
 
-  test("toggle-play event pauses the current track without restarting it", async () => {
+  const renderPlayingYoutubeTrack = async () => {
+    store = createStore();
     store.set(currentDataSourceNameAtom, "youtube");
     store.set(playerPausedAtom, false);
     renderWithProviders(
@@ -358,6 +360,34 @@ describe("BrainzPlayer", () => {
     await act(() => {
       mockYoutubeProps.onReady?.({ target: mockPlayer });
     });
+  };
+
+  test("resuming YouTube playback excludes time spent paused", async () => {
+    await renderPlayingYoutubeTrack();
+    const PAUSED = 2;
+    const PLAYING = 1;
+    const clock = jest.spyOn(performance, "now").mockReturnValue(1000);
+    const changeState = async (data: YT.PlayerState) => {
+      await act(() => {
+        mockYoutubeProps.onStateChange?.({ target: mockPlayer, data });
+      });
+    };
+    try {
+      await changeState(PAUSED);
+      const before = store.get(continuousPlaybackTimeAtom);
+      clock.mockReturnValue(61000);
+      await changeState(PLAYING);
+      expect(store.get(continuousPlaybackTimeAtom)).toBe(before);
+      clock.mockReturnValue(61250);
+      await changeState(PLAYING);
+      expect(store.get(continuousPlaybackTimeAtom)).toBe(before + 250);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test("toggle-play event pauses the current track without restarting it", async () => {
+    await renderPlayingYoutubeTrack();
     await act(async () => {
       window.dispatchEvent(
         new MessageEvent("message", {

@@ -47,6 +47,7 @@ import {
   durationMsAtom,
   volumeAtom,
   progressMsAtom,
+  updateTimeAtom,
   queueRepeatModeAtom,
   listenSubmittedAtom,
   continuousPlaybackTimeAtom,
@@ -901,6 +902,10 @@ export default function BrainzPlayer() {
   /* Listeners for datasource events */
 
   const playerPauseChange = (paused: boolean): void => {
+    if (!paused && getPlayerPaused()) {
+      // The next progress event must only count time since playback resumed.
+      store.set(updateTimeAtom, performance.now());
+    }
     setPlayerPaused(paused);
     if (paused) {
       stopPlayerStateTimer();
