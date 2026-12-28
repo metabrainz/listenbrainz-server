@@ -1,13 +1,14 @@
 """Publish one complete sitewide report per stat and range from the live daily counts."""
-from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
 from listenbrainz.clickhouse import sitewide_messages
 from listenbrainz.clickhouse.query_worker.artist_evolution_activity import TIME_UNITS, TOP_ARTISTS, evolution_data
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity_calendar, listening_activity_data
-from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client, temporary_table
-from listenbrainz.clickhouse.query_worker.sitewide_entities import DAYS, RECORDING_RANKINGS, TOTALS_REPORTS
+from listenbrainz.clickhouse.query_worker.listens.aggregates import (
+    DAYS, bulk_stats_client, recording_plays, temporary_table,
+)
+from listenbrainz.clickhouse.query_worker.sitewide_entities import RECORDING_RANKINGS, TOTALS_REPORTS
 from listenbrainz.clickhouse.query_worker.top_entities import entity_range
 
 
@@ -20,35 +21,6 @@ def _listening_activity(client, stats_range, as_of):
     """, parameters={"start": start.date(), "end": end_day}).result_rows
     return {"from_ts": int(start.timestamp()), "to_ts": int(end.timestamp()),
             "data": listening_activity_data(calendar, cells)}
-
-
-@contextmanager
-def _play_source(client, params, unit, *, per_user):
-    # Only the rankings cap individual listeners and need the track, artist and release labels.
-    # Evolution alone can combine all listeners before looking up recording MBIDs.
-    user = "user_id, " if per_user else ""
-    fields = "recording_mbid"
-    if per_user:
-        fields += ", track_name, artist_name, artist_mbids, release_name, release_mbid"
-    plays = f"""
-        SELECT {user}unit, plays, {fields}
-          FROM (
-              SELECT {user}{unit} AS unit, recording_id, sum(listen_count) AS plays
-                FROM {{user_recording_stats_daily:Identifier}} WHERE {DAYS}
-               GROUP BY {user}unit, recording_id
-          ) AS counts
-          ANY LEFT JOIN (
-              SELECT recording_id, {fields}, true AS matched FROM {{recording_metadata:Identifier}}
-          ) AS labels USING (recording_id)
-         WHERE NOT throwIf(matched = 0, 'Missing metadata for a counted recording')
-    """
-    if per_user:
-        # Share the recording scan with evolution. The sort-merge join can spill to disk.
-        definition = f"ENGINE = MergeTree ORDER BY user_id AS {plays} SETTINGS join_algorithm = 'full_sorting_merge'"
-        with temporary_table(client, "sitewide_plays", definition, params):
-            yield "sitewide_plays"
-    else:
-        yield f"({plays})"
 
 
 def _artist_evolution(client, source, params, label):
@@ -96,7 +68,11 @@ def _reports(client, stats, stats_range, params):
     if not rankings and not activity:
         return
     unit, label = TIME_UNITS[stats_range] if activity else ("0", None)
-    with _play_source(client, params, unit, per_user=bool(rankings)) as source:
+    # Evolution alone can combine users before looking up recording MBIDs.
+    fields = "recording_mbid"
+    if rankings:
+        fields += ", track_name, artist_name, artist_mbids, release_name, release_mbid"
+    with recording_plays(client, params, fields, unit=unit, per_user=bool(rankings)) as source:
         for name, report in rankings:
             yield name, report(client, source)
         for name, report in activity:
@@ -112,11 +88,7 @@ def sitewide_stats(stats_ranges=None, stats=None):
         raise ValueError(f"Invalid sitewide stats: {stats}")
 
     as_of = datetime.now(timezone.utc)
-    with aggregate_client() as client:
-        client.command("""
-            SET optimize_aggregation_in_order = 1, join_algorithm = 'auto',
-                max_bytes_before_external_group_by = 4294967296, max_bytes_before_external_sort = 4294967296
-        """)
+    with bulk_stats_client() as client:
         # Each full replacement is a new generation of the same CouchDB document. Order it by
         # start time in microseconds, independent of the ingestion counter restored with ClickHouse.
         epoch = client.command("SELECT toUnixTimestamp64Micro(now64(6))")

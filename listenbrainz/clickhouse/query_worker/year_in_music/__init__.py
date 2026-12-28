@@ -1,5 +1,6 @@
 """Refresh a calendar year's reports in a single ClickHouse job."""
 
+from contextlib import ExitStack
 from datetime import datetime, timezone
 from functools import cached_property
 
@@ -8,18 +9,19 @@ from more_itertools import chunked
 from listenbrainz.clickhouse import yim_messages as messages
 from listenbrainz.clickhouse.query_worker.artist_map import artist_map_rows
 from listenbrainz.clickhouse.query_worker.artists import artist_rows
-from listenbrainz.clickhouse.query_worker.listens.aggregates import aggregate_client
+from listenbrainz.clickhouse.query_worker.listens.aggregates import bulk_stats_client, recording_plays
 from listenbrainz.clickhouse.query_worker.recordings import recording_rows
 from listenbrainz.clickhouse.query_worker.release_groups import release_group_rows
 from listenbrainz.clickhouse.query_worker.stats import BATCH_SIZE
-from listenbrainz.clickhouse.query_worker.year_in_music import activity
+from listenbrainz.clickhouse.query_worker.year_in_music import activity, metadata
 
 
 class Year:
     """The UTC range and active users shared by the reports."""
 
-    def __init__(self, client, year, stats):
+    def __init__(self, client, year, tables, stats):
         self.stats = stats
+        self.tables = tables
         self.client = client
         self.start = datetime(year, 1, 1, tzinfo=timezone.utc)
         self.end = datetime(year + 1, 1, 1, tzinfo=timezone.utc)
@@ -48,6 +50,11 @@ class Year:
              WHERE day >= {start:Date} AND day < {end:Date} ORDER BY user_id
         """)]
 
+    @cached_property
+    def plays(self):
+        fields = "recording_mbid, release_mbid, artist_mbids"
+        return self.tables.enter_context(recording_plays(self.client, self.params, fields))
+
     def rows(self, query):
         with self.client.query_rows_stream(query, parameters=self.params, query_formats={"UUID": "string"}) as rows:
             yield from rows
@@ -66,6 +73,10 @@ REPORTS = {
     "artist_map": ranking(artist_map_rows),
     "top_recordings": ranking(recording_rows),
     "top_release_groups": ranking(release_group_rows),
+    "total_listening_time": metadata.total_listening_time,
+    "most_listened_year": metadata.most_listened_year,
+    "top_genres": metadata.top_genres,
+    "new_releases_of_top_artists": metadata.new_releases_of_top_artists,
     # Add the largest arrays last so fewer PostgreSQL upserts rewrite them.
     "listens_per_day": activity.listens_per_day,
     "artist_evolution_activity": activity.artist_evolution_activity,
@@ -78,12 +89,8 @@ def year_in_music(year, stats=None):
     if not selected or any(stat not in REPORTS for stat in selected):
         raise ValueError(f"Invalid Year in Music stats: {stats}")
 
-    with aggregate_client() as client:
-        client.command("""
-            SET optimize_aggregation_in_order = 1, join_algorithm = 'auto',
-                max_bytes_before_external_group_by = 4294967296, max_bytes_before_external_sort = 4294967296
-        """)
-        window = Year(client, year, selected)
+    with bulk_stats_client() as client, ExitStack() as tables:
+        window = Year(client, year, tables, selected)
         yield {"year": year, "type": messages.START}
         for stat in selected:
             for batch in chunked(REPORTS[stat](window), BATCH_SIZE):

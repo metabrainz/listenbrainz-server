@@ -203,3 +203,50 @@ class YearInMusicTestCase(ListensTestCase):
         """)
         album, = self.reports("top_release_groups")["top_release_groups"][1]
         self.assertEqual((album["listen_count"], album["release_group_mbid"], album["caa_id"]), (2, GROUP, 42))
+
+    def test_listening_time_uses_fractional_seconds_and_length_fallback(self):
+        self.client.insert("recording_length_cache", [(TRACK, 123456, 1, False), (OTHER, None, 2, False)])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, recording_mbid) VALUES
+            (1, '2024-01-01', '{TRACK}'), (1, '2024-02-01', '{TRACK}'), (1, '2024-01-01', NULL),
+            (1, '2024-01-01', '{OTHER}'), (1, '2024-01-01', '{RELEASE}'), (1, '2023-01-01', '{TRACK}')
+        """)
+        self.assertEqual(self.reports("total_listening_time")["total_listening_time"][1], 786.912)
+
+    def test_release_year_histogram_omits_unknown_years(self):
+        self.client.insert("release_metadata_cache", [(RELEASE, 1990), (OTHER, 1799), (TRACK, None)],
+                           column_names=["release_mbid", "first_release_date_year"])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, release_mbid) VALUES
+            (1, '2024-01-01', '{RELEASE}'), (1, '2024-02-01', '{RELEASE}'),
+            (1, '2024-01-01', '{OTHER}'), (2, '2024-01-01', '{TRACK}'), (3, '2024-01-01', NULL)
+        """)
+        self.assertEqual(self.reports("most_listened_year")["most_listened_year"], {1: {"1990": 2, "1799": 1}})
+
+    def test_top_genres_prioritize_tag_sources_per_recording(self):
+        self.client.insert("recording_genre_cache", [(TRACK, "rock", 2)])
+        self.client.insert("release_group_genre_cache", [(TRACK, "rock", 12), (TRACK, "jazz", 3)])
+        self.client.insert("artist_genre_cache", [(TRACK, "jazz", 8), (OTHER, "rock", 1), (OTHER, "folk", 4)])
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, recording_mbid) VALUES
+            (1, '2024-01-01', '{TRACK}'), (1, '2024-01-02', '{TRACK}'), (1, '2024-01-03', '{OTHER}')
+        """)
+        self.assertEqual(self.reports("top_genres")["top_genres"][1], [
+            {"genre": "folk", "genre_count": 4, "genre_count_percent": 40.0},
+            {"genre": "rock", "genre_count": 3, "genre_count_percent": 30.0},
+            {"genre": "jazz", "genre_count": 3, "genre_count_percent": 30.0},
+        ])
+
+    def test_new_releases_limit_per_artist_and_deduplicate_collaborations(self):
+        self.client.command(f"""
+            INSERT INTO listens (user_id, listened_at, artist_credit_mbids)
+            VALUES (1, '2024-01-01', ['{ARTIST}', '{GUEST}'])
+        """)
+        releases = [(str(UUID(int=100 + n)), f"Single {n}", [ARTIST], 2024, "Single") for n in range(5)]
+        releases.extend([(GROUP, "Collaboration", [ARTIST, GUEST], 2024, "Album"),
+                         (OTHER, "Old", [GUEST], 2023, "Album")])
+        self.client.insert("release_group_metadata_cache", releases, column_names=[
+            "release_group_mbid", "title", "artist_credit_mbids", "first_release_date_year", "primary_type"])
+        result = self.reports("new_releases_of_top_artists")["new_releases_of_top_artists"][1]
+        self.assertCountEqual([r["title"] for r in result], ["Collaboration", "Single 0", "Single 1",
+                                                            "Single 2", "Single 3"])

@@ -4,13 +4,12 @@ from listenbrainz.clickhouse.query_worker.era_activity import FIRST_YEAR
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
     DAILY_ARTIST_COUNTS, DAILY_RELEASE_GROUP_COUNTS,
 )
-from listenbrainz.clickhouse.query_worker.listens.aggregates import temporary_table
+from listenbrainz.clickhouse.query_worker.listens.aggregates import DAYS, temporary_table
 from listenbrainz.clickhouse.query_worker.release_groups import LABELS as GROUP_LABELS
 from listenbrainz.clickhouse.query_worker.top_entities import ENTITY_LIMIT
 
 
 USER_LIMIT = 500
-DAYS = "day >= {start:Date} AND day < {end:Date}"
 
 
 def _ranked(client, fields, order, *, source="sitewide_totals", require_artist=False):
