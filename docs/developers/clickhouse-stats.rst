@@ -69,6 +69,12 @@ changes arriving between stats runs, including backdated listens and submissions
 with the same timestamp. The worker recomputes each selected user's complete
 result for the range.
 
+For :doc:`clickhouse-popularity`, maintenance also records the earliest
+creation time among events received in the scan and whether any were
+deletions. Older plays already on the same day do not affect that minimum.
+History deletions and notifications written before the upgrade always
+request a recount. Maintenance adds the columns to existing tables in place.
+
 When a range grows, the worker checks the latest counts on the added days.
 A listen deleted before the previous refresh cannot trigger an update on its
 own. The worker also clears reports for users with pending history deletions,

@@ -1,0 +1,40 @@
+// dot -Tsvg clickhouse-popularity-flow.dot -o clickhouse-popularity-flow.svg
+digraph popularity_flow {
+    graph [bgcolor="transparent", compound=true, nodesep=0.32, ranksep=0.35, pad=0.12];
+    node [shape=box, style="rounded,filled", color="#536577", fillcolor="#edf3f7",
+          fontname="DejaVu Sans", fontcolor="#203345", fontsize=12, margin="0.16,0.10"];
+    edge [color="#536577", fontcolor="#384959", fontname="DejaVu Sans", fontsize=10, arrowsize=0.75];
+
+    days [label=<<B>Changed days</B><BR/>user_listen_ingestions_live>, shape=cylinder];
+    groups [label=<<B>Group membership changes</B><BR/>Listeners to recount>];
+    events [label=<<B>Listen and delete events</B><BR/>listen_stat_events>, shape=cylinder];
+    source [label=<<B>popularity_source</B><BR/>Selected listens with MBIDs>];
+    input [label=<<B>popularity_input</B><BR/>One row per selected listen>];
+    subgraph cluster_table {
+        graph [label=<<B>One table at a time</B>>, fontname="DejaVu Sans", fontsize=12,
+               fontcolor="#203345", color="#8ba1b1", style=rounded, margin=14];
+        saved [label=<<B>Update popularity_user_*</B><BR/>Write current counts per user>, shape=cylinder,
+               fillcolor="#fff3de", color="#a06d28"];
+        totals [label=<<B>Read updated counts with FINAL</B><BR/>Sum plays and count listeners>];
+        queue [label=<<B>RabbitMQ result queue</B><BR/>Replacement totals in ordered batches>,
+               fillcolor="#f2edfc", color="#735698"];
+        saved -> totals;
+        totals -> queue [label=" resolve MBIDs"];
+    }
+    checkpoint [label=<<B>ClickHouse checkpoint</B><BR/>Save cutoff once mappings are stored<BR/>and all messages are confirmed>,
+                fillcolor="#fff3de", color="#a06d28"];
+    consumer [label=<<B>Result consumer</B><BR/>Incremental · update live rows<BR/>Full · stage and swap tables>];
+    results [label=<<B>PostgreSQL</B><BR/>Three global and two per-artist tables>,
+             shape=cylinder, fillcolor="#e2f5ee", color="#27765f"];
+
+    { rank=same; days; events; groups; }
+    { rank=same; consumer; checkpoint; }
+    days -> source;
+    events -> source;
+    groups -> source;
+    source -> input [label=" resolve integer IDs"];
+    input -> saved [label=" clear cutoff before first write", lhead=cluster_table];
+    queue -> consumer [label=" deliver in order"];
+    queue -> checkpoint [label=" after table five"];
+    consumer -> results;
+}
