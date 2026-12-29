@@ -38,12 +38,20 @@ from listenbrainz.db.user_timeline_event import create_user_notification_event
 # total_listen_count
 
 LAST_FM_FOUNDING_YEAR = 2002
-MAX_YEAR_IN_MUSIC_YEAR = 2025
+
+
+def get_max_year() -> int:
+    """Return the latest published Year in Music year."""
+    return current_app.config["MAX_YEAR_IN_MUSIC_YEAR"]
+
+
+def is_year_available(year: int) -> bool:
+    return LAST_FM_FOUNDING_YEAR <= year <= get_max_year()
 
 
 def get(user_id, year: int, legacy: bool = False):
     """ Get year in music data for requested user """
-    if year < LAST_FM_FOUNDING_YEAR or year > MAX_YEAR_IN_MUSIC_YEAR:
+    if not is_year_available(year):
         return None
 
     table = "year_in_music_" + str(year)
@@ -193,11 +201,12 @@ def get_yim_covers_for_user(user_id):
         SELECT year, caa_id, caa_release_mbid
           FROM statistics.year_in_music_cover
          WHERE user_id = :user_id
+           AND year <= :max_year
       ORDER BY year DESC
     """)
 
     with listens_db.engine.connect() as connection:
-        result = connection.execute(query, {"user_id": user_id})
+        result = connection.execute(query, {"user_id": user_id, "max_year": get_max_year()})
         return [
             {
                 "year": row.year,
@@ -262,12 +271,12 @@ def sanitize_username(username):
 
 
 def notify_yim_users(db_conn, listens_conn, year):
+    if not 2021 <= year <= get_max_year():
+        return None
+
     logo_cid = make_msgid()
     with open("/static/img/year-in-music/yim-email-header.png", "rb") as img:
         logo = img.read()
-
-    if year not in [2021, 2022, 2023, 2024, 2025]:
-        return None
 
     table = "statistics.year_in_music_" + str(year)
 
