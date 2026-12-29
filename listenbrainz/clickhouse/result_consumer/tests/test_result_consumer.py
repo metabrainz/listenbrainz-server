@@ -32,14 +32,16 @@ class ClickHouseResultConsumerCallbackTestCase(ClickHouseResultConsumerTestCase)
         with patch("listenbrainz.clickhouse.result_consumer.handlers.stats.insert",
                    side_effect=requests.Timeout) as insert:
             self.reader.callback(message)
-        insert.assert_called_once_with(f"clickhouse_daily_activity_month_{run_id}", 0, 1, [{**row, "stats_epoch": 7}])
+        insert.assert_called_once_with(f"clickhouse_daily_activity_month_{run_id}", 0, 1, [{**row, "stats_epoch": 7}],
+                                       key="user_id")
         redelivered = self.result_queue.get()
         self.assertIsNotNone(redelivered)
         self.assertTrue(redelivered.delivery_info["redelivered"])
         self.assertEqual(redelivered.body, message.body)
         with patch("listenbrainz.clickhouse.result_consumer.handlers.stats.insert") as insert:
             self.reader.callback(redelivered)
-        insert.assert_called_once_with(f"clickhouse_daily_activity_month_{run_id}", 0, 1, [{**row, "stats_epoch": 7}])
+        insert.assert_called_once_with(f"clickhouse_daily_activity_month_{run_id}", 0, 1, [{**row, "stats_epoch": 7}],
+                                       key="user_id")
         self.assertEqual(self.queued_result_count(), 0)
 
     def test_dispatches_message_to_handler(self):

@@ -5,6 +5,7 @@ from listenbrainz.clickhouse.query_worker.artist_evolution_activity import artis
 from listenbrainz.clickhouse.query_worker.artist_map import artist_map
 from listenbrainz.clickhouse.query_worker.artists import artists
 from listenbrainz.clickhouse.query_worker.daily_activity import daily_activity
+from listenbrainz.clickhouse.query_worker.entity_listeners import entity_listeners
 from listenbrainz.clickhouse.query_worker.era_activity import era_activity
 from listenbrainz.clickhouse.query_worker.genre_activity import genre_activity
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity
@@ -22,6 +23,7 @@ functions = {
     'clickhouse.recordings': recordings,
     'clickhouse.release_groups': release_groups,
     'clickhouse.daily_activity': daily_activity,
+    'clickhouse.entity_listeners': entity_listeners,
     'clickhouse.era_activity': era_activity,
     'clickhouse.artist_evolution_activity': artist_evolution_activity,
     'clickhouse.genre_activity': genre_activity,

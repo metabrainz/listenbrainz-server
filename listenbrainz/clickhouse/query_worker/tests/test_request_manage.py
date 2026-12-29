@@ -63,6 +63,19 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
         self.assertEqual((job.query, job.params), ("clickhouse.sitewide_stats", {}))
         self.assertIsNone(jobs.claim_job())
 
+    def test_entity_listener_selection(self):
+        for options, entities, ranges in [
+            ([], ["artists", "release_groups"], ALLOWED_STATISTICS_RANGE),
+            (["--entity", "release_groups", "--range", "week", "--range", "month"],
+             ["release_groups"], ["week", "month"]),
+        ]:
+            result = CliRunner().invoke(request_manage.cli, ["entity_listeners", *options])
+            self.assertEqual(result.exit_code, 0, result.output)
+            job = jobs.claim_job()
+            self.assertEqual(job.query, "clickhouse.entity_listeners")
+            self.assertEqual(job.params, {"entities": entities, "stats_ranges": ranges})
+            self.assertIsNone(jobs.claim_job())
+
     def test_cron_refresh_live_stats_queues_maintenance_before_incremental_refreshes(self):
         result = CliRunner().invoke(request_manage.cli, ["cron_refresh_live_stats"])
         self.assertEqual(result.exit_code, 0, result.output)

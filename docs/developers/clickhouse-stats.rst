@@ -9,6 +9,7 @@ ClickHouse stats
    clickhouse-artists
    clickhouse-release-groups
    clickhouse-recordings
+   clickhouse-entity-listeners
    clickhouse-sitewide
 
 Refreshing stats

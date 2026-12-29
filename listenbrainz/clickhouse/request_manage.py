@@ -2,7 +2,7 @@ import click
 import orjson
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse import sitewide_messages
+from listenbrainz.clickhouse import listener_messages, sitewide_messages
 from listenbrainz.clickhouse.jobs import add_job
 from listenbrainz.webserver import create_app
 
@@ -85,6 +85,17 @@ def sitewide_stats(stats_ranges, stats):
 def cron_refresh_sitewide_stats():
     """Refresh all sitewide reports from the existing live counts in one job."""
     send_request_to_clickhouse("clickhouse.sitewide_stats")
+
+
+@cli.command(name="entity_listeners")
+@click.option("--entity", "entities", type=click.Choice(listener_messages.ENTITIES), multiple=True,
+              help="Entity to refresh. Repeat to select both. Defaults to both.")
+@click.option("--range", "stats_ranges", type=click.Choice(ALLOWED_STATISTICS_RANGE), multiple=True,
+              help="Range to refresh. Repeat to select several. Defaults to all ranges.")
+def entity_listeners(entities, stats_ranges):
+    """Publish top listener comparisons for artists and release groups from existing live counts."""
+    send_request_to_clickhouse("clickhouse.entity_listeners", entities=entities or tuple(listener_messages.ENTITIES),
+                               stats_ranges=stats_ranges or ALLOWED_STATISTICS_RANGE)
 
 
 @cli.command(name="trim_live_stats")

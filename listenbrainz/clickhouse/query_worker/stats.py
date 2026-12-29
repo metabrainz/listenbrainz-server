@@ -127,11 +127,16 @@ def _range_messages(window, users, progress):
             yield {**batch_message, "incremental": True, "data": batch}
         return
 
-    rows = window.rows(None)
-    yield {**message, "type": f"clk_{stat}_start"}
-    for batch in chunked(rows, BATCH_SIZE):
+    yield from bulk_messages(batch_message, window.rows(None), BATCH_SIZE)
+
+
+def bulk_messages(batch_message, rows, batch_size):
+    """Replace a complete range, including when it no longer has any documents."""
+    message = {"stats_range": batch_message["stats_range"], "run_id": batch_message["run_id"]}
+    yield {**message, "type": f"{batch_message['type']}_start"}
+    for batch in chunked(rows, batch_size):
         yield {**batch_message, "data": batch}
-    yield {**message, "type": f"clk_{stat}_end"}
+    yield {**message, "type": f"{batch_message['type']}_end"}
 
 
 def refresh_stats(stat, stats_ranges, counts, prepare_ranges, incremental):

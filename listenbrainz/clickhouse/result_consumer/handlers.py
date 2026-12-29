@@ -6,7 +6,7 @@ from flask import current_app
 from requests import HTTPError
 
 from data.model.common_stat import ALLOWED_STATISTICS_RANGE
-from listenbrainz.clickhouse import popularity_messages, sitewide_messages
+from listenbrainz.clickhouse import listener_messages, popularity_messages, sitewide_messages
 from listenbrainz.clickhouse.result_consumer import popularity
 from listenbrainz.db import couchdb, stats
 
@@ -75,7 +75,8 @@ def handle_stats(message):
     epoch = message["epoch"]
     data = [{**doc, "stats_epoch": epoch} for doc in message["data"]]
     try:
-        stats.insert(database, message["from_ts"], message["to_ts"], data)
+        stats.insert(database, message["from_ts"], message["to_ts"], data,
+                     key=listener_messages.KEYS.get(stat, "user_id"))
     except HTTPError as exc:
         if exc.response.status_code != 404:
             raise
@@ -113,7 +114,7 @@ RESPONSE_HANDLERS = {
     popularity_messages.BATCH: popularity.handle_batch,
     popularity_messages.END: popularity.handle_end,
 }
-for _stat in stats.CLICKHOUSE_USER_STATS:
+for _stat in stats.CLICKHOUSE_USER_STATS | listener_messages.KEYS.keys():
     RESPONSE_HANDLERS[f"clk_{_stat}_start"] = handle_stats_start
     RESPONSE_HANDLERS[f"clk_{_stat}"] = handle_stats
     RESPONSE_HANDLERS[f"clk_{_stat}_end"] = handle_stats_end
