@@ -1,13 +1,7 @@
-import json
-
-from more_itertools import chunked
-
 from listenbrainz_spark.path import RECORDING_LENGTH_DATAFRAME
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.utils import read_files_from_HDFS
-from listenbrainz_spark.year_in_music.utils import setup_listens_for_year
-
-USERS_PER_MESSAGE = 5000
+from listenbrainz_spark.year_in_music.utils import light_stat_messages, setup_listens_for_year
 
 
 def get_listening_time(year):
@@ -26,9 +20,4 @@ def get_listening_time(year):
         GROUP BY user_id
     """).toLocalIterator()
 
-    for entry in chunked(itr, USERS_PER_MESSAGE):
-        yield {
-            "type": "year_in_music_listening_time",
-            "year": year,
-            "data": json.dumps({r.user_id: r.value for r in entry})
-        }
+    yield from light_stat_messages("year_in_music_listening_time", year, itr)

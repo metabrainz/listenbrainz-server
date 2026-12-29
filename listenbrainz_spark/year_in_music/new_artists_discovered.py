@@ -3,6 +3,7 @@ from datetime import datetime, date, time
 from listenbrainz_spark.constants import LAST_FM_FOUNDING_YEAR
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.listens.data import get_listens_from_dump
+from listenbrainz_spark.year_in_music.utils import light_stat_messages
 
 
 def get_new_artists_discovered_count(year):
@@ -11,12 +12,8 @@ def get_new_artists_discovered_count(year):
     end = datetime.combine(date(year, 12, 31), time.max)
     get_listens_from_dump(start, end).createOrReplaceTempView("artists_discovery_listens")
 
-    data = run_query(_get_new_discovered_artists_count(year)).collect()
-    yield {
-        "type": "year_in_music_new_artists_discovered_count",
-        "year": year,
-        "data": data[0]["new_artists_discovered_count"]
-    }
+    rows = run_query(_get_new_discovered_artists_count(year)).toLocalIterator()
+    yield from light_stat_messages("year_in_music_new_artists_discovered_count", year, rows)
 
 
 def _get_new_discovered_artists_count(year):
@@ -34,18 +31,9 @@ def _get_new_discovered_artists_count(year):
           GROUP BY user_id
                  , artist_mbid
             HAVING date_part('YEAR', min(listened_at)) = {year}
-        ), discovered_artists_count AS ( 
+        )
             SELECT user_id
-                 , count(artist_mbid) AS artist_count
+                 , count(artist_mbid) AS value
               FROM discovered_artists
-          GROUP BY user_id     
-        )      
-            SELECT to_json(
-                        map_from_entries(
-                            collect_list(
-                                struct(user_id, artist_count)
-                            )
-                        )
-                    ) AS new_artists_discovered_count
-              FROM discovered_artists_count
+          GROUP BY user_id
     """
