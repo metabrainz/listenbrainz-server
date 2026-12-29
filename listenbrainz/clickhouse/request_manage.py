@@ -32,6 +32,13 @@ def update_metadata_cache():
     send_request_to_clickhouse("clickhouse.update_metadata_cache")
 
 
+@cli.command(name="popularity")
+@click.option("--incremental", is_flag=True, help="Recount changed users since the last successful publication.")
+def popularity(incremental):
+    """Refresh ListenBrainz popularity in the listens database."""
+    send_request_to_clickhouse("clickhouse.popularity", incremental=incremental)
+
+
 @cli.command(name="maintain_live_stats")
 def maintain_live_stats():
     """Recount the live stats from newly ingested listens."""

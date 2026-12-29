@@ -23,20 +23,7 @@ class MetadataCacheTestCase(ListensTestCase):
             conn.exec_driver_sql("INSERT INTO recording_feedback VALUES (81, NULL, -1)")
 
     def musicbrainz_fixture(self):
-        url = db.create_test_database_connect_strings()["DB_CONNECT_ADMIN"]
-        admin = create_engine(url, isolation_level="AUTOCOMMIT")
-        self.addCleanup(admin.dispose)
-        database = "test_metadata_" + uuid4().hex
-        with admin.connect() as conn:
-            conn.exec_driver_sql(f"CREATE DATABASE {database}")
-
-        def drop_database():
-            with admin.connect() as conn:
-                conn.exec_driver_sql(f"DROP DATABASE {database}")
-
-        self.addCleanup(drop_database)
-        engine = create_engine(admin.url.set(database=database))
-        self.addCleanup(engine.dispose)
+        engine = self.create_postgres_database()
         with engine.begin() as conn:
             conn.exec_driver_sql(Path(__file__).with_name("metadata_cache.sql").read_text())
         return engine

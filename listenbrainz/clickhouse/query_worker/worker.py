@@ -96,7 +96,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
     def publish(self, body: bytes) -> bool:
         """Publish with retries and return whether the broker accepted the result.
 
-        Drop rejected results and replace the channel if the broker closed it.
+        Reset the producer if the broker closed its channel.
         """
         try:
             self.producer.publish(
@@ -113,7 +113,7 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             return True
         except (ChannelError, MessageNacked) as e:
             current_app.logger.error(
-                "RabbitMQ rejected a ClickHouse result message of %d bytes, dropping it: %s",
+                "RabbitMQ rejected a ClickHouse result message of %d bytes: %s",
                 len(body),
                 str(e),
                 exc_info=True
@@ -130,34 +130,18 @@ class ClickHouseQueryWorker(ConsumerProducerMixin):
             self._producer_connection = None
 
     def push_to_result_queue(self, messages: Iterable[dict]) -> int:
-        """Publish stats in order, stopping on failure so their cursor cannot advance.
-
-        Other query results can skip individual unserializable or rejected messages.
-        """
+        """Publish results in order, stopping the job on the first failure."""
         if not messages:
             return 0
 
         message_count = 0
         total_size = 0
         for message in messages:
-            try:
-                body = orjson.dumps(message, option=orjson.OPT_NON_STR_KEYS)
-            except TypeError as e:
-                if "stats_range" in message:
-                    raise
-                current_app.logger.error(
-                    "Skipping ClickHouse result message of type %s that cannot be serialized: %s",
-                    message.get("type"),
-                    str(e),
-                    exc_info=True
-                )
-                sentry_sdk.capture_exception(e)
-                continue
-            if self.publish(body):
-                total_size += len(body)
-                message_count += 1
-            elif "stats_range" in message:
-                raise RuntimeError(f"RabbitMQ rejected {message['type']} for range {message['stats_range']}")
+            body = orjson.dumps(message, option=orjson.OPT_NON_STR_KEYS)
+            if not self.publish(body):
+                raise RuntimeError(f"RabbitMQ rejected {message.get('type', 'ClickHouse result')}")
+            total_size += len(body)
+            message_count += 1
         if message_count:
             current_app.logger.info(
                 "Pushed %d ClickHouse result messages, average size %d bytes",

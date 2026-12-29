@@ -10,6 +10,7 @@ from listenbrainz.clickhouse.query_worker.genre_activity import genre_activity
 from listenbrainz.clickhouse.query_worker.listening_activity import listening_activity
 from listenbrainz.clickhouse.query_worker.listens import handlers
 from listenbrainz.clickhouse.query_worker.metadata_cache import update_metadata_cache
+from listenbrainz.clickhouse.query_worker.popularity import popularity
 from listenbrainz.clickhouse.query_worker.recordings import recordings
 from listenbrainz.clickhouse.query_worker.release_groups import release_groups
 
@@ -25,6 +26,7 @@ functions = {
     'clickhouse.genre_activity': genre_activity,
     'clickhouse.schema.init': handlers.init_schema,
     'clickhouse.update_metadata_cache': update_metadata_cache,
+    'clickhouse.popularity': popularity,
     'clickhouse.maintain_live_stats': maintain_live_stats,
     'clickhouse.trim_live_stats': trim_live_stats,
     'clickhouse.backfill_genre_counts': backfill_genre_counts,

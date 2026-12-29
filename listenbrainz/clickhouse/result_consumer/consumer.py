@@ -2,9 +2,11 @@
 import time
 
 import orjson
+import psycopg2
 from flask import current_app
 from kombu import Consumer
 from kombu.mixins import ConsumerMixin
+from sqlalchemy.exc import InterfaceError, OperationalError
 
 from listenbrainz.clickhouse import queues
 from listenbrainz.clickhouse.result_consumer.handlers import RetryClickHouseResult, get_handler
@@ -17,7 +19,7 @@ PREFETCH_COUNT = 100
 class ClickHouseResultConsumer(ConsumerMixin):
     """Consumer for ClickHouse result messages.
 
-    Process messages in order because stats handlers depend on earlier results.
+    Process messages in order because stats and popularity handlers depend on earlier results.
     """
 
     def __init__(self):
@@ -51,6 +53,10 @@ class ClickHouseResultConsumer(ConsumerMixin):
             current_app.logger.warning("Requeuing %s: %s", response_type, exc)
             message.requeue()
             return
+        except (InterfaceError, OperationalError, psycopg2.InterfaceError, psycopg2.OperationalError):
+            # Reconnect with the entire prefetched sequence unacknowledged. Requeuing just one
+            # batch could let the next batch or the end of the run overtake it.
+            raise
         except Exception as e:
             current_app.logger.error(
                 "Error in ClickHouse handler for '%s': %s",

@@ -135,13 +135,14 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
         self.assertEqual(self.get_results(), [{"type": "a"}])
 
     @mock.patch("listenbrainz.clickhouse.query_worker.worker.sentry_sdk.capture_exception")
-    def test_message_rejected_by_the_broker_is_dropped(self, capture_exception):
+    def test_broker_rejection_stops_publication(self, capture_exception):
         # the first publish declares the result queue, later ones on this connection don't
         self.assertEqual(self.consumer.push_to_result_queue([{"type": "a"}]), 1)
         channel = self.consumer.connection.default_channel
         queues.CLICKHOUSE_RESULT_EXCHANGE(channel).delete()
 
-        self.assertEqual(self.consumer.push_to_result_queue([{"type": "b"}]), 0)
+        with self.assertRaisesRegex(RuntimeError, "RabbitMQ rejected b"):
+            self.consumer.push_to_result_queue([{"type": "b"}, {"type": "skipped"}])
         self.assertEqual(self.reported_exceptions(capture_exception), ["NotFound"])
 
         # the producer moved to a new connection, which declares the result queue again
@@ -242,15 +243,11 @@ class ClickHouseQueryWorkerTestCase(ServerTestCase):
             self.consumer._release_on_shutdown(None, None)
         self.assertEqual(jobs.claim_job().id, self.consumer._current_job.id)
 
-    @mock.patch("listenbrainz.clickhouse.query_worker.worker.sentry_sdk.capture_exception")
-    def test_unserializable_message_is_skipped(self, capture_exception):
-        messages = [{"type": "a"}, {"type": "b", "data": 2 ** 64}, {"type": "c", "data": {1: 2}}]
-
-        count = self.consumer.push_to_result_queue(messages)
-
-        self.assertEqual(count, 2)
-        self.assertEqual(self.get_results(), [{"type": "a"}, {"type": "c", "data": {"1": 2}}])
-        self.assertEqual(self.reported_exceptions(capture_exception), ["TypeError"])
+    def test_unserializable_message_stops_publication(self):
+        messages = [{"type": "a", "data": {1: 2}}, {"type": "b", "data": 2 ** 64}, {"type": "c"}]
+        with self.assertRaises(TypeError):
+            self.consumer.push_to_result_queue(messages)
+        self.assertEqual(self.get_results(), [{"type": "a", "data": {"1": 2}}])
 
     def test_unserializable_stats_batch_stops_publication(self):
         messages = [{"type": "clk_artists", "stats_range": "month", "data": [2 ** 64]},
