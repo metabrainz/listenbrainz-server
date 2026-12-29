@@ -39,6 +39,25 @@ export default function UserListeningActivity(
 
   // Props
   const { range, user } = props;
+  const username = user?.name;
+
+  const getYearLink = React.useMemo(() => {
+    if (!username) return undefined;
+
+    const userPath = `/user/${encodeURIComponent(username)}/`;
+    return (year: number) => {
+      const currentYear = new Date().getUTCFullYear();
+      if (year === currentYear) {
+        return `${userPath}stats/?range=this_year`;
+      }
+      if (year === currentYear - 1) {
+        return `${userPath}stats/?range=year`;
+      }
+
+      const nextYearStart = Date.UTC(year + 1, 0, 1) / 1000;
+      return `${userPath}?max_ts=${nextYearStart}`;
+    };
+  }, [username]);
 
   // Fetch data
   const { data: loaderData, isLoading: loading } = useQuery({
@@ -347,7 +366,7 @@ export default function UserListeningActivity(
     const { dateFormat } = rangeMap.all_time;
     let totalListensForAllTime = 0;
     const allTimeData = [];
-    const currYear = new Date().getFullYear();
+    const currYear = new Date().getUTCFullYear();
     let encounteredNonEmptyYear: boolean = false;
 
     for (let i = 2002; i <= currYear; i += 1) {
@@ -466,6 +485,7 @@ export default function UserListeningActivity(
               showLegend={range !== "all_time"}
               lastRangePeriod={lastRangePeriod}
               thisRangePeriod={thisRangePeriod}
+              getYearLink={getYearLink}
             />
             <div className="row mt-5 mb-4">
               <MediaQuery minWidth={768}>

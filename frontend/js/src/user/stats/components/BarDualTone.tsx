@@ -1,6 +1,12 @@
 import * as React from "react";
 
-import { BarTooltipProps, ResponsiveBar } from "@nivo/bar";
+import {
+  BarItem,
+  BarItemProps,
+  BarTooltipProps,
+  ResponsiveBar,
+} from "@nivo/bar";
+import { Link } from "react-router";
 import { useMediaQuery } from "react-responsive";
 import { BasicTooltip } from "@nivo/tooltip";
 import { COLOR_LB_BLUE, COLOR_LB_ORANGE } from "../../../utils/constants";
@@ -18,7 +24,31 @@ export type BarDualToneProps = {
     end?: number;
   };
   showLegend?: boolean;
+  getYearLink?: (year: number) => string;
 };
+
+const YearLinkContext = React.createContext<BarDualToneProps["getYearLink"]>(
+  undefined
+);
+
+function LinkedYearBar(props: BarItemProps<UserListeningActivityDatum>) {
+  const getYearLink = React.useContext(YearLinkContext);
+  const { bar } = props;
+  const { indexValue, value } = bar.data;
+  if (!getYearLink || value == null || value <= 0) {
+    return <BarItem {...props} />;
+  }
+
+  return (
+    <Link
+      to={getYearLink(Number(indexValue))}
+      style={{ cursor: "pointer" }}
+      aria-label={`View ${indexValue} listening activity`}
+    >
+      <BarItem {...props} />
+    </Link>
+  );
+}
 
 export default function BarDualTone(props: BarDualToneProps) {
   const isMobile = useMediaQuery({ maxWidth: 767 });
@@ -139,11 +169,13 @@ export default function BarDualTone(props: BarDualToneProps) {
     );
   };
 
-  const { data, range, lastRangePeriod, thisRangePeriod } = props;
+  const { data, range, lastRangePeriod, thisRangePeriod, getYearLink } = props;
   let { showLegend } = props;
   showLegend = showLegend && !(isMobile && range.includes("month"));
 
   const { dateFormat, keys, itemWidth } = rangeMap[range] || {};
+
+  const hasYearLinks = range === "all_time" && Boolean(getYearLink);
 
   const maxValue = React.useMemo(() => {
     if (!Array.isArray(data) || data.length === 0) return 0;
@@ -191,75 +223,79 @@ export default function BarDualTone(props: BarDualToneProps) {
     return (Number(tick) % 3) - 1 === 0 ? tick : "";
   };
   return (
-    <div
-      className="stats-full-width-graph user-listening-activity"
-      data-testid="listening-activity-bar"
-    >
-      <ResponsiveBar
-        data={data}
-        indexBy="id"
-        keys={keys}
-        groupMode="grouped"
-        colors={({ id }) => {
-          return id === "thisRangeCount" ? COLOR_LB_ORANGE : COLOR_LB_BLUE;
-        }}
-        axisBottom={{
-          format:
-            (range === "all_time" || range.includes("month")) && isMobile
-              ? tickFormatter
-              : undefined,
-        }}
-        axisLeft={{
-          format: ".2~s",
-          tickValues,
-        }}
-        minValue={0}
-        padding={0.3}
-        innerPadding={2}
-        enableLabel={false}
-        tooltip={customTooltip}
-        theme={nivoTheme}
-        margin={{
-          left: 45,
-          bottom: 40,
-          top: showLegend ? 30 : 20,
-        }}
-        enableGridY={false}
-        layers={["grid", "axes", "bars", "markers", "annotations", "legends"]}
-        legends={
-          showLegend
-            ? [
-                {
-                  dataFrom: "keys",
-                  data: [
-                    {
-                      id: "lastRangeName",
-                      label: generateLegendLabel(
-                        lastRangePeriod.start,
-                        lastRangePeriod.end
-                      ),
-                      color: COLOR_LB_BLUE,
-                    },
-                    {
-                      id: "thisRangeName",
-                      label: generateLegendLabel(
-                        thisRangePeriod.start,
-                        thisRangePeriod.end
-                      ),
-                      color: COLOR_LB_ORANGE,
-                    },
-                  ],
-                  anchor: "top-right",
-                  direction: "row",
-                  itemHeight: 20,
-                  translateY: -20,
-                  symbolSize: 10,
-                  itemWidth,
-                },
-              ]
-            : []
-        }
-      />
-    </div>
+    <YearLinkContext.Provider value={getYearLink}>
+      <div
+        className="stats-full-width-graph user-listening-activity"
+        data-testid="listening-activity-bar"
+      >
+        <ResponsiveBar
+          data={data}
+          barComponent={hasYearLinks ? LinkedYearBar : undefined}
+          role={hasYearLinks ? "group" : undefined}
+          indexBy="id"
+          keys={keys}
+          groupMode="grouped"
+          colors={({ id }) => {
+            return id === "thisRangeCount" ? COLOR_LB_ORANGE : COLOR_LB_BLUE;
+          }}
+          axisBottom={{
+            format:
+              (range === "all_time" || range.includes("month")) && isMobile
+                ? tickFormatter
+                : undefined,
+          }}
+          axisLeft={{
+            format: ".2~s",
+            tickValues,
+          }}
+          minValue={0}
+          padding={0.3}
+          innerPadding={2}
+          enableLabel={false}
+          tooltip={customTooltip}
+          theme={nivoTheme}
+          margin={{
+            left: 45,
+            bottom: 40,
+            top: showLegend ? 30 : 20,
+          }}
+          enableGridY={false}
+          layers={["grid", "axes", "bars", "markers", "annotations", "legends"]}
+          legends={
+            showLegend
+              ? [
+                  {
+                    dataFrom: "keys",
+                    data: [
+                      {
+                        id: "lastRangeName",
+                        label: generateLegendLabel(
+                          lastRangePeriod.start,
+                          lastRangePeriod.end
+                        ),
+                        color: COLOR_LB_BLUE,
+                      },
+                      {
+                        id: "thisRangeName",
+                        label: generateLegendLabel(
+                          thisRangePeriod.start,
+                          thisRangePeriod.end
+                        ),
+                        color: COLOR_LB_ORANGE,
+                      },
+                    ],
+                    anchor: "top-right",
+                    direction: "row",
+                    itemHeight: 20,
+                    translateY: -20,
+                    symbolSize: 10,
+                    itemWidth,
+                  },
+                ]
+              : []
+          }
+        />
+      </div>
+    </YearLinkContext.Provider>
   );
 }
