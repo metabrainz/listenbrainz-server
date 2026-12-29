@@ -462,6 +462,31 @@ class APITestCase(ListenAPIIntegrationTestCase):
         self.assert200(r)
         self.assertEqual(r.json['payload']['count'], 1)
 
+    def test_playing_now_msid_matches_listen(self):
+        """ Test that the recording_msid returned for playing_now matches the written listen. """
+        with open(self.path_to_data_file('valid_playing_now.json'), 'r') as f:
+            payload = json.load(f)
+
+        payload['payload'][0]['track_metadata']['additional_info'] = {
+            'duration_ms': 215000,
+            'track_number': 3,
+            'tracknumber': 10,
+        }
+        response = self.send_data(payload, url_params={'return_msid': 'true'})
+        self.assert200(response)
+        playing_now_msid = response.json['recording_msid']
+        self.assertTrue(is_valid_uuid(playing_now_msid))
+
+        payload['listen_type'] = 'single'
+        payload['payload'][0]['listened_at'] = int(time.time())
+        response = self.send_data(payload, wait_for_writer=True)
+        self.assert200(response)
+
+        url = self.custom_url_for('api_v1.get_listens', user_name=self.user['musicbrainz_id'])
+        response = self.wait_for_query_to_have_items(url, 1, query_string={'count': '1'})
+        listen = response.json['payload']['listens'][0]
+        self.assertEqual(listen['recording_msid'], playing_now_msid)
+
     def test_playing_now_with_duration(self):
         """ Test that playing now listens with durations expire
         """

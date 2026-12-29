@@ -11,6 +11,29 @@ from listenbrainz.db import listens as listens_db
 from listenbrainz.messybrainz import exceptions
 
 
+def get_submission_from_track_metadata(track_metadata: dict) -> dict:
+    """ Build a MessyBrainz submission dict from a listen's track_metadata."""
+    additional_info = track_metadata.get("additional_info") or {}
+    data = {
+        "artist": track_metadata["artist_name"],
+        "title": track_metadata["track_name"],
+        "release": track_metadata.get("release_name"),
+    }
+    track_number = additional_info.get("track_number")
+    if track_number:
+        data["track_number"] = str(track_number)
+
+    duration = additional_info.get("duration")
+    if duration:
+        data["duration"] = duration * 1000  # in ms
+    else:
+        duration_ms = additional_info.get("duration_ms")
+        if duration_ms:
+            data["duration"] = duration_ms
+
+    return data
+
+
 def submit_listens_and_sing_me_a_sweet_song(recordings):
     """ Inserts a list of recordings into MessyBrainz.
 

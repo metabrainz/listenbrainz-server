@@ -105,24 +105,7 @@ class ListenWriterSubscriber(ConsumerProducerMixin):
             if 'additional_info' not in listen['track_metadata']:
                 listen['track_metadata']['additional_info'] = {}
 
-            data = {
-                'artist': listen['track_metadata']['artist_name'],
-                'title': listen['track_metadata']['track_name'],
-                'release': listen['track_metadata'].get('release_name'),
-            }
-            track_number = listen['track_metadata']['additional_info'].get('track_number')
-            if track_number:
-                data['track_number'] = str(track_number)
-
-            duration = listen['track_metadata']['additional_info'].get('duration')
-            if duration:
-                data['duration'] = duration * 1000  # convert into ms
-            else:  # try duration_ms field next
-                duration_ms = listen['track_metadata']['additional_info'].get('duration_ms')
-                if duration_ms:
-                    data['duration'] = duration_ms
-
-            msb_listens.append(data)
+            msb_listens.append(messybrainz.get_submission_from_track_metadata(listen['track_metadata']))
 
         msb_responses = messybrainz.submit_listens_and_sing_me_a_sweet_song(msb_listens)
 
