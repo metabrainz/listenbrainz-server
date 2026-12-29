@@ -93,7 +93,7 @@ export default function FlairsSettings() {
       globalContext.flair = newFlair;
       queryClient.invalidateQueries({ queryKey: ["flair"] });
     },
-    [APIService, currentUser?.auth_token, globalContext, queryClient]
+    [APIService, currentUser?.auth_token, globalContext]
   );
 
   const { triggerAutoSave } = useAutoSave({
