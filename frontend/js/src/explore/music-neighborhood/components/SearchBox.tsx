@@ -65,7 +65,7 @@ function SearchBox({
       800,
       { leading: false, trailing: true }
     );
-  }, []);
+  }, [APIService]);
 
   // Handle button click on an artist in the dropdown list
   const handleButtonClick = (artistId: string) => {

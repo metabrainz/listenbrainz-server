@@ -622,7 +622,7 @@ export default function ArtCreator() {
         { toastId: "copy-svg-error" }
       );
     }
-  }, [previewSVGRef, style, fontFamily]);
+  }, [previewSVGRef]);
 
   const onClickCopyURL = useCallback(async () => {
     if (!previewUrl) {

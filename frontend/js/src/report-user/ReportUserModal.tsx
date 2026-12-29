@@ -37,7 +37,7 @@ export default NiceModal.create((props: ReportUserModalProps) => {
       onSubmit(optionalReasonTrimmed);
       modal.hide();
     },
-    [currentUser?.auth_token, onSubmit, optionalReason]
+    [currentUser?.auth_token, modal, onSubmit, optionalReason]
   );
 
   return (

@@ -203,7 +203,7 @@ export default function LFMMusicServicePermissions({
         );
       }
     },
-    [auth_token, canImportFeedback]
+    [APIService, auth_token, canImportFeedback, serviceDisplayName, serviceName]
   );
 
   return (

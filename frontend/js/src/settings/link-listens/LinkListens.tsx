@@ -313,7 +313,7 @@ export default function LinkListensPage() {
       ...x.map((y) => unlinkedListenDataToListen(y, user)),
     ]);
     setAmbientQueue(unlinkedDataAsListen);
-  }, [removeTrackFromAmbientQueue, itemsOnThisPage, user]);
+  }, [setAmbientQueue, itemsOnThisPage, user]);
 
   return (
     <>

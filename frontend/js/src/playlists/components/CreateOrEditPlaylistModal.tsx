@@ -107,7 +107,7 @@ export default NiceModal.create((props: CreateOrEditPlaylistModalProps) => {
     return () => {
       cancelled = true;
     };
-  }, [currentUser?.name, currentUser?.auth_token]);
+  }, [APIService, currentUser?.name, currentUser?.auth_token]);
 
   const createPlaylist = React.useCallback(async (): Promise<
     JSPFPlaylist | undefined
