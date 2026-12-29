@@ -754,10 +754,10 @@ def _cover_art_yim_overview(user_name, stats, year, options, styles):
 @art_api_bp.get("/year-in-music/<int:year>/<mb_username:user_name>")
 @crossdomain
 @ratelimit()
-def cover_art_yim(user_name, year: int = 2025):
+def cover_art_yim(user_name, year: int | None = None):
     """ Create shareable SVG images using Year In Music stats
     
-    :param year: The selected year for which to create the Year In Music cover art.
+    :param year: The year for the cover art. Defaults to the latest published Year in Music report.
     :type year: ``int``
     :param user_name: The name of the user for whom to create the cover art.
     :type user_name: ``str``
@@ -780,6 +780,9 @@ def cover_art_yim(user_name, year: int = 2025):
     :statuscode 400: Invalid JSON or invalid options in JSON passed. See error message for details.
     :resheader Content-Type: *image/svg+xml*
     """
+    if year is None:
+        year = db_yim.get_max_year()
+
     user = db_user.get_by_mb_id(db_conn, user_name)
     if user is None:
         raise APIBadRequest(f"User {user_name} not found")

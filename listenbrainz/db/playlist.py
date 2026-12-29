@@ -12,7 +12,7 @@ from listenbrainz.db import user as db_user
 from listenbrainz.db.exceptions import InvalidUser
 from listenbrainz.db.model.playlist import Playlist
 from listenbrainz.db.recording import load_recordings_from_mbids_with_redirects
-from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
+from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, get_max_year
 
 TROI_BOT_USER_ID = 12939
 TROI_BOT_DEBUG_USER_ID = 19055
@@ -30,20 +30,17 @@ SEARCH_PLAYLIST_SORTS = {
 MAX_PLAYLIST_TAG_LENGTH = 40
 MAX_TAGS_PER_PLAYLIST = 50
 
-# These are the recommendation troi patches that we showcase on the recommendations page for each user
-RECOMMENDATION_PATCHES = (
-    'daily-jams',
-    'weekly-jams',
-    'weekly-exploration',
-    *(
+
+def get_recommendation_patches():
+    """Troi patches shown on the recommendations page, including published Year in Music playlists."""
+    return ('daily-jams', 'weekly-jams', 'weekly-exploration') + tuple(
         patch
-        for year in range(MAX_YEAR_IN_MUSIC_YEAR, LAST_FM_FOUNDING_YEAR - 1, -1)
+        for year in range(get_max_year(), LAST_FM_FOUNDING_YEAR - 1, -1)
         for patch in (
             f'top-discoveries-of-{year}',
             f'top-missed-recordings-of-{year}',
         )
-    ),
-)
+    )
 
 
 def get_by_mbid(db_conn, playlist_id: str, load_recordings: bool = True) -> Optional[model_playlist.Playlist]:
@@ -202,7 +199,11 @@ def get_recommendation_playlists_for_user(db_conn, user_id: int):
 
     """
 
-    params = {"creator_id": (LISTENBRAINZ_USER_ID, TROI_BOT_USER_ID), "created_for_id": user_id, "patches": RECOMMENDATION_PATCHES}
+    params = {
+        "creator_id": (LISTENBRAINZ_USER_ID, TROI_BOT_USER_ID),
+        "created_for_id": user_id,
+        "patches": get_recommendation_patches(),
+    }
     query = text(f"""
            SELECT pl.id
                 , pl.mbid

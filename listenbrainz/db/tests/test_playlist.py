@@ -418,9 +418,10 @@ class PlaylistTestCase(IntegrationTestCase):
             self.db_conn, self.user_1['id']
         )
         self.assertEqual(len(playlists), 1)
-        playlists = db_playlist.get_recommendation_playlists_for_user(
-            self.db_conn, self.user_1['id']
-        )
+        with self.app.app_context():
+            playlists = db_playlist.get_recommendation_playlists_for_user(
+                self.db_conn, self.user_1['id']
+            )
         self.assertEqual(len(playlists), 1)
 
         db_user.delete(self.db_conn, self.user_1['id'])
@@ -436,9 +437,10 @@ class PlaylistTestCase(IntegrationTestCase):
             self.db_conn, self.user_1['id']
         )
         self.assertEqual(len(playlists), 0)
-        playlists = db_playlist.get_recommendation_playlists_for_user(
-            self.db_conn, self.user_1['id']
-        )
+        with self.app.app_context():
+            playlists = db_playlist.get_recommendation_playlists_for_user(
+                self.db_conn, self.user_1['id']
+            )
         self.assertEqual(len(playlists), 0)
 
         updated_playlist = db_playlist.get_by_mbid(

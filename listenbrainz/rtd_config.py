@@ -41,6 +41,7 @@ LASTFM_API_KEY = "USE_LASTFM_API_KEY"
 STATS_ENTITY_LIMIT = 100 # the number of entities to calculate at max with BQ
 STATS_CALCULATION_LOGIN_TIME = 30 # users must have logged in to LB in the past 30 days for stats to be calculated
 STATS_CALCULATION_INTERVAL = 7 # stats are calculated every 7 days
+MAX_YEAR_IN_MUSIC_YEAR = 2025
 
 
 # Max time in seconds after which the playing_now stream will expire.
