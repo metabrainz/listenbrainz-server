@@ -152,5 +152,23 @@ RECORDING_METADATA = ListenAggregate(
     """,
 )
 
-LISTEN_AGGREGATES = (USER_INGESTIONS, HOURLY_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
+# As in Spark, each genre of a recording in recording_genre_cache counts the recording's listens. Listens to
+# recordings without a genre are left out.
+HOURLY_GENRE_COUNTS = ListenAggregate(
+    name="user_genre_stats_hourly",
+    columns="user_id UInt32, day Date, hour UInt8, genre LowCardinality(String), listen_count Int64",
+    engine="SummingMergeTree PARTITION BY toYear(day) ORDER BY (user_id, day, hour, genre)",
+    select="""
+        SELECT user_id, toDate(listened_at, 'UTC') AS day, toHour(listened_at, 'UTC') AS hour, genre,
+               sum(delta) AS listen_count
+          FROM {source} AS listens
+         INNER JOIN (
+            SELECT recording_mbid, genre FROM recording_genre_cache
+             WHERE recording_mbid IN (SELECT recording_mbid FROM {source})
+         ) AS genres ON listens.recording_mbid = genres.recording_mbid
+         GROUP BY user_id, day, hour, genre
+    """,
+)
+
+LISTEN_AGGREGATES = (USER_INGESTIONS, HOURLY_COUNTS, HOURLY_GENRE_COUNTS, DAILY_ARTIST_COUNTS, ARTIST_METADATA,
                      DAILY_RELEASE_GROUP_COUNTS, RELEASE_GROUP_METADATA, DAILY_RECORDING_COUNTS, RECORDING_METADATA)

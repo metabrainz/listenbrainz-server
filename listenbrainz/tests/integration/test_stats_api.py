@@ -414,7 +414,7 @@ class StatsAPITestCase(IntegrationTestCase):
 
     def test_activity_source(self):
         for activity in ("daily_activity", "listening_activity", "artist_map", "era_activity",
-                         "artist_evolution_activity"):
+                         "artist_evolution_activity", "genre_activity"):
             with self.subTest(activity=activity):
                 stat = self.non_entity_endpoints[activity]
                 url = self.custom_url_for(stat["endpoint"], user_name=self.user["musicbrainz_id"])

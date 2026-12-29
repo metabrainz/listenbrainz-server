@@ -717,6 +717,7 @@ def get_genre_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "genre_activity": genre_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,

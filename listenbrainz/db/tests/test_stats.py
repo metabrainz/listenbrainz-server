@@ -5,6 +5,7 @@ from data.model.user_artist_evolution_activity import ArtistEvolutionActivityRec
 from data.model.user_daily_activity import DailyActivityRecord
 from data.model.user_entity import EntityRecord
 from data.model.user_era_activity import EraActivityRecord
+from data.model.user_genre_activity import GenreActivityRecord
 from data.model.user_listening_activity import ListeningActivityRecord
 from listenbrainz.db.testing import DatabaseTestCase
 from listenbrainz.db.tests.utils import insert_test_stats, delete_all_couch_databases
@@ -94,6 +95,7 @@ class StatsDatabaseTestCase(DatabaseTestCase):
                                     ("listening_activity", ListeningActivityRecord),
                                     ("artist_map", UserArtistMapRecord), ("era_activity", EraActivityRecord),
                                     ("artist_evolution_activity", ArtistEvolutionActivityRecord),
+                                    ("genre_activity", GenreActivityRecord),
                                     ("artists", EntityRecord),
                                     ("release_groups", EntityRecord), ("recordings", EntityRecord)):
                 with self.subTest(activity=activity):

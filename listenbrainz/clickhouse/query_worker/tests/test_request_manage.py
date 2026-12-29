@@ -47,4 +47,5 @@ class ClickHouseRequestManageTestCase(ServerTestCase):
             ("clickhouse.listening_activity", refresh),
             ("clickhouse.era_activity", refresh),
             ("clickhouse.artist_evolution_activity", refresh),
+            ("clickhouse.genre_activity", refresh),
         ])
