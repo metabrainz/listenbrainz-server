@@ -17,7 +17,7 @@ from clickhouse_connect.driver.external import ExternalData
 from listenbrainz.clickhouse.ingestion import changes, storage
 from listenbrainz.clickhouse.query_worker.listens.aggregate_tables import (
     ARTIST_METADATA, DAILY_ARTIST_COUNTS, DAILY_RECORDING_COUNTS, DAILY_RELEASE_GROUP_COUNTS, HOURLY_COUNTS,
-    HOURLY_GENRE_COUNTS, RECORDING_METADATA, RELEASE_GROUP_METADATA, USER_INGESTIONS,
+    HOURLY_GENRE_COUNTS, INGESTION_DETAILS, RECORDING_METADATA, RELEASE_GROUP_METADATA, USER_INGESTIONS,
 )
 from listenbrainz.clickhouse.query_worker.client import ClickHouseConnection
 from listenbrainz.clickhouse.query_worker.listens.import_state import (
@@ -199,19 +199,25 @@ def _recompute(client, where, parameters=None, external_data=None, fresh=False, 
 
 def _recount_days(client, since):
     """Recompute and announce the user days with events stored since ``since``."""
+    # Capture the original creation times before reading the rest of each day. Old plays on a
+    # newly touched day need not force a full popularity recount for the user.
     days = client.query(f"""
-        SELECT DISTINCT user_id, day FROM {changes.EVENTS}
-         WHERE inserted_at >= fromUnixTimestamp({{since:Int64}}) ORDER BY user_id, day
+        SELECT user_id, day, min(toUnixTimestamp64Micro(created)), max(deleted) FROM {changes.EVENTS}
+         WHERE inserted_at >= fromUnixTimestamp({{since:Int64}}) GROUP BY user_id, day ORDER BY user_id, day
     """, parameters={"since": max(since, 0)}).result_rows
     if not days:
         return
-    data = "".join(f"{user}\t{day.isoformat()}\n" for user, day in days).encode()
+    data = "".join(f"{user}\t{day.isoformat()}\n" for user, day, _, _ in days).encode()
 
     def touched():
         return ExternalData(file_name="touched", data=data, fmt="TabSeparated", structure="user_id UInt32, day Date")
 
     _recompute(client, TOUCHED, external_data=touched)
-    changes.notify(client, TOUCHED, external_data=touched())
+    details = "".join(f"{user}\t{day.isoformat()}\t{earliest}\t{deleted}\n"
+                      for user, day, earliest, deleted in days).encode()
+    changes.notify_days(client, ExternalData(file_name="touched", data=details, fmt="TabSeparated",
+                                            structure="user_id UInt32, day Date, earliest_created_us Int64, "
+                                                      "force_recount UInt8"))
 
 
 def _apply_history_cutoffs(client):
@@ -224,7 +230,7 @@ def _apply_history_cutoffs(client):
         _recompute(client, "user_id = {user:UInt32}", parameters={"user": user})
         # Keep the cutoff pending until notification succeeds, even if the user never listens again.
         # The single query worker cannot consume the notification during maintenance.
-        changes.notify(client, "user_id = {user:UInt32}", parameters={"user": user})
+        changes.notify_history(client, user)
         # A newer cutoff stored meanwhile keeps the user hidden until the next run applies it.
         client.insert(HISTORY_APPLIED, [(user, cutoff)], column_names=["user_id", "cutoff"],
                       settings={"async_insert": 0})
@@ -354,13 +360,26 @@ def _add_genre_counts(client):
     _create_counts(client, GENRE_COUNTS)
 
 
+def ensure_ingestion_details(client):
+    """Upgrade existing notification tables without rebuilding the live stats or losing pending days."""
+    if client.command("""
+        SELECT count() > 0 AND countIf(name IN ('earliest_created_us', 'force_recount')) < 2
+          FROM system.columns
+         WHERE database = currentDatabase() AND table = 'user_listen_ingestions_live'
+    """):
+        columns = ", ".join(f"ADD COLUMN IF NOT EXISTS {column}" for column in INGESTION_DETAILS)
+        client.command(f"ALTER TABLE user_listen_ingestions_live {columns}")
+
+
 def ensure_stats(client):
     """Install or upgrade the live stats tables."""
     client.command(CREATE_IMPORT_STATE)
     if get_import_state(client, SCHEMA_VERSION) >= CURRENT_VERSION:
+        ensure_ingestion_details(client)
         _add_genre_counts(client)
         return
     _initialize_stats(client)
+    ensure_ingestion_details(client)
     # The installation counted the genres of every stored listen, unless the genre cache was still empty, as
     # before the first metadata cache update.
     set_import_state(client, GENRE_COUNTS_BACKFILLED, int(_has_genres(client)))

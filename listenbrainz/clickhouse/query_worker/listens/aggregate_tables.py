@@ -30,10 +30,15 @@ HOURLY_COUNTS = ListenAggregate(
 
 # Group changes by ingestion epoch so a stats run can find changes since publication,
 # even for an old listen or a deletion of a user's final listen. The maintenance job
-# writes its rows (ingestion.changes.notify).
+# writes its rows. Old notifications and history deletions always require a recount.
+INGESTION_DETAILS = (
+    "earliest_created_us SimpleAggregateFunction(min, Int64) DEFAULT -9223372036854775808",
+    "force_recount SimpleAggregateFunction(max, UInt8) DEFAULT 1",
+)
 USER_INGESTIONS = ListenAggregate(
     name="user_listen_ingestions",
-    columns="epoch UInt64, day Date, user_id UInt32, last_created SimpleAggregateFunction(max, DateTime64(3))",
+    columns="epoch UInt64, day Date, user_id UInt32, last_created SimpleAggregateFunction(max, DateTime64(3)), "
+            + ", ".join(INGESTION_DETAILS),
     engine="AggregatingMergeTree ORDER BY (epoch, day, user_id)",
 )
 

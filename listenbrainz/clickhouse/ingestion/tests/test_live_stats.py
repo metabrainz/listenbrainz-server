@@ -130,6 +130,40 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
         self.assertEqual(self.stored_totals(), dict.fromkeys(stats.COUNTS, 0))
         self.assertEqual(self.totals(), dict.fromkeys(COUNTS, 0))
 
+    def test_notifications_classify_only_new_arrivals_on_a_day(self):
+        self.insert_listens([self.row])
+        self.age_events()
+        set_import_state(self.client, STATS_EPOCH, 1)
+        first = dict(self.row, created_us=self.row["created_us"] + 1, recording_msid=str(uuid4()))
+        second = dict(first, created_us=first["created_us"] + 1, recording_msid=str(uuid4()))
+        self.insert_listens([second, first])
+
+        def notification():
+            return self.client.query("""
+                SELECT earliest_created_us, force_recount FROM user_listen_ingestions_live FINAL
+                 WHERE epoch = 1
+            """).result_rows
+
+        self.assertEqual(notification(), [(first["created_us"], 0)])
+        self.age_events()
+        self.insert_deletions([dict(second, kind="delete")])
+        self.assertEqual(notification(), [(first["created_us"], 1)])
+
+        self.age_events()
+        set_import_state(self.client, STATS_EPOCH, 2)
+        self.insert_deletions([dict(second, kind="delete_history")])
+        self.assertEqual(self.client.query("SELECT force_recount FROM user_listen_ingestions_live FINAL "
+                                           "WHERE epoch = 2").result_rows, [(1,)])
+
+    def test_upgrading_notifications_preserves_older_days_for_recount(self):
+        self.client.command("ALTER TABLE user_listen_ingestions_live DROP COLUMN earliest_created_us, "
+                            "DROP COLUMN force_recount")
+        self.client.command("INSERT INTO user_listen_ingestions_live (epoch, user_id, day) VALUES (1, 18, '2025-01-01')")
+        stats.ensure_stats(self.client)
+        self.assertEqual(self.client.query("""
+            SELECT epoch, user_id, earliest_created_us, force_recount FROM user_listen_ingestions_live FINAL
+        """).result_rows, [(1, 18, changes.NO_CUTOFF, 1)])
+
     def test_history_notification_is_retried_without_new_listens(self):
         activity = functions["clickhouse.daily_activity"]
         self.insert_listens([self.row])
