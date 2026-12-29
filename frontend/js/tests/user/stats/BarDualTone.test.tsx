@@ -116,7 +116,10 @@ describe("BarDualTone", () => {
         lastRangePeriod={{}}
         data={ListeningActivityDataAllTime}
         range="all_time"
-        getYearLink={(year) => `/user/foobar/?year=${year}`}
+        getYearLink={(year) => ({
+          to: `/user/foobar/?year=${year}`,
+          label: `View ${year}`,
+        })}
       />
     );
 
@@ -155,7 +158,10 @@ describe("BarDualTone", () => {
         data={ListeningActivityDataYear}
         range="year"
         showLegend
-        getYearLink={(year) => `/user/foobar/?year=${year}`}
+        getYearLink={(year) => ({
+          to: `/user/foobar/?year=${year}`,
+          label: `View ${year}`,
+        })}
       />
     );
 

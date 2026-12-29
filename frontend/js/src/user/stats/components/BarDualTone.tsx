@@ -12,6 +12,11 @@ import { BasicTooltip } from "@nivo/tooltip";
 import { COLOR_LB_BLUE, COLOR_LB_ORANGE } from "../../../utils/constants";
 import { useNivoTheme } from "../../../utils/nivoTheme";
 
+export type YearLink = {
+  to: string;
+  label: string;
+};
+
 export type BarDualToneProps = {
   data: UserListeningActivityData;
   range: UserStatsAPIRange;
@@ -24,7 +29,7 @@ export type BarDualToneProps = {
     end?: number;
   };
   showLegend?: boolean;
-  getYearLink?: (year: number) => string;
+  getYearLink?: (year: number) => YearLink;
 };
 
 const YearLinkContext = React.createContext<BarDualToneProps["getYearLink"]>(
@@ -38,12 +43,14 @@ function LinkedYearBar(props: BarItemProps<UserListeningActivityDatum>) {
   if (!getYearLink || value == null || value <= 0) {
     return <BarItem {...props} />;
   }
+  const link = getYearLink(Number(indexValue));
 
   return (
     <Link
-      to={getYearLink(Number(indexValue))}
+      to={link.to}
+      className="year-bar-link"
       style={{ cursor: "pointer" }}
-      aria-label={`View ${indexValue} listening activity`}
+      aria-label={link.label}
     >
       <BarItem {...props} />
     </Link>

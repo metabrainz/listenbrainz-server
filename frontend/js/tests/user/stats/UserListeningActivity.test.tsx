@@ -210,7 +210,9 @@ describe.each([
     expect(screen.getByText("3,580")).toBeInTheDocument();
     expect(screen.getByText("597")).toBeInTheDocument();
     expect(
-      screen.queryByRole("link", { name: /view .* listening activity/i })
+      screen.queryByRole("link", {
+        name: /view (\d+ monthly stats|listens up to the end of \d+)/i,
+      })
     ).not.toBeInTheDocument();
   });
 
@@ -242,7 +244,9 @@ describe.each([
     expect(screen.getByText("1,282")).toBeInTheDocument();
     if (!props.user) {
       expect(
-        screen.queryByRole("link", { name: /view .* listening activity/i })
+        screen.queryByRole("link", {
+          name: /view (\d+ monthly stats|listens up to the end of \d+)/i,
+        })
       ).not.toBeInTheDocument();
     }
   });
@@ -282,10 +286,22 @@ describe("all-time user listening activity links", () => {
   });
 
   it.each([
-    [currentYear, `${userPath}stats/?range=this_year`],
-    [currentYear - 1, `${userPath}stats/?range=year`],
-    [2020, `${userPath}?max_ts=1609459200`],
-  ])("opens the destination for %i", async (year, destination) => {
+    [
+      currentYear,
+      `${userPath}stats/?range=this_year`,
+      `View ${currentYear} monthly stats`,
+    ],
+    [
+      currentYear - 1,
+      `${userPath}stats/?range=year`,
+      `View ${currentYear - 1} monthly stats`,
+    ],
+    [
+      2020,
+      `${userPath}?max_ts=1609459200`,
+      "View listens up to the end of 2020",
+    ],
+  ])("opens the destination for %i", async (year, destination, label) => {
     const { payload } = userListeningActivityResponseAllTime;
     const recentYears = [currentYear - 1, currentYear].map((recentYear) => ({
       from_ts: Date.UTC(recentYear, 0, 1) / 1000,
@@ -313,15 +329,14 @@ describe("all-time user listening activity links", () => {
       false
     );
 
-    const link = await screen.findByRole("link", {
-      name: `View ${year} listening activity`,
-    });
+    const link = await screen.findByRole("link", { name: label });
     expect(link).toHaveAttribute("href", destination);
+    expect(link).toHaveClass("year-bar-link");
     expect(link).toHaveStyle({ cursor: "pointer" });
     link.focus();
     expect(link).toHaveFocus();
     expect(
-      screen.queryByRole("link", { name: "View 2019 listening activity" })
+      screen.queryByRole("link", { name: "View listens up to the end of 2019" })
     ).not.toBeInTheDocument();
     await userEvent.click(link);
     expect(screen.getByLabelText("Current location")).toHaveTextContent(

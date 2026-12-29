@@ -48,14 +48,23 @@ export default function UserListeningActivity(
     return (year: number) => {
       const currentYear = new Date().getUTCFullYear();
       if (year === currentYear) {
-        return `${userPath}stats/?range=this_year`;
+        return {
+          to: `${userPath}stats/?range=this_year`,
+          label: `View ${year} monthly stats`,
+        };
       }
       if (year === currentYear - 1) {
-        return `${userPath}stats/?range=year`;
+        return {
+          to: `${userPath}stats/?range=year`,
+          label: `View ${year} monthly stats`,
+        };
       }
 
       const nextYearStart = Date.UTC(year + 1, 0, 1) / 1000;
-      return `${userPath}?max_ts=${nextYearStart}`;
+      return {
+        to: `${userPath}?max_ts=${nextYearStart}`,
+        label: `View listens up to the end of ${year}`,
+      };
     };
   }, [username]);
 
