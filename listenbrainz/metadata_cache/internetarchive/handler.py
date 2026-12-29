@@ -246,8 +246,8 @@ def select_artwork(image_files):
     preferred = next(
         (
             f for f in image_files
-            if f.get("source", "").lower() == "original"
-            and f.get("format", "").lower() in {"jpeg", "jpg"}
+            if (f.get("source") or "").lower() == "original"
+            and (f.get("format") or "").lower() in {"jpeg", "jpg"}
         ),
         None
     )
@@ -256,7 +256,7 @@ def select_artwork(image_files):
         preferred = next(
             (
                 f for f in image_files
-                if f.get("source", "").lower() == "original"
+                if (f.get("source") or "").lower() == "original"
             ),
             None
         )
@@ -265,7 +265,7 @@ def select_artwork(image_files):
         preferred = next(
             (
                 f for f in image_files
-                if not f.get("source")
+                if not (f.get("source") or "")
             ),
             None
         )
