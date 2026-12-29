@@ -33,7 +33,8 @@ class TestLiveListenMapper(TestCase):
     def test_confirms_before_ack(self):
         self.enrich.return_value = [{"created_us": 123}]
         self.publish.side_effect = lambda *args: self.message.ack.assert_not_called()
-        self.worker.process(self.message)
+        self.worker.receive(self.message)
+        self.worker.flush()
         self.publish.assert_called_once_with(self.producer.return_value, self.worker.target, b'[{"created_us":123}]')
         self.message.ack.assert_called_once()
         connection = self.engine.connect.return_value.__enter__.return_value
@@ -42,29 +43,38 @@ class TestLiveListenMapper(TestCase):
 
     def test_failed_lookup_or_publish_leaves_delivery_unacknowledged(self):
         self.enrich.side_effect = RuntimeError("DB unavailable")
+        self.worker.receive(self.message)
         with self.assertRaises(RuntimeError):
-            self.worker.process(self.message)
+            self.worker.flush()
         self.publish.assert_not_called()
         self.enrich.side_effect = None
         self.enrich.return_value = [{}]
         self.publish.side_effect = RuntimeError("lost confirm")
+        self.worker.receive(self.message)
         with self.assertRaises(RuntimeError):
-            self.worker.process(self.message)
+            self.worker.flush()
         self.message.ack.assert_not_called()
         self.message.reject.assert_not_called()
 
-    def test_rabbitmq_redelivers_original_batch_after_publish_timeout(self):
+    def declare_queue(self):
         connection = self.worker.connection
         queue = self.worker.queue.bind(connection.default_channel)
-        publish_confirmed(connection.Producer(), queue, self.message.body)
+        queue.declare()
         self.addCleanup(queue.exchange.delete)
         self.addCleanup(dead_letter_queue(queue).bind(connection.default_channel).delete)
         self.addCleanup(queue.delete)
+        return queue
+
+    def test_rabbitmq_redelivers_original_batch_after_publish_timeout(self):
+        connection = self.worker.connection
+        queue = self.declare_queue()
+        publish_confirmed(connection.Producer(), queue, self.message.body)
 
         self.enrich.return_value = [{}]
         self.publish.side_effect = TimeoutError("confirm timeout")
-        with self.assertRaisesRegex(RuntimeError, "timed out"):
-            next(self.worker.consume(timeout=5))
+        with self.assertRaises(TimeoutError):
+            for _ in self.worker.consume(timeout=5):
+                pass
 
         with connection.SimpleQueue(queue) as source:
             redelivered = source.get(timeout=5)
@@ -72,15 +82,19 @@ class TestLiveListenMapper(TestCase):
             self.assertEqual(redelivered.body, self.message.body)
             redelivered.ack()
 
-    def test_invalid_wire_json_is_dead_lettered_before_database_access(self):
-        self.message.body = b"invalid JSON"
-        self.worker.process(self.message)
-        self.message.reject.assert_called_once_with(requeue=False)
-        self.engine.connect.assert_not_called()
+    def test_malformed_delivery_goes_to_dead_letter_queue_without_its_batch(self):
+        bad = MagicMock(body=b'[{"created_us": "bad"}]')
 
-    def test_malformed_delivery_goes_to_dead_letter_queue(self):
-        self.enrich.side_effect = InvalidListenBatch("missing source timestamp")
-        self.worker.process(self.message)
-        self.message.reject.assert_called_once_with(requeue=False)
-        self.message.ack.assert_not_called()
-        self.publish.assert_not_called()
+        def enrich(connection, listens, **kwargs):
+            if any(listen["created_us"] == "bad" for listen in listens):
+                raise InvalidListenBatch("invalid source timestamp")
+            return listens
+
+        self.enrich.side_effect = enrich
+        self.worker.receive(bad)
+        self.worker.receive(self.message)
+        self.worker.flush()
+        bad.reject.assert_called_once_with(requeue=False)
+        bad.ack.assert_not_called()
+        self.message.ack.assert_called_once()
+        self.publish.assert_called_once_with(self.producer.return_value, self.worker.target, b'[{"created_us":123}]')

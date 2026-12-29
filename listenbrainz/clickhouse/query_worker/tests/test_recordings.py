@@ -114,11 +114,12 @@ class RecordingsTestCase(ActivityTestCase):
         self.assertIsNone(couchdb.fetch_exact_data(self.database_for(january), "2"))
         self.assertIsNone(couchdb.fetch_exact_data(self.database_for(all_time), "2")["data"][0]["release_name"])
 
-        # The user corrects a listen by deleting it and submitting it again.
+        # The user corrects a listen by deleting it and submitting it again. ClickHouse 26.3 reads an
+        # unqualified column in WHERE as its REPLACE expression.
         self.client.command("""
             INSERT INTO listens SELECT * REPLACE (created + INTERVAL 1 DAY AS created, 'Fixed' AS recording_name,
                                                   0 AS stored)
-              FROM listens WHERE recording_name = 'SONG'
+              FROM listens WHERE listens.recording_name = 'SONG'
         """)
         self.delete_listens("recording_name = 'SONG'")
         self.delete_listens("recording_name = 'Fixed'")

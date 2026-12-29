@@ -147,6 +147,8 @@ class LiveListenStatsTest(LiveStatsTestMixin, IngestionTestCase):
             (group, "Canonical album", "Canonical artist", [artist], [("Canonical artist", "", artist)], 12345, reissue)
         ], column_names=["release_group_mbid", "title", "artist_credit_name", "artist_credit_mbids", "artists",
                          "caa_id", "caa_release_mbid"])
+        # Maintenance rebuilds the lookup after the caches change.
+        stats.maintain(self.client)
         self.assertEqual(self.client.command("SELECT count() FROM release_group_lookup_live"), 2)
         first = dict(self.row, artist_credit_mbids=[str(artist)], release_mbid=str(edition))
         second = dict(first, event_id=72, recording_msid=str(uuid4()), release_mbid=str(reissue))

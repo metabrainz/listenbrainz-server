@@ -6,15 +6,19 @@ from listenbrainz.clickhouse.query_worker.top_entities import ranked_entities, r
 LABELS = """
     SELECT artist_id, toNullable(min(display_name)) AS artist_name, min(artist_mbid) AS mbid
       FROM {artist_metadata:Identifier}
-     WHERE artist_id IN (SELECT artist_id FROM ranked WHERE position <= 1000)
+     WHERE artist_id IN (SELECT artist_id FROM entity_counts)
      GROUP BY artist_id
 """
 
 
+FIELDS = "artist_name, nullIf(mbid, '') AS result_mbid"
+# The artist map shares these, so that it covers the same top artists.
+TIE_BREAKERS = "artist_name DESC, result_mbid DESC NULLS LAST"
+
+
 def _artist_rows(client, users, start, end):
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
-                                            "artist_name, nullIf(mbid, '') AS result_mbid",
-                                            "artist_name DESC, result_mbid DESC NULLS LAST", LABELS):
+                                            FIELDS, TIE_BREAKERS, LABELS):
         data = []
         invalid = 0
         for _, listens, total, name, mbid in records:

@@ -8,7 +8,7 @@ LABELS = """
            any(artist_mbids) AS mbids, any(artists) AS credits, any(caa_id) AS cover_id,
            any(caa_release_mbid) AS cover_mbid
       FROM {release_group_metadata:Identifier}
-     WHERE release_group_id IN (SELECT release_group_id FROM ranked WHERE position <= 1000)
+     WHERE release_group_id IN (SELECT release_group_id FROM entity_counts)
      GROUP BY release_group_id
 """
 

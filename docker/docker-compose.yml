@@ -47,7 +47,7 @@ services:
       - "127.0.0.1:25672:15672"
 
   clickhouse:
-    image: clickhouse/clickhouse-server:25.3
+    image: clickhouse/clickhouse-server:26.3
     environment:
       CLICKHOUSE_USER: listenbrainz
       CLICKHOUSE_PASSWORD: listenbrainz
