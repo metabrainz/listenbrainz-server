@@ -37,7 +37,7 @@ RECORDING_ROWS = f"""
 """
 
 
-def _recording_rows(client, users, start, end):
+def _recording_rows(client, users, start, end, stats_range):
     for user_id, records in query_entity_batches(client, users, start, end, RECORDING_COUNTS, RECORDING_ROWS):
         data = []
         invalid = 0

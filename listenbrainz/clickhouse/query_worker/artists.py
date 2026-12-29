@@ -16,7 +16,7 @@ FIELDS = "artist_name, nullIf(mbid, '') AS result_mbid"
 TIE_BREAKERS = "artist_name DESC, result_mbid DESC NULLS LAST"
 
 
-def _artist_rows(client, users, start, end):
+def _artist_rows(client, users, start, end, stats_range):
     for user_id, records in ranked_entities(client, DAILY_ARTIST_COUNTS, users, start, end, "artist_id",
                                             FIELDS, TIE_BREAKERS, LABELS):
         data = []
