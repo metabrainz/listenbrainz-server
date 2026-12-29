@@ -48,13 +48,14 @@ class ClickHouseResultConsumerTestCase(ServerTestCase):
         self.result_queue.delete()
         queues.CLICKHOUSE_RESULT_EXCHANGE(self.connection.default_channel).delete()
 
-    def publish_result(self, message: dict):
+    def publish_result(self, message: dict, compression=None):
         """Publish a result to the reader's exchange."""
         self.connection.Producer().publish(
             exchange=queues.CLICKHOUSE_RESULT_EXCHANGE,
             routing_key="",
             body=orjson.dumps(message),
             delivery_mode=PERSISTENT_DELIVERY_MODE,
+            compression=compression,
         )
 
     def queued_result_count(self) -> int:

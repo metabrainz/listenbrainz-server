@@ -8,7 +8,7 @@ interact.
 .. image:: ../images/request_consumer.png
   :alt: Lifecycle of a Stat
 
-The ListenBrainz webserver and Spark cluster are completely seperate entities,
+The ListenBrainz webserver and Spark cluster are completely separate entities,
 only connected by RabbitMQ. This document explains how they interact with each
 other, taking the example of a stat.
 

@@ -2,6 +2,7 @@ import errno
 import os
 import socket
 from datetime import datetime, timezone
+from time import monotonic
 
 
 def create_path(path):
@@ -52,3 +53,33 @@ def get_fallback_connection_name():
     if client_name is None:
         client_name = socket.gethostname()
     return client_name
+
+
+class ProgressLog:
+    """Count work and log one summary line per interval.
+
+    Idle intervals are logged too, so a quiet log means the service is stuck
+    rather than merely idle. Call maybe_log from the service's main loop.
+    """
+
+    def __init__(self, logger, name, fields, interval=60):
+        self.logger = logger
+        self.name = name
+        self.fields = fields
+        self.interval = interval
+        self.started = monotonic()
+        self.counts = dict.fromkeys(fields, 0)
+
+    def add(self, **counts):
+        for field, count in counts.items():
+            self.counts[field] += count
+
+    def maybe_log(self):
+        now = monotonic()
+        elapsed = now - self.started
+        if elapsed < self.interval:
+            return
+        summary = ", ".join(f"{field}={self.counts[field]}" for field in self.fields)
+        self.logger.info("%s in the last %ds: %s", self.name, round(elapsed), summary)
+        self.started = now
+        self.counts = dict.fromkeys(self.fields, 0)

@@ -16,16 +16,13 @@ Each document contains the total number of distinct groups in the range
 and up to 1,000 groups ordered by listen count. Ties use descending title,
 group MBID, artist name and artist MBIDs.
 
-Building the daily counts
--------------------------
+Daily counts
+------------
 
-On an existing installation, queue ``python manage.py clickhouse update_metadata_cache``
-before ``python manage.py clickhouse init_schema`` to backfill mapped groups.
-The build takes a snapshot of the release-to-group mapping and group metadata.
-With empty caches, listens use their submitted metadata. A full listen import
-rebuilds the daily counts with the latest caches.
-
-``user_release_group_stats_daily`` stores signed counts by user, UTC day and
-group key. ``release_group_metadata`` stores the display fields for each key.
-Incremental imports, corrections and deletions use the mapping from the same
-build, so a later cache refresh cannot move a deletion to a different group.
+``user_release_group_stats_daily_live`` stores counts by user, UTC day and
+group key. ``release_group_metadata_live`` stores the display fields for each
+key. Each recount resolves groups with the release and group caches at that
+time; with empty caches, listens use their submitted metadata. Queue
+``python manage.py clickhouse update_metadata_cache`` before the first
+maintenance run. Days counted before a later cache update keep their earlier
+groups until they change again.

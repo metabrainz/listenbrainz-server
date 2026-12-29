@@ -99,14 +99,14 @@
   .empty-text {
     text-align: center;
     margin: 4px 0px 0px;
-    color: $asphalt;
+    color: var(--lb-text);
   }
 
   .empty-action {
     margin-top: 12px;
     padding: 0px 8em;
     text-align: center;
-    color: $asphalt;
+    color: var(--lb-text);
   }
 
   @media (max-width: map.get($grid-breakpoints, "sm")) {

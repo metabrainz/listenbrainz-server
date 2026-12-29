@@ -1,15 +1,16 @@
 ClickHouse architecture
 =======================
 
-ListenBrainz imports listen dumps into ClickHouse and uses materialized
-aggregates to compute stats. The management commands queue jobs in PostgreSQL.
-The ClickHouse query worker claims import and stats jobs. Stats results travel
-through RabbitMQ to a separate consumer that writes them to CouchDB.
+ListenBrainz stores every listen and deletion in ClickHouse as it is committed
+to PostgreSQL, and counts them per user and day to compute stats. The
+management commands queue jobs in PostgreSQL. The ClickHouse query worker
+claims the maintenance and stats jobs. Stats results travel through RabbitMQ
+to a separate consumer that writes them to CouchDB.
 
 .. toctree::
    :maxdepth: 2
 
-   clickhouse-imports
+   clickhouse-ingestion
    clickhouse-stats
 
 Metadata caches
@@ -40,36 +41,24 @@ keep the previous contents if loading fails. ClickHouse discards temporary
 tables when the session expires. Retrying the job refreshes all caches.
 If jobs overlap, the last successful publication wins for each table.
 
-Listen changes and aggregates
------------------------------
+Daily counts
+------------
 
-The importer sends accepted listens to ``listen_changes``, a ClickHouse Null
-table. It forwards each block to the registered materialized views and stores
-no rows itself. Inserts carry ``delta = 1``. Before deleting a listen the
-importer sends its existing values with ``delta = -1``. A correction sends the
-old row and its replacement, so a count can move between groups. Replaying an
-already imported dump contributes zero new rows.
+Each stat reads a count table keyed by user, UTC day and entity:
+``hourly_listen_counts_live``, ``user_artist_stats_daily_live``,
+``user_release_group_stats_daily_live`` and ``user_recording_stats_daily_live``.
+The artist, release group and recording counts have label tables with the names
+and MusicBrainz IDs of the counted entities. The maintenance job recomputes the
+counts and labels of each user day with new events from the surviving listens of
+that day, so a recount always replaces the day's previous counts.
 
-Each registered materialized view reads the listen columns it needs from the
-change stream and updates its target table. Stats that group listens by the
-same keys can share a target. Each stats query reads its target table directly.
-
-Adding a materialized aggregate
--------------------------------
+Adding a count
+--------------
 
 Declare a ``ListenAggregate`` in
-``listenbrainz/clickhouse/query_worker/listens/aggregate_tables.py`` and add it
-to ``LISTEN_AGGREGATES``. Each declaration supplies the target table name,
-required listen columns, target column types, table engine and a SELECT over
-``{source}``. The SELECT receives the declared columns and the signed
-``delta``. For an additive count use ``sum(delta)`` and a signed target column.
-For a conditional count use ``sumIf(delta, condition)``. On read, sum the
-stored counts per key because SummingMergeTree can still be merging parts.
-
-Run ``python manage.py clickhouse init_schema`` with the importer idle.
-Initialization reads the existing listens once to populate all newly registered
-tables and preserves existing aggregates. Incremental imports also run
-initialization. Full imports build their replacements from the dump in staging.
-Each subsequent insert or deletion feeds the registered views through the
-same stream. Adding another range or stat that can already use an existing
-table only needs a reader.
+``listenbrainz/clickhouse/query_worker/listens/aggregate_tables.py`` with the
+table name, its columns and a SELECT over ``{source}``, the listens being
+counted, each with ``delta = 1``. Add it to ``COUNTS`` in
+``listenbrainz/clickhouse/ingestion/stats.py`` with the key under which a
+recount replaces a count, and raise ``CURRENT_VERSION``. The next maintenance
+run then installs the tables again and counts every stored listen.

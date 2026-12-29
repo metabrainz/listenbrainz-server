@@ -13,7 +13,7 @@ def daily_activity_rows(client, start_day, end_day, users=None):
           FROM (
                 SELECT user_id, toDayOfWeek(day) AS weekday, hour,
                        sum(listen_count) AS total
-                  FROM hourly_listen_counts
+                  FROM {{hourly_listen_counts:Identifier}}
                  WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
                  GROUP BY user_id, weekday, hour
                 HAVING total > 0

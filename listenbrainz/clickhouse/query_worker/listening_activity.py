@@ -28,7 +28,7 @@ def _listening_activity_rows(client, start, end_day, bucket, calendar, users):
         SELECT user_id, groupArray((period, total))
           FROM (
                 SELECT user_id, {bucket} AS period, sum(listen_count) AS total
-                  FROM hourly_listen_counts
+                  FROM {{hourly_listen_counts:Identifier}}
                  WHERE day >= {{start:Date}} AND day < {{end:Date}} {user_filter}
                  GROUP BY user_id, period
                 HAVING total > 0
@@ -66,8 +66,10 @@ def _listening_activity_range(client, stats_range, as_of):
             label = "%A %d %B %Y" if period == "week" else "%d %B %Y"
 
     calendar = _calendar(start, end_day, step, label)
+    # Every user's report lists each bucket of the calendar, so a calendar change rebuilds them all.
     return StatsRange(start, end, end_day,
-                      lambda users: _listening_activity_rows(client, start, end_day, bucket, calendar, users))
+                      lambda users: _listening_activity_rows(client, start, end_day, bucket, calendar, users),
+                      extendable=False)
 
 
 def listening_activity(stats_ranges=None, incremental=False):

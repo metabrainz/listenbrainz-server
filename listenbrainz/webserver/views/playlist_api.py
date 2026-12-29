@@ -283,6 +283,10 @@ def fetch_playlist_recording_metadata(playlist: Playlist):
     """
         This interim function will soon be replaced with a more complete service layer
     """
+    # Local dev often does not have a MusicBrainz database.
+    if not current_app.config.get("MB_DATABASE_URI"):
+        return None
+
     mbids = [str(item.mbid) for item in playlist.recordings]
     if not mbids:
         return

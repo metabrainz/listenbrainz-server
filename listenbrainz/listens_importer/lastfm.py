@@ -81,11 +81,13 @@ class BaseLastfmImporter(ListensImporter):
         """ Build the error for a response that is not a usable API reply.
 
         The message is emailed to the user and shown on their import page, so an
-        HTML page (such as a Cloudflare challenge) is summarised instead of being
-        included in full.
+        empty body or HTML page (such as a Cloudflare challenge) is summarised
+        instead of left blank or included in full.
         """
         body = response.text.strip()
-        if body.startswith("<") or "html" in response.headers.get("Content-Type", ""):
+        if not body:
+            body = f"received an empty response (HTTP {response.status_code})"
+        elif body.startswith("<") or "html" in response.headers.get("Content-Type", ""):
             body = f"received an HTML page instead of an API response (HTTP {response.status_code})"
         return ExternalServiceAPIError("Error from the API while getting listens: %s" % body)
 

@@ -1,5 +1,4 @@
 """Relay committed listen and delete events to RabbitMQ with publisher confirms."""
-import logging
 import time
 
 import orjson
@@ -10,10 +9,10 @@ from sqlalchemy import text
 from listenbrainz.clickhouse.ingestion.queues import delete_queue, mapper_queue, publish_confirmed
 from listenbrainz.db import listens as listens_db
 from listenbrainz.rabbitmq import create_rabbitmq_connection
+from listenbrainz.utils import ProgressLog
 from listenbrainz.webserver import create_app
 from listenbrainz.webserver.views.api_tools import MAX_LISTENS_PER_RMQ_MESSAGE
 
-logger = logging.getLogger(__name__)
 BATCH_SIZE = 250
 # The submission API caps average size per listen. One stored row can be much
 # larger, so avoid eagerly decoding a whole relay or reconciliation page.
@@ -69,26 +68,33 @@ def expire_published(engine):
 def run_relay(app):
     next_cleanup = 0
     deletes_first = True
+    progress = ProgressLog(app.logger, "Listen outbox relay", ("listens", "deletions", "expired"))
     with app.app_context():
+        app.logger.info("Listen outbox relay starting")
         while True:
             try:
                 with create_rabbitmq_connection(
                     app.config, transport_options={"confirm_publish": True}
                 ) as connection, connection.Producer() as producer:
+                    app.logger.info("Listen outbox relay connected to RabbitMQ")
                     while True:
                         sent = 0
                         for deletes in (deletes_first, not deletes_first):
                             # On reconnect, give the other queue the next attempt.
                             deletes_first = not deletes
-                            sent += relay_batch(listens_db.engine, producer, app.config, deletes=deletes)
+                            batch = relay_batch(listens_db.engine, producer, app.config, deletes=deletes)
+                            progress.add(**{"deletions" if deletes else "listens": batch})
+                            sent += batch
                             if time.monotonic() >= next_cleanup:
                                 removed = expire_published(listens_db.engine)
+                                progress.add(expired=removed)
                                 # Catch up immediately after long outages.
                                 next_cleanup = time.monotonic() + (0 if removed == BATCH_SIZE * 10 else 10)
+                        progress.maybe_log()
                         if not sent:
                             time.sleep(0.25)
             except Exception:
-                logger.exception("Listen outbox relay failed, retrying")
+                app.logger.exception("Listen outbox relay failed, retrying")
                 time.sleep(2)
 
 

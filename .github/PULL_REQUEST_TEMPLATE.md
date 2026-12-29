@@ -4,6 +4,8 @@
 
     Please use this template to help us review your change.
 
+    Dont skip our AI usage policy if you plan on using AI tooling.
+
     Depending on your change, some sections may be unneeded, just remove these.
     For example, small pull requests usually don’t need the section “Action”.
 
@@ -13,7 +15,6 @@
     Ensure that you’ve read through and followed the Contributing Guidelines, at
     https://github.com/metabrainz/musicbrainz-server/blob/master/CONTRIBUTING.md
     
-    Dont skip our AI usage policy if you plan on using AI tooling.
 -->
 
 # Problem
@@ -23,7 +24,9 @@
     think of people who do not have the context you have on the problem.
 -->
 
-:beginner: Mention the JIRA ticket (LB-XXX) if there is a relevant one
+:beginner: Mention the JIRA ticket (LB-XXX) if there is a relevant one, and add it in the title
+
+:beginner: You **must** reproduce the issue before fixing it. You might otherwise be fixing an issue that does not exist.
 
 :beginner: First PR? Have a look at this [beginner's guide](https://github.blog/developer-skills/github/beginners-guide-to-github-creating-a-pull-request/)
 
@@ -35,17 +38,21 @@
     section.
 -->
 
+:beginner: You **must** test the changes in local development to ensure they work properly.
+If working on the front-end, you **must** attach a screenshot/recording showing your changes.
+
 * [ ] I have run the code and manually tested the changes
 
 # AI usage
 <!--
-    If you used AI / LLM tools while working on this pull request, you must
+    If you used AI / LLM tools while working on this pull request, you **must**
     disclose it as per the MetaBrainz Foundation's contribution guidelines
     (https://github.com/metabrainz/guidelines).
+    Lying or obfuscating will get you banned.
 -->
 
 :beginner: If you used AI at all, you [must disclose it](https://github.com/metabrainz/guidelines/?tab=readme-ov-file#ai-use-policy), and what for, such as:
->Used Copilot when writing the tests I added to `testfile.js`
+>Used Copilot ([specific model/build]) when writing the tests I added to `testfile.js`
 
 :beginner: Don't attribute AI agents: no `Co-authored-by` trailers or credits for them in commits, PRs or code.
 

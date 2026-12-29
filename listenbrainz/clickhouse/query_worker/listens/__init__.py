@@ -1,1 +1,1 @@
-"""ClickHouse listens: loading the listen dumps."""
+"""The live stats tables and the stats sessions that read them."""
