@@ -1,5 +1,5 @@
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Iterator
 
 import ijson
@@ -30,9 +30,10 @@ class SpotifyListensImporter(ZipBaseListensImporter):
 
     def process_file_contents(self, contents: str) -> Iterator[tuple[datetime, Any]]:
         for entry in ijson.items(contents, "item"):
-            timestamp = datetime.strptime(
-                entry["ts"], "%Y-%m-%dT%H:%M:%SZ"
-            ).replace(tzinfo=timezone.utc)
+            ended_at = datetime.strptime(entry["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+            # Spotify's ts is when playback ended, so subtract time played (not track length) for start time.
+            ms_played = int(entry.get("ms_played") or 0)
+            timestamp = ended_at - timedelta(milliseconds=ms_played)
             entry["timestamp"] = timestamp
             yield timestamp, entry
 

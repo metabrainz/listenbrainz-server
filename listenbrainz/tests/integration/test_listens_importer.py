@@ -12,6 +12,7 @@ from sqlalchemy import text
 
 import listenbrainz.db.user as db_user
 from listenbrainz.background.listens_importer.listenbrainz import ListenBrainzListensImporter
+from listenbrainz.background.listens_importer.spotify import SpotifyListensImporter
 from listenbrainz.background.listens_importer.storage import cleanup_import_files
 from listenbrainz.background.migrate_imports import FILE_MISSING_PROGRESS, migrate_imports
 from listenbrainz.db import background
@@ -450,7 +451,7 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         listens = response.json["payload"]["listens"]
         self.assertEqual(len(listens), 6)
 
-        self.assertEqual(listens[0]["listened_at"], 1679250697)
+        self.assertEqual(listens[0]["listened_at"], 1679250522)
         track_metadata = listens[0]["track_metadata"]
         self.assertEqual(track_metadata["artist_name"], "All Time Low, Demi Lovato, blackbear")
         self.assertEqual(track_metadata["track_name"], "Monsters (feat. Demi Lovato and blackbear)")
@@ -522,6 +523,20 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         for listen in listens:
             self.assertNotIn("recording_msid", listen)
             self.assertNotIn("recording_msid", listen["track_metadata"])
+
+    def test_spotify_listened_at_is_start_time(self):
+        entries = [
+            {"ts": "2023-03-19T18:31:37Z", "ms_played": 60000},
+            {"ts": "2023-03-19T18:31:37Z", "ms_played": None},
+            {"ts": "2023-03-19T18:31:37Z"},
+        ]
+        importer = SpotifyListensImporter(self.db_conn, self.listens_conn)
+        fake_file = io.BytesIO(json.dumps(entries).encode())
+        results = list(importer.process_file_contents(fake_file))
+
+        self.assertEqual(results[0][0], datetime(2023, 3, 19, 18, 30, 37, tzinfo=timezone.utc))
+        self.assertEqual(results[1][0], datetime(2023, 3, 19, 18, 31, 37, tzinfo=timezone.utc))
+        self.assertEqual(results[2][0], datetime(2023, 3, 19, 18, 31, 37, tzinfo=timezone.utc))
 
     def test_import_listenbrainz(self):
         data = {
