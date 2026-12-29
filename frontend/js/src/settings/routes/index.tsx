@@ -1,4 +1,5 @@
 import * as React from "react";
+// eslint-disable-next-line prettier/prettier
 import { Navigate, type RouteObject } from "react-router";
 import RouteLoader, { RouteQueryLoader } from "../../utils/Loader";
 import ErrorBoundary from "../../error/ErrorBoundary";
