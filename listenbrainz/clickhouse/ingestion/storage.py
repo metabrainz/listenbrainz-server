@@ -21,12 +21,15 @@ CREATE_USER_HISTORY = f"""
 # FINAL applies pending replacements and excludes deleted listens even before a merge.
 # A history deletion sets one cutoff for the whole user, hiding older listens without
 # writing a delete per listen.
-CREATE_EFFECTIVE = f"""
-    CREATE OR REPLACE VIEW {EFFECTIVE} AS
-    SELECT listened_at, created, user_id, recording_msid, {", ".join(changes.METADATA_COLUMNS)}
+EFFECTIVE_ROWS = f"""
       FROM {changes.EVENTS} FINAL
       ANY LEFT JOIN ({HISTORY}) AS h USING (user_id)
      WHERE toUnixTimestamp64Micro(created) > ifNull(cutoff, toInt64({NO_CUTOFF}))
+"""
+CREATE_EFFECTIVE = f"""
+    CREATE OR REPLACE VIEW {EFFECTIVE} AS
+    SELECT listened_at, created, user_id, recording_msid, {", ".join(changes.METADATA_COLUMNS)}
+    {EFFECTIVE_ROWS}
 """
 
 

@@ -22,7 +22,7 @@ def send_request_to_clickhouse(query, **params):
 
 @cli.command(name="init_schema")
 def init_schema():
-    """Create the ClickHouse schema."""
+    """Create or upgrade ClickHouse ingestion, publication and popularity tables."""
     send_request_to_clickhouse("clickhouse.schema.init")
 
 
