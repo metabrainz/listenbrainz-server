@@ -4,6 +4,7 @@ import {
   preciseTimestamp,
   searchForSoundcloudTrack,
   searchForSpotifyTrack,
+  searchForYoutubeTrack,
 } from "../../src/utils/utils";
 
 const spotifySearchResponse = require("../__mocks__/spotifySearchResponse.json");
@@ -249,5 +250,69 @@ describe("searchForSoundcloudTrack", () => {
     await expect(
       searchForSoundcloudTrack("foobar", "import", "vs", "star")
     ).resolves.toEqual(null);
+  });
+});
+
+describe("searchForYoutubeTrack", () => {
+  const originalFetch = window.fetch;
+
+  afterEach(() => {
+    window.fetch = originalFetch;
+    jest.restoreAllMocks();
+  });
+
+  it("calls onAccountError once when the retried request still returns 401", async () => {
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: () => Promise.resolve({ error: { message: "Unauthorized" } }),
+    });
+    const refreshToken = jest.fn().mockResolvedValue("unused-token");
+    const onAccountError = jest.fn();
+
+    await expect(
+      searchForYoutubeTrack(
+        "test-api-key",
+        "track",
+        "artist",
+        undefined,
+        refreshToken,
+        onAccountError
+      )
+    ).rejects.toEqual({ message: "Unauthorized" });
+
+    expect(window.fetch).toHaveBeenCalledTimes(2);
+    expect(onAccountError).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns video IDs when the retried request succeeds", async () => {
+    window.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: { message: "Unauthorized" } }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ items: [{ id: { videoId: "abc123" } }] }),
+      });
+    const refreshToken = jest.fn().mockResolvedValue("unused-token");
+    const onAccountError = jest.fn();
+
+    await expect(
+      searchForYoutubeTrack(
+        "test-api-key",
+        "track",
+        "artist",
+        undefined,
+        refreshToken,
+        onAccountError
+      )
+    ).resolves.toEqual(["abc123"]);
+
+    expect(window.fetch).toHaveBeenCalledTimes(2);
+    expect(onAccountError).not.toHaveBeenCalled();
   });
 });

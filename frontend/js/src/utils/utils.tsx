@@ -103,20 +103,14 @@ const searchForYoutubeTrack = async (
 
   if (response.status === 401) {
     if (refreshToken) {
-      try {
-        return searchForYoutubeTrack(
-          apiKey,
-          trackName,
-          artistName,
-          releaseName,
-          undefined
-        );
-      } catch (error) {
-        // Run onAccountError if we can't refresh the token
-        if (_.isFunction(onAccountError)) {
-          onAccountError();
-        }
-      }
+      return searchForYoutubeTrack(
+        apiKey,
+        trackName,
+        artistName,
+        releaseName,
+        undefined,
+        onAccountError
+      );
     }
     // Run onAccountError if we already tried refreshing the token but still getting 401
     if (_.isFunction(onAccountError)) {
