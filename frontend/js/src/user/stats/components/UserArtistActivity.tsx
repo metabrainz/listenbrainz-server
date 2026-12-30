@@ -44,6 +44,42 @@ function CustomTooltip({
   );
 }
 
+const wrapWordsByLength = (str: string, maxLen: number): string => {
+  const words = str.split(" ");
+  const lines: string[] = [];
+  let currentLine = words[0];
+  for (let i = 1; i < words.length; i += 1) {
+    if (currentLine.length + 1 + words[i].length <= maxLen) {
+      currentLine += ` ${words[i]}`;
+    } else {
+      lines.push(currentLine);
+      currentLine = words[i];
+    }
+  }
+  lines.push(currentLine);
+  return lines.join("\n");
+};
+
+const processData = (data?: UserArtistActivityResponse) => {
+  if (
+    !data ||
+    !data.payload ||
+    !data.payload.artist_activity ||
+    data.payload.artist_activity.length === 0
+  ) {
+    return [];
+  }
+  return data.payload.artist_activity.map((artist) => {
+    const wrappedLabel = wrapWordsByLength(artist.name, 14);
+    return {
+      label: wrappedLabel,
+      ...artist.albums.reduce(
+        (acc, album) => ({ ...acc, [album.name]: album.listen_count }),
+        {} as Record<string, number>
+      ),
+    };
+  }) as ChartDataItem[];
+};
 export default function UserArtistActivity(props: UserArtistActivityProps) {
   const { APIService } = React.useContext(GlobalAppContext);
   const navigate = useNavigate();
@@ -93,43 +129,6 @@ export default function UserArtistActivity(props: UserArtistActivityProps) {
     hasError = false,
     errorMessage = "",
   } = loaderData || {};
-
-  const wrapWordsByLength = (str: string, maxLen: number): string => {
-    const words = str.split(" ");
-    const lines: string[] = [];
-    let currentLine = words[0];
-    for (let i = 1; i < words.length; i += 1) {
-      if (currentLine.length + 1 + words[i].length <= maxLen) {
-        currentLine += ` ${words[i]}`;
-      } else {
-        lines.push(currentLine);
-        currentLine = words[i];
-      }
-    }
-    lines.push(currentLine);
-    return lines.join("\n");
-  };
-
-  const processData = (data?: UserArtistActivityResponse) => {
-    if (
-      !data ||
-      !data.payload ||
-      !data.payload.artist_activity ||
-      data.payload.artist_activity.length === 0
-    ) {
-      return [];
-    }
-    return data.payload.artist_activity.map((artist) => {
-      const wrappedLabel = wrapWordsByLength(artist.name, 14);
-      return {
-        label: wrappedLabel,
-        ...artist.albums.reduce(
-          (acc, album) => ({ ...acc, [album.name]: album.listen_count }),
-          {} as Record<string, number>
-        ),
-      };
-    }) as ChartDataItem[];
-  };
   const [chartData, setChartData] = React.useState<ChartDataItem[]>([]);
 
   const albumRedirectMapping = React.useMemo(() => {
