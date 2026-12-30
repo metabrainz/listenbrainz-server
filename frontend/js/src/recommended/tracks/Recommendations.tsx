@@ -193,6 +193,9 @@ export default function Recommendations() {
       loadFeedback();
     }
     window.history.replaceState(null, "", `?page=${currRecPage}`);
+    // currentUser comes from page-wide context, and loadFeedback as a dep
+    // would result in a new function on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUser]);
 
   React.useEffect(() => {

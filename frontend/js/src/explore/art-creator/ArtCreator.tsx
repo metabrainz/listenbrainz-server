@@ -415,6 +415,8 @@ export default function ArtCreator() {
     if (!(searchParams.get("range")! in TimeRangeOptions)) {
       updateSearchParam("range", defaultTimeRangeOnLoad);
     }
+    // Yes, we only run on page load:
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const updateStyleCallback = useCallback(
