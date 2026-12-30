@@ -921,7 +921,7 @@ class APITestCase(ListenAPIIntegrationTestCase):
         response = self.send_data(payload)
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
-        self.assertEqual('Value for duration_played is invalid, should be a positive integer.',
+        self.assertEqual('Value for duration_played is invalid, should be a non-negative integer.',
                          response.json['error'])
 
         del payload["payload"][0]["track_metadata"]["additional_info"]["duration_played"]
@@ -929,20 +929,31 @@ class APITestCase(ListenAPIIntegrationTestCase):
         response = self.send_data(payload)
         self.assert400(response)
         self.assertEqual(response.json['code'], 400)
-        self.assertEqual('Value for duration_played_ms is invalid, should be a positive integer.',
+        self.assertEqual('Value for duration_played_ms is invalid, should be a non-negative integer.',
                          response.json['error'])
 
-    def test_infinite_duration(self):
-        """ An infinite duration such as "inf" or "1e400" should give HTTP 400, not 500 """
+    def test_invalid_duration_values(self):
         with open(self.path_to_data_file('valid_duration.json'), 'r') as f:
             payload = json.load(f)
-        payload["payload"][0]["track_metadata"]["additional_info"].pop("duration_ms", None)
-        for duration in ["inf", "1e400"]:
-            payload["payload"][0]["track_metadata"]["additional_info"]["duration"] = duration
-            response = self.send_data(payload)
-            self.assert400(response)
-            self.assertEqual('Value for duration is invalid, should be a positive integer.',
-                             response.json['error'])
+        for key, label in (("duration", "positive"), ("duration_played", "non-negative")):
+            for value in ("inf", "1e400", "abc", -0.5):
+                with self.subTest(key=key, value=value):
+                    payload["payload"][0]["track_metadata"]["additional_info"] = {key: value}
+                    response = self.send_data(payload)
+                    self.assert400(response)
+                    self.assertEqual(f"Value for {key} is invalid, should be a {label} integer.",
+                                     response.json['error'])
+
+    def test_zero_duration_played(self):
+        for listen_type in ("single", "playing_now"):
+            with open(self.path_to_data_file(f"valid_{listen_type}.json"), "r") as f:
+                payload = json.load(f)
+            for key in ("duration_played", "duration_played_ms"):
+                with self.subTest(listen_type=listen_type, key=key):
+                    payload["payload"][0]["track_metadata"]["additional_info"] = {key: 0}
+                    response = self.send_data(payload)
+                    self.assert200(response)
+                    self.assertEqual(response.json['status'], 'ok')
 
     def test_valid_duration(self):
         """ Test for valid submission in which a listen contains a valid duration_ms field
