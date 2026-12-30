@@ -661,6 +661,25 @@ export default function YearInMusic() {
                 <span>A shareable poster in a recognisable style</span>
               </div>
             </a>
+            <a
+              className="outline-card position-relative"
+              href="https://losslesslocker.com/liner-notes"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FontAwesomeIcon
+                icon={faExternalLink}
+                className="position-absolute"
+                style={{ right: "20px", fontSize: "1.5em" }}
+              />
+              <div className="flex flex-column h-100 small-stat">
+                <span>by Lossless Locker</span>
+                <div className="value" style={{ fontSize: "1.6em" }}>
+                  Liner notes
+                </div>
+                <span>a colourful ListenBrainz wrapped</span>
+              </div>
+            </a>
           </div>
         </div>
 
