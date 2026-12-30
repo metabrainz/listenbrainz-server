@@ -148,3 +148,22 @@ class GlobalPropsTestCase(IntegrationTestCase):
 
         engine.connect.assert_called_once()
         self.assertNotIn("show_flair", props)
+
+    def test_flair_display_preference_props(self):
+        db_usersetting.update_flair(self.db_conn, self.user["id"], "wave")
+
+        props, statements = self._global_props()
+        self.assertEqual(len(statements), 1, statements)
+        self.assertEqual(props["flair"], "wave")
+        self.assertEqual(props["flair_display_preference"], "all")
+
+        db_usersetting.update_flair(self.db_conn, self.user["id"], None, "no_animations")
+        props, statements = self._global_props()
+        self.assertEqual(len(statements), 1, statements)
+        self.assertEqual(props["flair"], "wave")
+        self.assertEqual(props["flair_display_preference"], "no_animations")
+
+        db_usersetting.update_flair(self.db_conn, self.user["id"], "", "disabled")
+        props, _ = self._global_props()
+        self.assertNotIn("flair", props)
+        self.assertEqual(props["flair_display_preference"], "disabled")

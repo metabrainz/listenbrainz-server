@@ -120,14 +120,18 @@ def get_global_props():
         "funkwhale": get_current_funkwhale_user(data),
         "navidrome": get_current_navidrome_user(data),
         "sentry_traces_sample_rate": sentry_config.get("traces_sample_rate", 0.0),
+        "flair_display_preference": "all",
     }
 
     if current_user.is_authenticated:
         user_setting = data["user_setting"]
         if user_setting is not None:
             props["user_preferences"] = {"brainzplayer": user_setting["brainzplayer"]}
-            if user_setting["flair"] is not None:
-                props["flair"] = user_setting["flair"]
+            flair_setting = user_setting["flair"]
+            if flair_setting is not None:
+                if flair_setting.get("flair") is not None:
+                    props["flair"] = flair_setting["flair"]
+                props["flair_display_preference"] = flair_setting.get("display_preference", "all")
 
         # the flair is cosmetic, the page must not fail because the MetaBrainz database is unavailable
         try:
