@@ -149,27 +149,48 @@ def init_db_connection(connect_str, poolclass=NullPool, **engine_kwargs):
             time.sleep(2)
 
 
-def get_navidrome_listens(user_id: int, timestamps: Sequence[int]) -> dict[int, list[dict]]:
-    """Fetch the user's Navidrome submissions at the exact timestamps on a Last.fm page."""
+@dataclass(frozen=True)
+class NavidromeListen:
+    timestamp: int
+    recording_msid: str
+    metadata: dict
+
+    @property
+    def key(self) -> tuple[int, str]:
+        return self.timestamp, self.recording_msid
+
+
+def get_navidrome_listens(user_id: int, timestamps: Sequence[int], radius: int) -> list[NavidromeListen]:
+    """Fetch each nearby Navidrome submission once, in playback order."""
+    if not timestamps:
+        return []
     if engine is None:
         raise RuntimeError("Listens database is required to check for Navidrome submissions")
 
-    query = sqlalchemy.text("""
-        SELECT listened_at, data
-          FROM listen
-         WHERE user_id = :user_id
-           AND listened_at = ANY(:timestamps)
-           AND lower(data->'additional_info'->>'submission_client') = 'navidrome'
-    """)
-    params = {
-        "user_id": user_id,
-        "timestamps": [datetime.fromtimestamp(ts, timezone.utc) for ts in timestamps],
-    }
-    by_timestamp = {}
+    # Merge overlapping windows without scanning long gaps in a sparse Last.fm page.
+    ranges = []
+    for ts in sorted(timestamps):
+        start = ts - radius
+        if ranges and start <= ranges[-1][1]:
+            start = ranges.pop()[0]
+        ranges.append((start, ts + radius))
+
+    listened_at = sqlalchemy.column("listened_at")
+    windows = [
+        listened_at.between(datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
+        for start, end in ranges
+    ]
+    recording_msid = sqlalchemy.column("recording_msid")
+    query = (
+        sqlalchemy.select(listened_at, recording_msid, sqlalchemy.column("data"))
+        .select_from(sqlalchemy.table("listen"))
+        .where(sqlalchemy.column("user_id") == user_id, sqlalchemy.or_(*windows),
+               sqlalchemy.text("lower(data->'additional_info'->>'submission_client') = 'navidrome'"))
+        .order_by(listened_at, recording_msid)
+    )
     with engine.connect() as connection:
-        for row in connection.execute(query, params):
-            by_timestamp.setdefault(int(row.listened_at.timestamp()), []).append(row.data)
-    return by_timestamp
+        return [NavidromeListen(int(row.listened_at.timestamp()), str(row.recording_msid), row.data)
+                for row in connection.execute(query)]
 
 
 def insert(rows: Sequence[tuple], user_names: dict[int, str] | None = None) -> list[tuple]:
