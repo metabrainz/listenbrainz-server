@@ -329,6 +329,13 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/Yudaotor/lyrimuse">Lyrimuse</a>
+          </em>
+          , a macOS lyrics app that submits listens from Apple Music, Spotify
+          and other players
+        </li>
+        <li>
+          <em>
             <a href="https://lyrion.org/">Lyrion</a>
           </em>
           , open-source server software to control Squeezebox audio players
