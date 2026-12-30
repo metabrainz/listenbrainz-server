@@ -75,6 +75,19 @@ class WebhookReceiverTestCase(IntegrationTestCase):
         user = db_user.get_by_mb_row_id(self.db_conn, 123)
         self.assertEqual(user["musicbrainz_id"], "newuser")
 
+    @mock.patch("listenbrainz.webserver.listenstore_connection.store", None)
+    def test_user_created_listenstore_unavailable(self):
+        """Test user.created webhook fails cleanly without creating a partial user when ListenStore is None."""
+        payload = {
+            "user_id": 124,
+            "name": "offlineuser",
+        }
+
+        response, _ = self._send_webhook("user.created", payload)
+        self.assertEqual(response.status_code, 500)
+        self.assertIn("Processing failed", response.json["error"])
+        self.assertIsNone(db_user.get_by_mb_row_id(self.db_conn, 124))
+
     def test_invalid_signature(self):
         """Test webhook with invalid signature is rejected."""
         payload = {

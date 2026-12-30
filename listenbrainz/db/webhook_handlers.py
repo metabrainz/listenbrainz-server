@@ -24,6 +24,9 @@ def handle_user_created(payload: dict[str, Any], delivery_id: str) -> None:
         payload: The webhook payload containing user creation data
         delivery_id: Unique delivery identifier for idempotency
     """
+    if listenstore_connection.store is None:
+        raise RuntimeError("ListenStore is unavailable; cannot initialize new user metadata.")
+
     lb_user_id = db_user.create(
         db_conn, 
         musicbrainz_row_id=payload["user_id"],
