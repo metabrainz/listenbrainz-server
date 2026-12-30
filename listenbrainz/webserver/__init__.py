@@ -47,9 +47,18 @@ def _add_retry_after_header(response):
             for name in (exposed_headers.split(",") if exposed_headers else [])
             if name.strip()
         ]
-        lower_names = {name.lower() for name in header_names}
-        if "retry-after" not in lower_names:
-            header_names.append("Retry-After")
+        deduplicated_names = []
+        retry_after_seen = False
+        for name in header_names:
+            if name.lower() == "retry-after":
+                if not retry_after_seen:
+                    deduplicated_names.append(name)
+                    retry_after_seen = True
+            else:
+                deduplicated_names.append(name)
+        if not retry_after_seen:
+            deduplicated_names.append("Retry-After")
+        header_names = deduplicated_names
         response.headers["Access-Control-Expose-Headers"] = ", ".join(header_names)
 
     return response

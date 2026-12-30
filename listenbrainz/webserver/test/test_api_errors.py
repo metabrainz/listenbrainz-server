@@ -43,6 +43,12 @@ class APIErrorTestCase(DatabaseTestCase, ServerTestCase):
         _add_retry_after_header(response)
         self.assertNotIn("Retry-After", response.headers)
 
+    def test_add_retry_after_does_not_fabricate_delay(self):
+        response = Response(status=429)
+        _add_retry_after_header(response)
+        self.assertNotIn("Retry-After", response.headers)
+        self.assertNotIn("Access-Control-Expose-Headers", response.headers)
+
     def test_add_retry_after_exposes_header_and_preserves_existing_headers(self):
         response = Response(status=429)
         response.headers["X-RateLimit-Reset-In"] = "12"
@@ -63,7 +69,9 @@ class APIErrorTestCase(DatabaseTestCase, ServerTestCase):
     def test_add_retry_after_exposes_existing_retry_after_without_duplicates(self):
         response = Response(status=429)
         response.headers["Retry-After"] = "20"
-        response.headers["Access-Control-Expose-Headers"] = "Retry-After, X-RateLimit-Reset-In"
+        response.headers["Access-Control-Expose-Headers"] = (
+            " retry-after , X-RateLimit-Reset-In, RETRY-AFTER "
+        )
         _add_retry_after_header(response)
 
         exposed_headers = [
