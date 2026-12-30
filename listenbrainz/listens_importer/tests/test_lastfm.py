@@ -193,6 +193,16 @@ class LastfmRecentTracksTestCase(unittest.TestCase):
                 self.assertIn("HTML page", message)
                 self.assertIn(f"HTTP {status_code}", message)
 
+    def test_empty_response_is_explained(self):
+        for status_code in (200, 400, 403, 503):
+            for body in ("", "   \n\t  "):
+                with self.subTest(status_code=status_code, body=body):
+                    with self.assertRaises(ExternalServiceAPIError) as cm:
+                        self._get(text=body, status_code=status_code)
+                    message = str(cm.exception)
+                    self.assertIn("empty response", message)
+                    self.assertIn(f"HTTP {status_code}", message)
+
     def test_plain_text_error_is_kept(self):
         with self.assertRaises(ExternalServiceAPIError) as cm:
             self._get(text="Service temporarily unavailable", status_code=503)

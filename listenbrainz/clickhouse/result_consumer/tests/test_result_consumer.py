@@ -29,6 +29,11 @@ class ClickHouseResultConsumerCallbackTestCase(ClickHouseResultConsumerTestCase)
         self.assertEqual(self.queued_result_count(), 0)
 
     def test_dispatches_message_to_handler(self):
+        for compression in (None, "zstd"):
+            with self.subTest(compression=compression):
+                self.check_dispatch(compression)
+
+    def check_dispatch(self, compression):
         message = {"type": "clk_test", "data": [{"user_id": 1, "count": 5}]}
         received = []
 
@@ -37,7 +42,8 @@ class ClickHouseResultConsumerCallbackTestCase(ClickHouseResultConsumerTestCase)
             self.reader.should_stop = True
 
         self.register_handler("clk_test", handler)
-        self.publish_result(message)
+        self.reader.should_stop = False
+        self.publish_result(message, compression)
 
         # stop the consumer even if the handler is never called
         timer = threading.Timer(10, setattr, (self.reader, "should_stop", True))

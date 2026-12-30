@@ -5,8 +5,8 @@ MAILTO=""
 # Delete pending listens and update our listen counts, timestamps hourly
 0 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py delete_listens >> /logs/listen_metadata.log 2>&1
 
-# Recount the live ClickHouse stats from newly ingested listens every 30 minutes
-*/30 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py clickhouse maintain_live_stats >> /logs/clickhouse.log 2>&1
+# Every 4 hours, recount the live ClickHouse stats from newly ingested listens, then incrementally refresh every stat
+0 */4 * * * root /usr/local/bin/python /code/listenbrainz/manage.py clickhouse cron_refresh_live_stats >> /logs/clickhouse.log 2>&1
 
 # Generating troi daily playlists runs hourly
 0 * * * * root /usr/local/bin/python /code/listenbrainz/manage.py run-daily-jams >> /logs/troi.log 2>&1
@@ -49,6 +49,9 @@ MAILTO=""
 ## listens and stats dumps run on the previous day in the full dumps cron container (see 'full-dumps-crontab') so that
 ## the jobs do not hammer the databases at the same time despite running on separate hosts.
 0 3 2,16 * * root flock -x -n /var/lock/lb-db-dumps.lock /code/listenbrainz/admin/create-dumps.sh db >> /logs/db_dumps.log 2>&1
+
+# Refresh the ClickHouse metadata caches daily, queued ahead of the 04:00 live stats refresh so it uses them
+45 3 * * * root /usr/local/bin/python /code/listenbrainz/manage.py clickhouse update_metadata_cache >> /logs/clickhouse.log 2>&1
 
 # run job to update msids with mapped mbids daily
 0 6 * * * root /usr/local/bin/python /code/listenbrainz/manage.py update-msid-tables >> /logs/msid-updater.log 2>&1

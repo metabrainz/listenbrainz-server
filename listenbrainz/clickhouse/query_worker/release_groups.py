@@ -8,12 +8,12 @@ LABELS = """
            any(artist_mbids) AS mbids, any(artists) AS credits, any(caa_id) AS cover_id,
            any(caa_release_mbid) AS cover_mbid
       FROM {release_group_metadata:Identifier}
-     WHERE release_group_id IN (SELECT release_group_id FROM ranked WHERE position <= 1000)
+     WHERE release_group_id IN (SELECT release_group_id FROM entity_counts)
      GROUP BY release_group_id
 """
 
 
-def _release_group_rows(client, users, start, end):
+def _release_group_rows(client, users, start, end, stats_range):
     fields = """title, if(release_group_id.1, toString(release_group_id.2), NULL) AS group_mbid,
                 credit, mbids, credits, cover_id, cover_mbid"""
     tie_breakers = "title DESC, group_mbid DESC NULLS LAST, credit DESC, arrayMap(id -> toString(id), mbids) DESC"

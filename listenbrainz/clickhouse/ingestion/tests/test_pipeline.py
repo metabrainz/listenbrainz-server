@@ -68,7 +68,7 @@ class IngestionPipelineTest(IngestionTestCase):
             legacy.declare()
             cleanup.callback(legacy.delete)
             mapper = LiveListenMapper(app)
-            batch = IngestionWriter(app.config, self.client).batch
+            batch = IngestionWriter(app, self.client).batch
 
             created = datetime(2025, 6, 7, 2, 0, 0, 123456, timezone.utc)
             msid = uuid4()
@@ -86,6 +86,10 @@ class IngestionPipelineTest(IngestionTestCase):
                 batch.receive(queue.get())
                 batch.flush()
 
+            def map_next():
+                mapper.receive(inbound.get())
+                mapper.flush()
+
             original = put_listen(created)
             # A replay on the mapper subscription can arrive after the deletion.
             publish_confirmed(producer, inbound, original, direct_to_queue=True)
@@ -94,11 +98,11 @@ class IngestionPipelineTest(IngestionTestCase):
             self.assertEqual(relay_batch(engine, producer, app.config, deletes=True), 1)
             consume(deletes)
             for _ in range(2):
-                mapper.process(inbound.get())
+                map_next()
                 consume(mapped)
             self.assertEqual(self.client.command("SELECT count() FROM effective_listens"), 0)
             put_listen(created + timedelta(seconds=1))
-            mapper.process(inbound.get())
+            map_next()
             consume(mapped)
             effective = self.client.query("""
                 SELECT user_id, toUnixTimestamp64Micro(created) - toUnixTimestamp64Micro(listened_at)
