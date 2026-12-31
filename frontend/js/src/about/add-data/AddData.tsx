@@ -127,7 +127,7 @@ export default function AddData() {
             <code>listenbrainz-mpd</code>
           </a>
           ,{" "}
-          <a href="https://github.com/kori/wylt">
+          <a href="https://github.com/sector-f/wylt">
             <code>wylt</code>
           </a>
         </li>
@@ -335,6 +335,12 @@ export default function AddData() {
         </li>
         <li>
           <em>
+            <a href="https://github.com/Chevron7Locked/kima-hub">Kima</a>
+          </em>
+          , a self-hosted music server with podcast and audiobook support
+        </li>
+        <li>
+          <em>
             <a href="https://kodi.tv/">Kodi</a>
           </em>
           , a free and open source media center:{" "}
@@ -453,7 +459,7 @@ export default function AddData() {
         </li>
         <li>
           <em>
-            <a href="https://www.jewelcase.app/">Jewelcase</a>
+            <a href="https://jewelcase.app/">Jewelcase</a>
           </em>
           , an offline music player for iOS
         </li>
