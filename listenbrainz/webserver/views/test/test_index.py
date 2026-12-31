@@ -283,3 +283,12 @@ class IndexViewsTestCase2(ServerAppPerTestTestCase, DatabaseTestCase):
         # Even after rendering the template, the database has only been queried once (before the exception)
         mock_user_get.assert_called_once()
         self.assertIsInstance(self.get_context_variable('current_user'), listenbrainz.webserver.login.User)
+
+    @mock.patch('listenbrainz.webserver.listenstore_connection.store', None)
+    def test_index_listenstore_offline_redirect(self):
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.location, '/listens-offline/')
+
+        offline_resp = self.client.get('/listens-offline/')
+        self.assert200(offline_resp)

@@ -97,7 +97,9 @@ def web_listenstore_needed(func):
     @wraps(func)
     def decorator(*args, **kwargs):
         if listenstore_connection.store is None or listens_db.engine is None:
-            return redirect(url_for("index.index_pages", page="listens-offline"))
+            if kwargs.get("path") == "listens-offline":
+                return func(*args, **kwargs)
+            return redirect(url_for("index.index_pages", path="listens-offline"))
         return func(*args, **kwargs)
 
     return decorator
@@ -128,7 +130,9 @@ def web_listens_db_needed(func):
     @wraps(func)
     def decorator(*args, **kwargs):
         if listens_db.engine is None:
-            return redirect(url_for("index.index_pages", page="listens-offline"))
+            if kwargs.get("path") == "listens-offline":
+                return func(*args, **kwargs)
+            return redirect(url_for("index.index_pages", path="listens-offline"))
         return func(*args, **kwargs)
 
     return decorator
@@ -145,6 +149,8 @@ def web_musicbrainz_needed(func):
         # if config item is missing, consider the database to be up (useful for local development)
         is_musicbrainz_up = current_app.config.get("IS_MUSICBRAINZ_UP", True)
         if not is_musicbrainz_up:
-            return redirect(url_for("index.index_pages", page="musicbrainz-offline"))
+            if kwargs.get("path") == "musicbrainz-offline":
+                return func(*args, **kwargs)
+            return redirect(url_for("index.index_pages", path="musicbrainz-offline"))
         return func(*args, **kwargs)
     return decorator
