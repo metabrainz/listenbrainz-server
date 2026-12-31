@@ -252,8 +252,8 @@ def validate_listen(listen: Dict, listen_type) -> Dict:
         ):
             raise ListenValidationError("JSON document should not contain both duration_played and duration_played_ms.", listen)
         # check duration_played validity
-        validate_duration_field(listen, "duration_played", MAX_DURATION_LIMIT)
-        validate_duration_field(listen, "duration_played_ms", MAX_DURATION_MS_LIMIT)
+        validate_duration_field(listen, "duration_played", MAX_DURATION_LIMIT, allow_zero=True)
+        validate_duration_field(listen, "duration_played_ms", MAX_DURATION_MS_LIMIT, allow_zero=True)
 
         # MBIDs, both of the mbid validation methods mutate the listen payload if needed.
         single_mbid_keys = ['release_mbid', 'recording_mbid', 'release_group_mbid', 'track_mbid']
@@ -320,24 +320,26 @@ def log_raise_400(msg, data="") -> NoReturn:
     raise APIBadRequest(msg)
 
 
-def validate_duration_field(listen, key, max_value):
-    """ Check that the duration field is valid positive integer but less than the max permitted value """
+def validate_duration_field(listen, key, max_value, allow_zero=False):
+    """Validate a duration, allowing zero for elapsed playback time."""
     additional_info = listen["track_metadata"]["additional_info"]
     if key in additional_info:
-        duration = additional_info[key]
+        label = "non-negative" if allow_zero else "positive"
+        error = f"Value for {key} is invalid, should be a {label} integer."
         try:
             # the listen submission docs say we accept only integers for duration fields, but the current validation
             # also allows strings if those are convertible to integers. we need this to work around api_compat quirks.
             # see commit message for details.
-            value = int(float(duration))
-            if value <= 0:
-                raise ListenValidationError(f"Value for {key} is invalid, should be a positive integer.", listen)
+            duration = float(additional_info[key])
+            value = int(duration)
+            if duration < 0 or (value == 0 and not allow_zero):
+                raise ListenValidationError(error, listen)
             if value > max_value:
                 raise ListenValidationError(f"Value for {key} is too large, max permitted value is {max_value}", listen)
             additional_info[key] = value
         except (ValueError, TypeError, OverflowError):
             # OverflowError: int() of an infinite float, e.g. "inf" or "1e400"
-            raise ListenValidationError(f"Value for {key} is invalid, should be a positive integer.", listen)
+            raise ListenValidationError(error, listen)
 
 
 def validate_single_mbid_field(listen, key):
