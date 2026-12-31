@@ -73,8 +73,10 @@ export default class RecordingFeedbackManager {
         recordingMBIDs,
         recordingMSIDs
       );
+      // Only explicitly requested MBIDs have scores resolved across merges.
+      const requestedMBIDs = new Set(recordingMBIDs);
       data.feedback?.forEach((fb: FeedbackResponse) => {
-        if (fb.recording_mbid) {
+        if (fb.recording_mbid && requestedMBIDs.has(fb.recording_mbid)) {
           this.recordingMBIDFeedbackMap.set(fb.recording_mbid, fb.score);
           this.updateSubscribed(fb.recording_mbid, fb.score);
         }
@@ -96,11 +98,11 @@ export default class RecordingFeedbackManager {
     if (!MBID && !MSID) {
       return undefined;
     }
-    // If value is in feedback map, return early;
+    // A cached MSID score can predate a recording merge.
     if (MBID && this.recordingMBIDFeedbackMap.has(MBID)) {
       return this.recordingMBIDFeedbackMap.get(MBID);
     }
-    if (MSID && this.recordingMSIDFeedbackMap.has(MSID)) {
+    if (!MBID && MSID && this.recordingMSIDFeedbackMap.has(MSID)) {
       return this.recordingMSIDFeedbackMap.get(MSID);
     }
     if (MBID) {

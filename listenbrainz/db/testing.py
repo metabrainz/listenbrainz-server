@@ -90,6 +90,7 @@ class ListensDatabaseTestCase(unittest.TestCase):
             connection.execute(sqlalchemy.text("DELETE FROM mapping.mbid_mapping"))
             connection.execute(sqlalchemy.text("DELETE FROM mapping.mbid_manual_mapping"))
             connection.execute(sqlalchemy.text("DELETE FROM mapping.mb_metadata_cache"))
+            connection.execute(sqlalchemy.text("DELETE FROM mapping.recording_mbid_redirect"))
             connection.execute(sqlalchemy.text("DELETE FROM spotify_cache.rel_album_artist"))
             connection.execute(sqlalchemy.text("DELETE FROM spotify_cache.rel_track_artist"))
             connection.execute(sqlalchemy.text("DELETE FROM spotify_cache.artist"))

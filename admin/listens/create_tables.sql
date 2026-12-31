@@ -43,6 +43,12 @@ CREATE TABLE listen_event_outbox (
 
 -- MBID mapping, MusicBrainz metadata caches and lookup indexes
 
+CREATE TABLE mapping.recording_mbid_redirect (
+    old_mbid UUID PRIMARY KEY,
+    new_mbid UUID NOT NULL
+);
+CREATE INDEX recording_mbid_redirect_new_mbid_idx ON mapping.recording_mbid_redirect (new_mbid);
+
 CREATE TABLE mapping.mbid_manual_mapping (
     id             INTEGER GENERATED ALWAYS AS IDENTITY NOT NULL,
     recording_msid UUID NOT NULL,
