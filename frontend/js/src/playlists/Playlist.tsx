@@ -1,4 +1,4 @@
-import { chunk, findIndex, uniqBy } from "lodash";
+import { chunk, uniqBy } from "lodash";
 import * as React from "react";
 
 import {
@@ -495,7 +495,10 @@ export default function PlaylistPage() {
     }
   };
 
-  const deletePlaylistItem = async (trackToDelete: JSPFTrack) => {
+  const deletePlaylistItem = async (
+    trackToDelete: JSPFTrack,
+    trackIndex: number
+  ) => {
     if (!currentUser?.auth_token) {
       alertMustBeLoggedIn();
       return;
@@ -505,7 +508,6 @@ export default function PlaylistPage() {
       return;
     }
     const recordingMBID = getRecordingMBIDFromJSPFTrack(trackToDelete);
-    const trackIndex = findIndex(tracks, trackToDelete);
     try {
       const status = await APIService.deletePlaylistItems(
         currentUser.auth_token,
@@ -514,14 +516,21 @@ export default function PlaylistPage() {
         trackIndex
       );
       if (status === 200) {
-        tracks.splice(trackIndex, 1);
+        const remainingTracks = tracks.filter(
+          (_track, index) => index !== trackIndex
+        );
         const newPlaylist = {
           ...playlist,
-          track: [...tracks],
+          track: remainingTracks,
         };
+        setPlaylist(newPlaylist);
+        // Keep the current shuffled order, dropping only the deleted occurrence.
+        setShuffledTracks((prev) =>
+          prev ? prev.filter((track) => track !== trackToDelete) : prev
+        );
         removeTrackFromAmbientQueue({
           track: trackToDelete,
-          index: -1,
+          index: trackIndex,
         });
         emitPlaylistChanged(newPlaylist);
         revalidator.revalidate();
@@ -840,7 +849,9 @@ export default function PlaylistPage() {
                     canEdit={userHasRightToEdit}
                     dragEnabled={dragEnabled}
                     track={track}
-                    removeTrackFromPlaylist={deletePlaylistItem}
+                    removeTrackFromPlaylist={() =>
+                      deletePlaylistItem(track, tracks.indexOf(track))
+                    }
                   />
                 )
               );

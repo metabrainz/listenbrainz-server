@@ -1,12 +1,17 @@
 import * as React from "react";
 import { RouterProvider, createMemoryRouter } from "react-router";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import PlaylistPage, {
   syncShuffledTracksWithPlaylist,
 } from "../../src/playlists/Playlist";
+import APIService from "../../src/utils/APIService";
 import * as playlistPageProps from "../__mocks__/playlistPageProps.json";
 import { MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION } from "../../src/playlists/utils";
+import {
+  ambientQueueAtom,
+  store,
+} from "../../src/common/brainzplayer/BrainzPlayerAtoms";
 import {
   renderWithProviders,
   textContentMatcher,
@@ -201,6 +206,320 @@ describe("PlaylistPage", () => {
     await expectSortedOrder("Artist (A-Z)", ["Mango", "Zoo", "Alpha"]);
 
     await expectSortedOrder("Recently Added", ["Mango", "Alpha", "Zoo"]);
+  });
+
+  it("deletes the clicked duplicate track by its playlist index", async () => {
+    const duplicateTrack = (title: string): JSPFTrack => ({
+      identifier:
+        "https://musicbrainz.org/recording/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+      title,
+      creator: "Same Artist",
+      extension: {
+        "https://musicbrainz.org/doc/jspf#track": {
+          added_by: "tester",
+          added_at: "2026-01-01T00:00:00Z",
+        },
+      },
+    });
+
+    const playlistWithDuplicates: JSPFObject = {
+      playlist: {
+        creator: "tester",
+        identifier:
+          "https://listenbrainz.org/playlist/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        date: "2026-01-01T00:00:00Z",
+        title: "Duplicate tracks playlist",
+        track: [
+          duplicateTrack("Track A"),
+          duplicateTrack("Track B"),
+          duplicateTrack("Track A"),
+        ],
+        extension: {
+          [MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION]: {
+            public: true,
+            collaborators: [],
+          },
+        },
+      },
+    };
+    playlistWithDuplicates.playlist.track[1].identifier =
+      "https://musicbrainz.org/recording/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+
+    const apiService = new APIService("");
+    const deleteSpy = jest
+      .spyOn(apiService, "deletePlaylistItems")
+      .mockResolvedValue(200);
+
+    const duplicateRouter = createMemoryRouter(
+      [
+        {
+          path: "/playlist/:playlistID/",
+          element: <PlaylistPage />,
+          loader: () => ({
+            playlist: playlistWithDuplicates,
+            coverArtGridOptions: [],
+            coverArt: null,
+          }),
+        },
+      ],
+      {
+        initialEntries: ["/playlist/duplicate-test/"],
+      }
+    );
+
+    renderWithProviders(
+      <RouterProvider router={duplicateRouter} />,
+      {
+        APIService: apiService,
+        currentUser: { id: 1, name: "tester", auth_token: "token" },
+      },
+      { wrapper: ReactQueryWrapper },
+      false
+    );
+
+    await screen.findByTestId("playlist");
+
+    const user = userEvent.setup();
+    const listens = await screen.findAllByTestId("listen");
+    expect(listens).toHaveLength(3);
+
+    await user.click(
+      within(listens[2]).getByRole("button", { name: /more actions/i })
+    );
+    await user.click(
+      within(listens[2]).getByRole("menuitem", {
+        name: /remove from playlist/i,
+      })
+    );
+
+    await waitFor(() => {
+      expect(deleteSpy).toHaveBeenCalledWith(
+        "token",
+        "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+        2
+      );
+    });
+  });
+
+  const makePlaylistTrack = (
+    recordingMBID: string,
+    title: string
+  ): JSPFTrack => ({
+    identifier: `https://musicbrainz.org/recording/${recordingMBID}`,
+    title,
+    creator: "Same Artist",
+    extension: {
+      "https://musicbrainz.org/doc/jspf#track": {
+        added_by: "tester",
+        added_at: "2026-01-01T00:00:00Z",
+      },
+    },
+  });
+
+  const makeEditablePlaylist = (
+    title: string,
+    tracks: JSPFTrack[]
+  ): JSPFObject => ({
+    playlist: {
+      creator: "tester",
+      identifier:
+        "https://listenbrainz.org/playlist/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      date: "2026-01-01T00:00:00Z",
+      title,
+      track: tracks,
+      extension: {
+        [MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION]: {
+          public: true,
+          collaborators: [],
+        },
+      },
+    },
+  });
+
+  const getRenderedTrackTitles = async (knownTitles: string[]) => {
+    const listens = await screen.findAllByTestId("listen");
+    return listens.map((listen) => {
+      return (
+        knownTitles.find((title) => within(listen).queryByText(title)) ?? null
+      );
+    });
+  };
+
+  it("keeps the other duplicate in the ambient queue when removing one occurrence", async () => {
+    store.set(ambientQueueAtom, []);
+
+    const trackA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const trackB = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let playlistData = makeEditablePlaylist("Ambient queue duplicates", [
+      makePlaylistTrack(trackA, "Track A"),
+      makePlaylistTrack(trackB, "Track B"),
+      makePlaylistTrack(trackA, "Track A"),
+    ]);
+
+    const apiService = new APIService("");
+    jest
+      .spyOn(apiService, "deletePlaylistItems")
+      .mockImplementation(async () => {
+        playlistData = makeEditablePlaylist("Ambient queue duplicates", [
+          makePlaylistTrack(trackA, "Track A"),
+          makePlaylistTrack(trackB, "Track B"),
+        ]);
+        return 200;
+      });
+
+    const playlistRouter = createMemoryRouter(
+      [
+        {
+          path: "/playlist/:playlistID/",
+          element: <PlaylistPage />,
+          loader: () => ({
+            playlist: playlistData,
+            coverArtGridOptions: [],
+            coverArt: null,
+          }),
+        },
+      ],
+      {
+        initialEntries: ["/playlist/duplicate-test/"],
+      }
+    );
+
+    renderWithProviders(
+      <RouterProvider router={playlistRouter} />,
+      {
+        APIService: apiService,
+        currentUser: { id: 1, name: "tester", auth_token: "token" },
+      },
+      { wrapper: ReactQueryWrapper },
+      false
+    );
+
+    await screen.findByTestId("playlist");
+    await waitFor(() => {
+      expect(store.get(ambientQueueAtom)).toHaveLength(3);
+    });
+
+    const queueLengths: number[] = [];
+    const unsubscribe = store.sub(ambientQueueAtom, () => {
+      queueLengths.push(store.get(ambientQueueAtom).length);
+    });
+
+    try {
+      const user = userEvent.setup();
+      const listens = await screen.findAllByTestId("listen");
+      await user.click(
+        within(listens[2]).getByRole("button", { name: /more actions/i })
+      );
+      await user.click(
+        within(listens[2]).getByRole("menuitem", {
+          name: /remove from playlist/i,
+        })
+      );
+
+      await waitFor(async () => {
+        expect(await getRenderedTrackTitles(["Track A", "Track B"])).toEqual([
+          "Track A",
+          "Track B",
+        ]);
+      });
+
+      expect(queueLengths).not.toContain(1);
+      expect(
+        store
+          .get(ambientQueueAtom)
+          .map((item) => item.track_metadata?.track_name)
+      ).toEqual(["Track A", "Track B"]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it("keeps the remaining shuffled order after removing a duplicate track", async () => {
+    const randomSpy = jest.spyOn(Math, "random").mockReturnValue(0);
+    const trackA = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa";
+    const trackB = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    let playlistData = makeEditablePlaylist("Shuffled duplicates", [
+      makePlaylistTrack(trackA, "Track A1"),
+      makePlaylistTrack(trackA, "Track A2"),
+      makePlaylistTrack(trackB, "Track B"),
+    ]);
+
+    const apiService = new APIService("");
+    const deleteSpy = jest
+      .spyOn(apiService, "deletePlaylistItems")
+      .mockImplementation(async () => {
+        playlistData = makeEditablePlaylist("Shuffled duplicates", [
+          makePlaylistTrack(trackA, "Track A1"),
+          makePlaylistTrack(trackB, "Track B"),
+        ]);
+        return 200;
+      });
+
+    const playlistRouter = createMemoryRouter(
+      [
+        {
+          path: "/playlist/:playlistID/",
+          element: <PlaylistPage />,
+          loader: () => ({
+            playlist: playlistData,
+            coverArtGridOptions: [],
+            coverArt: null,
+          }),
+        },
+      ],
+      {
+        initialEntries: ["/playlist/duplicate-test/"],
+      }
+    );
+
+    renderWithProviders(
+      <RouterProvider router={playlistRouter} />,
+      {
+        APIService: apiService,
+        currentUser: { id: 1, name: "tester", auth_token: "token" },
+      },
+      { wrapper: ReactQueryWrapper },
+      false
+    );
+
+    try {
+      await screen.findByTestId("playlist");
+
+      const user = userEvent.setup();
+      await user.selectOptions(screen.getByRole("combobox"), "Shuffle");
+
+      expect(
+        await getRenderedTrackTitles(["Track A1", "Track A2", "Track B"])
+      ).toEqual(["Track A2", "Track B", "Track A1"]);
+
+      const listens = await screen.findAllByTestId("listen");
+      await user.click(
+        within(listens[0]).getByRole("button", { name: /more actions/i })
+      );
+      await user.click(
+        within(listens[0]).getByRole("menuitem", {
+          name: /remove from playlist/i,
+        })
+      );
+
+      await waitFor(() => {
+        expect(deleteSpy).toHaveBeenCalledWith(
+          "token",
+          "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+          trackA,
+          1
+        );
+      });
+
+      await waitFor(async () => {
+        expect(
+          await getRenderedTrackTitles(["Track A1", "Track A2", "Track B"])
+        ).toEqual(["Track B", "Track A1"]);
+      });
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 });
 
