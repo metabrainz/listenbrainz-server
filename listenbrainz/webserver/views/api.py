@@ -14,7 +14,7 @@ from data.model.external_service import ExternalServiceType
 from listenbrainz.db import listens_importer, tags
 from listenbrainz.db.exceptions import DatabaseException
 from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
-from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
+from listenbrainz.webserver import listenstore_connection, db_conn
 from listenbrainz.webserver.decorators import api_listenstore_needed
 from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINoContent, APINotFound, APIServiceUnavailable, \
@@ -26,7 +26,7 @@ from listenbrainz.webserver.views.api_tools import insert_payload, log_raise_400
     is_valid_uuid, MAX_LISTEN_PAYLOAD_SIZE, MAX_LISTENS_PER_REQUEST, MAX_LISTEN_SIZE, LISTEN_TYPE_SINGLE, \
     LISTEN_TYPE_IMPORT, LISTEN_TYPE_PLAYING_NOW, validate_auth_header, \
     get_non_negative_param, _parse_int_arg, _validate_get_listens_endpoint_params
-from listenbrainz.messybrainz import submit_recording
+from listenbrainz.messybrainz import get_submission_from_track_metadata, submit_listens_and_sing_me_a_sweet_song
 
 api_bp = Blueprint('api_v1', __name__)
 
@@ -138,17 +138,11 @@ def submit_listen():
     if listen_type == LISTEN_TYPE_PLAYING_NOW and request.args.get('return_msid', False):
         listen = validated_payload[0]
         track_metadata = listen.get("track_metadata", {})
-        duration = track_metadata.get('duration') or (
-            track_metadata.get('duration_ms') or 0) / 1000 or None
         additional_info = track_metadata.get("additional_info", {})
-        track_number = additional_info.get('tracknumber')
 
-        msid = submit_recording(connection=listens_conn,
-                        recording=track_metadata.get('track_name'),
-                        artist=track_metadata.get('artist_name'),
-                        release=track_metadata.get('release_name'),
-                        track_number=track_number,
-                        duration=duration)
+        submission = get_submission_from_track_metadata(track_metadata)
+        msid = submit_listens_and_sing_me_a_sweet_song([submission])[0]
+
         if msid:
             # Set additional_info if it doesn't exist already in the listen metadata
             track_metadata["additional_info"] = additional_info
