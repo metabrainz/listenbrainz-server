@@ -1,4 +1,4 @@
-import { isValid } from "date-fns";
+import { isValid, parseISO } from "date-fns";
 import { useEffect, useState } from "react";
 
 export function getKeyForOrder(
@@ -28,12 +28,13 @@ export function formatReleaseDate(
     day: "numeric",
   }
 ) {
-  if (!releaseDate || !isValid(new Date(releaseDate))) {
+  // parseISO reads date-only strings as local time. new Date() reads them as UTC,
+  // which shows the previous day in timezones behind UTC.
+  const date = parseISO(releaseDate ?? "");
+  if (!isValid(date)) {
     return "-";
   }
-  return new Intl.DateTimeFormat(undefined, formatOptions).format(
-    new Date(Date.parse(releaseDate))
-  );
+  return new Intl.DateTimeFormat(undefined, formatOptions).format(date);
 }
 
 export function formatListenCount(listenCount: number) {

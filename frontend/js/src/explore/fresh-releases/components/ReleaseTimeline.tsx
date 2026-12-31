@@ -201,9 +201,10 @@ function createMarks(
     });
 
     const dates = Object.keys(releasesPerDate).map((date) => parseISO(date));
-    const recentDateStr = format(startOfDay(new Date()), "yyyy-MM-dd");
+    const today = startOfDay(new Date());
+    const recentDateStr = format(today, "yyyy-MM-dd");
     const closestDateStr = dates.length
-      ? format(closestTo(new Date(recentDateStr), dates)!, "yyyy-MM-dd")
+      ? format(closestTo(today, dates)!, "yyyy-MM-dd")
       : recentDateStr;
 
     const todayLabel = recentDateStr === closestDateStr ? "Today" : "Recent";
