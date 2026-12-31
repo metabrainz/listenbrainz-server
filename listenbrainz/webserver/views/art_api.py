@@ -751,6 +751,7 @@ def _cover_art_yim_overview(user_name, stats, year, options, styles):
     return render_template("art/svg-templates/year-in-music/yim-overview.svg", **props, **options, **styles)
 
 
+@art_api_bp.get("/year-in-music/<mb_username:user_name>")
 @art_api_bp.get("/year-in-music/<int:year>/<mb_username:user_name>")
 @crossdomain
 @ratelimit()
