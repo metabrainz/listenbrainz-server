@@ -245,8 +245,10 @@ def get_personal_recommendation_events_for_feed(db_conn, user_id: int, min_ts: i
           FROM user_timeline_event
           JOIN "user"
             ON user_timeline_event.user_id = "user".id
-         WHERE (user_timeline_event.metadata -> 'users') @> (:user_id)::text::jsonb
-            OR user_timeline_event.user_id = :user_id
+         WHERE (
+               (user_timeline_event.metadata -> 'users') @> (:user_id)::text::jsonb
+               OR user_timeline_event.user_id = :user_id
+         )
            AND user_timeline_event.created > :min_ts
            AND user_timeline_event.created < :max_ts
            AND user_timeline_event.event_type = :event_type
