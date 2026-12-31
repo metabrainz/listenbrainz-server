@@ -516,14 +516,21 @@ export default function PlaylistPage() {
         trackIndex
       );
       if (status === 200) {
-        tracks.splice(trackIndex, 1);
+        const remainingTracks = tracks.filter(
+          (_track, index) => index !== trackIndex
+        );
         const newPlaylist = {
           ...playlist,
-          track: [...tracks],
+          track: remainingTracks,
         };
+        setPlaylist(newPlaylist);
+        // Keep the current shuffled order, dropping only the deleted occurrence.
+        setShuffledTracks((prev) =>
+          prev ? prev.filter((track) => track !== trackToDelete) : prev
+        );
         removeTrackFromAmbientQueue({
           track: trackToDelete,
-          index: -1,
+          index: trackIndex,
         });
         emitPlaylistChanged(newPlaylist);
         revalidator.revalidate();
