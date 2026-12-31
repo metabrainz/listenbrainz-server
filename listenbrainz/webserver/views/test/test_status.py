@@ -120,3 +120,31 @@ class StatusViewsTestCase(IntegrationTestCase):
             1,
             "artists_week"
         )
+
+    @patch.object(status_api, "cache")
+    @patch.object(status_api.db_stats, "get_sitewide_stats")
+    def test_get_global_stats_timestamp_returns_oldest_timestamp(self, mock_get_sitewide_stats, mock_cache):
+        mock_cache.get.return_value = None
+        timestamps = {
+            "this_week": 500,
+            "this_month": 100,
+            "this_year": 1000,
+            "week": 300,
+            "month": 200,
+            "quarter": 400,
+            "year": 600,
+            "half_yearly": 700,
+            "all_time": 800,
+        }
+        mock_get_sitewide_stats.side_effect = lambda entity, stats_range: {
+            "last_updated": timestamps[stats_range]
+        }
+
+        result = status_api.get_global_stats_timestamp("artists")
+
+        self.assertEqual(result, 100)
+        mock_cache.set.assert_called_once_with(
+            status_api.status_cache_helpers.STATUS_PREFIX + ".global-stats-timestamp-artists",
+            100,
+            status_api.CACHE_TIME,
+        )

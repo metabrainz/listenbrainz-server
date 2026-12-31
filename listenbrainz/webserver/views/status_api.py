@@ -183,7 +183,7 @@ def get_global_stats_timestamp(entity):
             if oldest is None:
                 oldest = last_updated
 
-            if oldest < last_updated:
+            if last_updated < oldest:
                 oldest = last_updated
 
         last_updated = oldest
