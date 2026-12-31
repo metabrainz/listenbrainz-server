@@ -24,7 +24,7 @@ from listenbrainz.webserver.decorators import crossdomain, api_listens_db_needed
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound, APIForbidden, APIError, PlaylistAPIXMLError, APIUnauthorized, APIServiceUnavailable
 from brainzutils.ratelimit import ratelimit
 from listenbrainz.webserver.views.api_tools import log_raise_400, is_valid_uuid, validate_auth_header, \
-    _filter_description_html, get_non_negative_param
+    _filter_description_html, get_non_negative_param, get_json_object
 from listenbrainz.db.model.playlist import Playlist, WritablePlaylist, WritablePlaylistRecording, \
     PLAYLIST_EXTENSION_URI, PLAYLIST_TRACK_URI_PREFIX, PLAYLIST_URI_PREFIX, PLAYLIST_TRACK_EXTENSION_URI, \
     PLAYLIST_ARTIST_URI_PREFIX, PLAYLIST_RELEASE_URI_PREFIX
@@ -38,8 +38,6 @@ DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL = 25
 
 def _validate_tags_payload(data):
     """Check the request shape; the tag rules themselves live in db_playlist.add_tags_to_playlist."""
-    if not isinstance(data, dict):
-        log_raise_400("Invalid JSON document submitted.")
     tags = data.get("tags")
     if tags is None:
         log_raise_400("Missing 'tags' in request body.")
@@ -327,7 +325,7 @@ def create_playlist():
 
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
     validate_create_playlist_required_items(data)
     validate_playlist(data)
 
@@ -477,7 +475,7 @@ def edit_playlist(playlist_mbid):
 
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
     validate_playlist(data)
 
     if not is_valid_uuid(playlist_mbid):
@@ -674,7 +672,7 @@ def add_playlist_item(playlist_mbid, offset):
     if not playlist.is_modifiable_by(user["id"]):
         raise APIForbidden("You are not allowed to add recordings to this playlist.")
 
-    data = request.json
+    data = get_json_object()
     validate_playlist(data)
 
     if len(data["playlist"]["track"]) > MAX_RECORDINGS_PER_ADD:
@@ -736,7 +734,7 @@ def move_playlist_item(playlist_mbid):
     if not playlist.is_modifiable_by(user["id"]):
         raise APIForbidden("You are not allowed to move recordings in this playlist.")
 
-    data = request.json
+    data = get_json_object()
     validate_move_data(data)
 
     try:
@@ -787,7 +785,7 @@ def delete_playlist_item(playlist_mbid):
     if not playlist.is_modifiable_by(user["id"]):
         raise APIForbidden("You are not allowed to remove recordings from this playlist.")
 
-    data = request.json
+    data = get_json_object()
     validate_delete_data(data)
 
     try:
@@ -894,7 +892,7 @@ def add_playlist_tags(playlist_mbid):
     if playlist.creator_id != user["id"]:
         raise APIForbidden("You are not allowed to edit tags on this playlist.")
 
-    tags = _validate_tags_payload(request.json)
+    tags = _validate_tags_payload(get_json_object())
     try:
         added = db_playlist.add_tags_to_playlist(db_conn, playlist.id, tags)
     except ValueError as e:
@@ -1269,7 +1267,7 @@ def export_playlist_jspf(service):
                             f" to use this feature.")
 
     is_public = parse_boolean_arg("is_public", True)
-    jspf = {"playlist": request.json}
+    jspf = {"playlist": get_json_object()}
     try:
         if service == "spotify":
             url = export_to_spotify(user["auth_token"], token["access_token"], is_public, jspf=jspf)

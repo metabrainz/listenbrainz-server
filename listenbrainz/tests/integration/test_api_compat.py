@@ -466,3 +466,19 @@ class APICompatTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(response['scrobble']['album']['#text'], 'Jawani Diwani')
         self.assertEqual(response['scrobble']['album']['@corrected'], '1')
         self.assertEqual(response['scrobble']['timestamp'], str(timestamp))
+
+    def test_api_auth_approve_missing_token(self):
+        """ Test that api_auth_approve keeps its existing response when the token is missing. """
+        with self.client.session_transaction() as session:
+            session["_user_id"] = self.lb_user["login_id"]
+            session["_fresh"] = True
+
+        response = self.client.post(
+            self.custom_url_for("api_compat.api_auth_approve"),
+            json={},
+        )
+        self.assert200(response)
+        self.assertEqual(
+            response.json["message"],
+            "Missing required parameters. Please provide correct parameters and try again.",
+        )

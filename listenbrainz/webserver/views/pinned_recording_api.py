@@ -2,7 +2,7 @@ import listenbrainz.db.user as db_user
 import listenbrainz.db.pinned_recording as db_pinned_rec
 from listenbrainz import synapse_client
 
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, jsonify
 
 from listenbrainz.db.msid_mbid_mapping import fetch_track_metadata_for_items
 from listenbrainz.webserver import db_conn, listens_conn
@@ -15,6 +15,7 @@ from listenbrainz.webserver.views.api_tools import (
     MAX_ITEMS_PER_GET,
     get_non_negative_param,
     validate_auth_header,
+    get_json_object,
 )
 from listenbrainz.db.model.pinned_recording import WritablePinnedRecording
 from pydantic import ValidationError
@@ -52,7 +53,7 @@ def pin_recording_for_user():
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
 
     if "recording_msid" not in data and "recording_mbid" not in data:
         log_raise_400("JSON document must contain either recording_msid or recording_mbid", data)
@@ -425,7 +426,7 @@ def update_blurb_content_pinned_recording(row_id):
     """
     user = validate_auth_header()
 
-    data = request.json
+    data = get_json_object()
     try:
         row_id = int(row_id)
         pin = db_pinned_rec.get_pin_by_id(db_conn, row_id)

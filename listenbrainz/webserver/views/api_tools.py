@@ -19,6 +19,7 @@ import sentry_sdk
 from typing import NoReturn
 
 from flask import current_app, jsonify, request
+from werkzeug.exceptions import BadRequest
 
 from listenbrainz.listenstore import LISTEN_MINIMUM_TS
 from listenbrainz.webserver import API_LISTENED_AT_ALLOWED_SKEW, auth_db_connection
@@ -446,6 +447,18 @@ def publish_data_to_queue(data, exchange, declare, mandatory=False):
     except Exception:
         current_app.logger.error("Cannot publish to rabbitmq channel:", exc_info=True)
         raise APIServiceUnavailable("Cannot submit listens to queue, please try again later.")
+
+
+def get_json_object():
+    """Parse the request body and ensure the top-level JSON value is an object."""
+    try:
+        data = request.get_json()
+    except BadRequest as exc:
+        raise APIBadRequest("Invalid JSON document submitted.") from exc
+
+    if not isinstance(data, dict):
+        raise APIBadRequest("Request body must be a JSON object.")
+    return data
 
 
 def get_non_negative_param(param, default=None):

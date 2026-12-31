@@ -137,3 +137,15 @@ class UserSettingsAPITestCase(ListenAPIIntegrationTestCase):
 
         prefs = db_user_setting.get_brainzplayer_prefs(self.db_conn, self.user["id"])
         self.assertEqual(prefs, {"brainzplayer": {"notificationsEnabled": False}})
+
+    def test_update_flair_null_flair(self):
+        """ Test that POST /1/settings/flair accepts {"flair": null}. """
+        headers = {"Authorization": f"Token {self.user['auth_token']}"}
+
+        response = self.client.post(
+            self.custom_url_for("user_settings_api_v1.update_flair"),
+            json={"flair": None},
+            headers=headers,
+        )
+        self.assert200(response)
+        self.assertEqual(response.json, {"success": True})

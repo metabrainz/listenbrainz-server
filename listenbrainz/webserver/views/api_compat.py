@@ -11,7 +11,7 @@ from listenbrainz.webserver.errors import InvalidAPIUsage, CompatError, ListenVa
 import xmltodict
 
 from listenbrainz.webserver.models import SubmitListenUserMetadata
-from listenbrainz.webserver.views.api_tools import insert_payload, validate_listen, LISTEN_TYPE_SINGLE, LISTEN_TYPE_PLAYING_NOW
+from listenbrainz.webserver.views.api_tools import insert_payload, validate_listen, LISTEN_TYPE_SINGLE, LISTEN_TYPE_PLAYING_NOW, get_json_object
 
 from listenbrainz.db.lastfm_user import User
 from listenbrainz.db.lastfm_session import Session
@@ -42,7 +42,7 @@ def api_auth():
 def api_auth_approve():
     """ Authenticate the user token provided.
     """
-    data = request.json
+    data = get_json_object()
     user = User.load_by_name(db_conn, current_user.musicbrainz_id)
     if "token" not in data:
         return jsonify({"message": "Missing required parameters. Please provide correct parameters and try again."})

@@ -19,7 +19,7 @@ from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APIServiceUnavailable
 from listenbrainz.webserver.utils import parse_boolean_arg
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, validate_auth_header, MAX_ITEMS_PER_GET
+from listenbrainz.webserver.views.api_tools import get_json_object, is_valid_uuid, validate_auth_header, MAX_ITEMS_PER_GET
 
 metadata_bp = Blueprint('metadata', __name__)
 
@@ -176,15 +176,15 @@ def metadata_recording_post():
     :statuscode 200: you have data!
     :statuscode 400: invalid recording_mbid arguments
     """
-    data = request.json
+    data = get_json_object()
 
     incs = parse_incs(data.get("inc"))
 
-    try:
-        recording_mbids = data["recording_mbids"]
-    except KeyError:
+    recording_mbids = data.get("recording_mbids")
+    if not isinstance(recording_mbids, list):
         raise APIBadRequest(
-            "recording_mbids JSON element must be present and contain a list of recording_mbids")
+            "recording_mbids JSON element must be present and contain a list of recording_mbids"
+        )
 
     for mbid in recording_mbids:
         if not is_valid_uuid(mbid):
@@ -346,7 +346,7 @@ def get_mbid_mapping():
 
 def make_acrr_input(recording):
     """ Create input for ArtistCreditRecordingReleaseLookup labs api query """
-    if "release_name" in recording:
+    if recording.get("release_name"):
         return ArtistCreditRecordingReleaseLookupInput(
             artist_credit_name=recording["artist_name"],
             recording_name=recording["recording_name"],
@@ -443,9 +443,10 @@ def get_mbid_mapping_post():
     # Require a valid auth header for this endpoint
     _ = validate_auth_header()
 
-    data = request.json
-    recordings = data.get("recordings", [])
-    if not recordings:
+    data = get_json_object()
+
+    recordings = data.get("recordings")
+    if not isinstance(recordings, list) or not recordings:
         raise APIBadRequest("recordings is invalid or not present in body")
 
     if len(recordings) > MAX_LOOKUPS_PER_POST:
@@ -454,13 +455,17 @@ def get_mbid_mapping_post():
     all_params = {}
     all_results = []
     for idx, recording in enumerate(recordings):
+        if not isinstance(recording, dict):
+            raise APIBadRequest(f"Recording {idx} must be a JSON object")
         artist_name = recording.get("artist_name")
         recording_name = recording.get("recording_name")
         release_name = recording.get("release_name")
-        if not artist_name:
+        if not isinstance(artist_name, str) or not artist_name:
             raise APIBadRequest(f"Recording {idx} artist_name is invalid or not present")
-        if not recording_name:
+        if not isinstance(recording_name, str) or not recording_name:
             raise APIBadRequest(f"Recording {idx} recording_name is invalid or not present")
+        if release_name is not None and not isinstance(release_name, str):
+            raise APIBadRequest(f"Recording {idx} release_name is invalid")
         if len(artist_name) + len(recording_name) + len(release_name or "") > MAX_MAPPING_QUERY_LENGTH:
             raise APIBadRequest(f"Recording {idx} total number of characters in artist_name, recording_name and"
                                 f" release_name arguments must be less than {MAX_MAPPING_QUERY_LENGTH}")
@@ -516,8 +521,10 @@ def submit_manual_mapping():
     """
     user = validate_auth_header()
 
-    recording_msid = request.json.get("recording_msid")
-    recording_mbid = request.json.get("recording_mbid")
+    data = get_json_object()
+
+    recording_msid = data.get("recording_msid")
+    recording_mbid = data.get("recording_mbid")
     if not recording_msid or not is_valid_uuid(recording_msid):
         raise APIBadRequest("recording_msid is invalid or not present in arguments")
     if not recording_mbid or not is_valid_uuid(recording_mbid):
