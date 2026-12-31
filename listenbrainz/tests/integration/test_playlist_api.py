@@ -620,6 +620,102 @@ class PlaylistAPITestCase(IntegrationTestCase):
             [PLAYLIST_TRACK_URI_PREFIX + mbids[2]],
         )
 
+    def _create_playlist(self, user, playlist=None):
+        response = self.client.post(
+            self.custom_url_for("playlist_api_v1.create_playlist"),
+            json=playlist or get_test_data(),
+            headers={"Authorization": "Token {}".format(user["auth_token"])}
+        )
+        self.assert200(response)
+        return response.json["playlist_mbid"]
+
+    def _replace_items(self, user, playlist_mbid, data):
+        return self.client.post(
+            self.custom_url_for("playlist_api_v1.replace_playlist_items", playlist_mbid=playlist_mbid),
+            headers={"Authorization": "Token {}".format(user["auth_token"])},
+            json=data
+        )
+
+    def _get_track_identifiers(self, user, playlist_mbid):
+        response = self.client.get(
+            self.custom_url_for("playlist_api_v1.get_playlist", playlist_mbid=playlist_mbid, fetch_metadata="false"),
+            headers={"Authorization": "Token {}".format(user["auth_token"])}
+        )
+        self.assert200(response)
+        return [track["identifier"] for track in response.json["playlist"]["track"]]
+
+    def test_playlist_recording_replace(self):
+        """Test replacing all the recordings of a playlist in one call, and clearing it"""
+        playlist_mbid = self._create_playlist(self.user)
+
+        mbids = [
+            "4a77a078-e91a-4522-a409-3b58aa7de3ae",
+            "57ef4803-5181-4b3d-8dd6-8b9d9ca83e2a",
+            "97e69767-5d34-4c97-b36a-f3b2b1ef9dae",
+        ]
+        replace = {"playlist": {"track": [{"identifier": [PLAYLIST_TRACK_URI_PREFIX + mbid]} for mbid in mbids]}}
+        response = self._replace_items(self.user, playlist_mbid, replace)
+        self.assert200(response)
+
+        # The original recording is gone and the new ones are in the given order
+        self.assertEqual(
+            self._get_track_identifiers(self.user, playlist_mbid),
+            [[PLAYLIST_TRACK_URI_PREFIX + mbid] for mbid in mbids]
+        )
+
+        # An empty track list removes all the recordings
+        response = self._replace_items(self.user, playlist_mbid, {"playlist": {"track": []}})
+        self.assert200(response)
+        self.assertEqual(self._get_track_identifiers(self.user, playlist_mbid), [])
+
+    def test_playlist_recording_replace_by_collaborator(self):
+        """Test that a collaborator may replace the recordings of a playlist"""
+        playlist = get_test_data()
+        playlist["playlist"]["extension"][PLAYLIST_EXTENSION_URI]["collaborators"] = [self.user2["musicbrainz_id"]]
+        playlist_mbid = self._create_playlist(self.user, playlist)
+
+        mbid = "4a77a078-e91a-4522-a409-3b58aa7de3ae"
+        replace = {"playlist": {"track": [{"identifier": [PLAYLIST_TRACK_URI_PREFIX + mbid]}]}}
+        response = self._replace_items(self.user2, playlist_mbid, replace)
+        self.assert200(response)
+        self.assertEqual(
+            self._get_track_identifiers(self.user, playlist_mbid),
+            [[PLAYLIST_TRACK_URI_PREFIX + mbid]]
+        )
+
+    def test_playlist_recording_replace_errors(self):
+        """Test that invalid replace requests are rejected and leave the playlist unchanged"""
+        playlist_mbid = self._create_playlist(self.user)
+        original = self._get_track_identifiers(self.user, playlist_mbid)
+        valid = {"playlist": {"track": [
+            {"identifier": [PLAYLIST_TRACK_URI_PREFIX + "4a77a078-e91a-4522-a409-3b58aa7de3ae"]}
+        ]}}
+
+        # Missing track list
+        response = self._replace_items(self.user, playlist_mbid, {"playlist": {}})
+        self.assert400(response)
+
+        # Invalid recording identifier
+        response = self._replace_items(
+            self.user, playlist_mbid, {"playlist": {"track": [{"identifier": "not-a-recording-uri"}]}}
+        )
+        self.assert400(response)
+
+        # A user who is neither the creator nor a collaborator
+        response = self._replace_items(self.user2, playlist_mbid, valid)
+        self.assert403(response)
+
+        # Invalid playlist id
+        response = self._replace_items(self.user, "not-a-uuid", valid)
+        self.assert400(response)
+
+        # Too many recordings
+        with mock.patch.object(playlist_api, "MAX_RECORDINGS_PER_REPLACE", 0):
+            response = self._replace_items(self.user, playlist_mbid, valid)
+        self.assert400(response)
+
+        self.assertEqual(self._get_track_identifiers(self.user, playlist_mbid), original)
+
     def test_playlist_recording_move(self):
 
         playlist = {
