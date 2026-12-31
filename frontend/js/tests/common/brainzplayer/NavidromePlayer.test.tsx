@@ -43,6 +43,7 @@ const defaultProps = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 
 const contextWithoutAuth = {
@@ -325,7 +326,9 @@ describe("NavidromePlayer", () => {
       );
 
       const webUrl = playerRef.current?.getTrackWebUrl(mockTrack);
-      expect(webUrl).toBe(`https://test.navidrome.com/#/album/${mockTrack.albumId}/show`);
+      expect(webUrl).toBe(
+        `https://test.navidrome.com/#/album/${mockTrack.albumId}/show`
+      );
     });
   });
 
@@ -464,7 +467,9 @@ describe("NavidromePlayer", () => {
       );
 
       const artworkUrl = playerRef.current?.getTrackArtworkUrl(mockTrack);
-      expect(artworkUrl).toContain("https://test.navidrome.com/rest/getCoverArt");
+      expect(artworkUrl).toContain(
+        "https://test.navidrome.com/rest/getCoverArt"
+      );
       expect(artworkUrl).toContain(`id=${mockTrack.albumId}`);
       expect(artworkUrl).toContain("u=test-user");
       expect(artworkUrl).toContain("t=test-md5-token");

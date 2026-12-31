@@ -125,9 +125,9 @@ const searchForYoutubeTrack = async (
   }
 
   if (response.status === 429) {
-    throw new Error(
-      "We couldn't play this track because we ran out of Youtube quota, sorry about the inconvenience."
-    );
+    // The body of a 429 response is not always JSON
+    // eslint-disable-next-line no-throw-literal
+    throw { status: 429 };
   }
 
   const responseBody = await response.json();

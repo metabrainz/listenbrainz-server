@@ -392,10 +392,7 @@ export default class NavidromePlayer
         this.handleAuthenticationError();
         return;
       }
-      handleError(
-        errorObject.message ?? errorObject,
-        "Error searching on Navidrome"
-      );
+      handleError(errorObject, "Error searching on Navidrome");
       onTrackNotFound();
     }
   };

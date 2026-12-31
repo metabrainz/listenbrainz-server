@@ -75,6 +75,7 @@ const props: YoutubePlayerProps = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 
 const setupComponent = (propsOverride?: Partial<YoutubePlayerProps>) => {
@@ -101,6 +102,38 @@ describe("YoutubePlayer", () => {
     store.set(currentDataSourceNameAtom, "youtube");
     jest.clearAllMocks();
     mockYoutubeProps = {};
+  });
+
+  const searchWithError = async (reason: string) => {
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: () => Promise.resolve({ error: { errors: [{ reason }] } }),
+    });
+    const instance = await setupComponent();
+    instance.youtubePlayer = {} as any;
+    await instance.searchAndPlayTrack({
+      listened_at: 0,
+      track_metadata: { track_name: "foo", artist_name: "bar" },
+    });
+    return instance;
+  };
+
+  it("reports an exceeded quota and moves on", async () => {
+    const instance = await searchWithError("quotaExceeded");
+    expect(props.onQuotaExceeded).toHaveBeenCalledWith(instance);
+    expect(props.handleError).not.toHaveBeenCalled();
+    expect(props.onTrackNotFound).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows other search errors", async () => {
+    await searchWithError("forbidden");
+    expect(props.onQuotaExceeded).not.toHaveBeenCalled();
+    expect(props.handleError).toHaveBeenCalledWith(
+      { errors: [{ reason: "forbidden" }] },
+      "Youtube player error"
+    );
+    expect(props.onTrackNotFound).toHaveBeenCalledTimes(1);
   });
 
   it("renders the youtube player wrapper", async () => {

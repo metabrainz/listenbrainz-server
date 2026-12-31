@@ -60,6 +60,7 @@ const defaultProps = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 const setupComponent = (propsOverride?: Partial<DataSourceProps>) => {
   let playerInstance: InternetArchivePlayer | null;

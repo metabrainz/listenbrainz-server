@@ -47,6 +47,7 @@ const defaultProps = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 
 const contextWithoutToken = {
@@ -85,9 +86,7 @@ const mockTrack: FunkwhaleTrack = {
 
 const mockAudioBlob = new Blob(["audio data"], { type: "audio/mpeg" });
 
-const refreshFunkwhaleToken = jest
-  .fn()
-  .mockResolvedValue("new-access-token");
+const refreshFunkwhaleToken = jest.fn().mockResolvedValue("new-access-token");
 
 describe("FunkwhalePlayer", () => {
   beforeEach(() => {
@@ -347,7 +346,9 @@ describe("FunkwhalePlayer", () => {
         },
       };
 
-      const artistName = playerRef.current?.getArtistNamesFromTrack(trackWithArtist);
+      const artistName = playerRef.current?.getArtistNamesFromTrack(
+        trackWithArtist
+      );
       expect(artistName).toBe("Single Artist");
     });
 
@@ -390,7 +391,9 @@ describe("FunkwhalePlayer", () => {
         ],
       };
 
-      const artistName = playerRef.current?.getArtistNamesFromTrack(trackWithArtistCredit);
+      const artistName = playerRef.current?.getArtistNamesFromTrack(
+        trackWithArtistCredit
+      );
       expect(artistName).toBe("Artist One & Artist Two");
     });
 
@@ -411,7 +414,9 @@ describe("FunkwhalePlayer", () => {
         modification_date: "2024-01-01T00:00:00Z",
       };
 
-      const artistName = playerRef.current?.getArtistNamesFromTrack(trackWithoutArtist);
+      const artistName = playerRef.current?.getArtistNamesFromTrack(
+        trackWithoutArtist
+      );
       expect(artistName).toBe("");
     });
   });
@@ -424,9 +429,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
       expect(audio.volume).toBe(0.5);
 
       rerender(
@@ -445,9 +448,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
       expect(audio.crossOrigin).toBe("anonymous");
     });
   });
@@ -502,9 +503,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
 
       // Test play event
       act(() => {
@@ -527,9 +526,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
 
       act(() => {
         audio.dispatchEvent(new Event("ended"));
@@ -549,9 +546,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
 
       // Mock the duration property
       Object.defineProperty(audio, "duration", {
@@ -577,9 +572,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
 
       // Mock the currentTime property
       Object.defineProperty(audio, "currentTime", {
@@ -607,9 +600,7 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audio = screen.getByTestId(
-        "funkwhale-audio"
-      ) as HTMLAudioElement;
+      const audio = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
 
       // Mock audio error
       Object.defineProperty(audio, "error", {
@@ -654,7 +645,9 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const result = await playerRef.current?.getAuthenticatedAudioUrl("/api/v1/listen/123/");
+      const result = await playerRef.current?.getAuthenticatedAudioUrl(
+        "/api/v1/listen/123/"
+      );
 
       expect(fetchMock).toHaveBeenCalledWith(
         "https://test.funkwhale.audio/api/v1/listen/123/",
@@ -703,7 +696,9 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const result = await playerRef.current?.getAuthenticatedAudioUrl("/api/v1/listen/999/");
+      const result = await playerRef.current?.getAuthenticatedAudioUrl(
+        "/api/v1/listen/999/"
+      );
 
       expect(result).toBe(null);
     });
@@ -716,7 +711,9 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const result = await playerRef.current?.getAuthenticatedAudioUrl("/api/v1/listen/123/");
+      const result = await playerRef.current?.getAuthenticatedAudioUrl(
+        "/api/v1/listen/123/"
+      );
 
       expect(result).toBe(null);
       expect(fetchMock).not.toHaveBeenCalled();
@@ -730,7 +727,9 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audioElement = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
+      const audioElement = screen.getByTestId(
+        "funkwhale-audio"
+      ) as HTMLAudioElement;
 
       // Set first blob URL
       playerRef.current?.setAudioSrc(audioElement, "blob:first-url");
@@ -839,7 +838,9 @@ describe("FunkwhalePlayer", () => {
         </GlobalAppContext.Provider>
       );
 
-      const audioElement = screen.getByTestId("funkwhale-audio") as HTMLAudioElement;
+      const audioElement = screen.getByTestId(
+        "funkwhale-audio"
+      ) as HTMLAudioElement;
       audioPlaySpy = jest.spyOn(audioElement, "play").mockResolvedValue();
 
       await act(async () => {
@@ -847,7 +848,9 @@ describe("FunkwhalePlayer", () => {
       });
 
       // Verify track info fetch
-      expect(fetchMock.mock.calls[0][0]).toBe("https://test.funkwhale.audio/api/v1/tracks/123/");
+      expect(fetchMock.mock.calls[0][0]).toBe(
+        "https://test.funkwhale.audio/api/v1/tracks/123/"
+      );
       expect(fetchMock.mock.calls[0][1]).toMatchObject({
         headers: {
           Authorization: "Bearer test-token",
@@ -856,7 +859,9 @@ describe("FunkwhalePlayer", () => {
       });
 
       // Verify audio blob fetch
-      expect(fetchMock.mock.calls[1][0]).toBe("https://test.funkwhale.audio/api/v1/listen/123/");
+      expect(fetchMock.mock.calls[1][0]).toBe(
+        "https://test.funkwhale.audio/api/v1/listen/123/"
+      );
       expect(fetchMock.mock.calls[1][1]).toMatchObject({
         headers: {
           Authorization: "Bearer test-token",

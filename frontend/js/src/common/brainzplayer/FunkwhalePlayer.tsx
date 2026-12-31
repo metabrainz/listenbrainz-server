@@ -446,10 +446,7 @@ export default class FunkwhalePlayer
         );
         return;
       }
-      handleError(
-        errorObject.message ?? errorObject,
-        "Error searching on Funkwhale"
-      );
+      handleError(errorObject, "Error searching on Funkwhale");
       onTrackNotFound();
     }
   };

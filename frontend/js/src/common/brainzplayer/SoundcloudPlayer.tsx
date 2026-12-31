@@ -276,10 +276,7 @@ export default class SoundcloudPlayer
         return;
       }
       onTrackNotFound();
-      handleError(
-        errorObject.message ?? errorObject,
-        "Error searching on Soundcloud"
-      );
+      handleError(errorObject, "Error searching on Soundcloud");
     }
   };
 

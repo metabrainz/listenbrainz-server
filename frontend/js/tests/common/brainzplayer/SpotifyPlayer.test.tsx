@@ -47,6 +47,7 @@ const props = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 
 const spotifyUserWithPermissions = {
@@ -242,6 +243,26 @@ describe("SpotifyPlayer", () => {
 
     // Ensure searchAndPlayTrack was NOT called
     expect(searchForSpotifyTrackMock).not.toHaveBeenCalled();
+  });
+
+  it("passes the status of a failed playback request to handleError", async () => {
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      statusText: "Too Many Requests",
+      json: () =>
+        Promise.resolve({
+          error: { status: 429, message: "API rate limit exceeded" },
+        }),
+    });
+    const handleError = jest.fn();
+    const instance = await setupComponent({ handleError });
+    Object.assign(instance, { deviceId: "fake-device", spotifyPlayer: {} });
+    await instance.playSpotifyURI("spotify:track:foo");
+    expect(handleError).toHaveBeenCalledWith(
+      { status: 429, message: "API rate limit exceeded" },
+      "Error playing on Spotify"
+    );
   });
 
   describe("hasPermissions", () => {

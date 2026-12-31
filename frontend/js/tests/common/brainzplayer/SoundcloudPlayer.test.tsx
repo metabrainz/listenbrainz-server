@@ -61,6 +61,7 @@ const defaultProps: SoundCloudPlayerProps = {
   handleWarning: jest.fn(),
   handleSuccess: jest.fn(),
   onInvalidateDataSource: jest.fn(),
+  onQuotaExceeded: jest.fn(),
 };
 const setupComponent = (propsOverride?: Partial<SoundCloudPlayerProps>) => {
   let playerInstance: SoundcloudPlayer | null;
@@ -83,6 +84,24 @@ const setupComponent = (propsOverride?: Partial<SoundCloudPlayerProps>) => {
   );
 };
 describe("SoundcloudPlayer", () => {
+  it("passes the whole search error to handleError", async () => {
+    const error = { code: 429, message: "rate limit exceeded" };
+    window.fetch = jest.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: () => Promise.resolve(error),
+    });
+    const instance = await setupComponent();
+    await instance.searchAndPlayTrack({
+      listened_at: 0,
+      track_metadata: { track_name: "foo", artist_name: "bar" },
+    });
+    expect(defaultProps.handleError).toHaveBeenCalledWith(
+      error,
+      "Error searching on Soundcloud"
+    );
+  });
+
   beforeEach(() => {
     store.set(currentDataSourceNameAtom, "soundcloud");
     // Attach  fake SoundCloud widget to the global window object.
