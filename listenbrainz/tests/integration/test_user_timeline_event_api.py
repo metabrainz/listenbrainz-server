@@ -535,6 +535,18 @@ class UserTimelineAPITestCase(ListenAPIIntegrationTestCase):
         )
         self.assert400(r)
 
+    def test_hide_events_for_bad_request_invalid_event_id(self):
+        # send request to hide event
+        r = self.client.post(
+            self.custom_url_for(
+                'user_timeline_event_api_bp.hide_user_timeline_event',
+                user_name=self.user['musicbrainz_id']
+            ),
+            data=json.dumps({'event_type': 'recording_pin', 'event_id': 'abc'}),
+            headers={'Authorization': 'Token {}'.format(self.user['auth_token'])}
+        )
+        self.assert400(r)
+
     def test_unhide_events(self):
         # add dummy event
         db_user_timeline_event.hide_user_timeline_event(
@@ -596,6 +608,18 @@ class UserTimelineAPITestCase(ListenAPIIntegrationTestCase):
                 user_name=self.user['musicbrainz_id']
             ),
             data=json.dumps({}),
+            headers={'Authorization': 'Token {}'.format(self.user['auth_token'])}
+        )
+        self.assert400(r)
+
+    def test_unhide_events_for_bad_request_invalid_event_id(self):
+        # send request to unhide event
+        r = self.client.post(
+            self.custom_url_for(
+                'user_timeline_event_api_bp.unhide_user_timeline_event',
+                user_name=self.user['musicbrainz_id']
+            ),
+            data=json.dumps({'event_type': 'recording_pin', 'event_id': 'abc'}),
             headers={'Authorization': 'Token {}'.format(self.user['auth_token'])}
         )
         self.assert400(r)

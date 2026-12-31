@@ -572,6 +572,9 @@ def hide_user_timeline_event(user_name):
     row_id = data["event_id"]
     event_type = data["event_type"]
 
+    if not isinstance(row_id, int):
+        raise APIBadRequest("Invalid data type for event_id", data)
+
     if event_type in [
         UserTimelineEventType.RECORDING_RECOMMENDATION.value,
         UserTimelineEventType.PERSONAL_RECORDING_RECOMMENDATION.value,
@@ -645,6 +648,9 @@ def unhide_user_timeline_event(user_name):
     if 'event_type' not in data or 'event_id' not in data:
         raise APIBadRequest(
             "JSON document must contain both event_type and event_id", data)
+
+    if not isinstance(data['event_id'], int):
+        raise APIBadRequest("Invalid data type for event_id", data)
 
     db_user_timeline_event.unhide_timeline_event(
         db_conn, user['id'], data['event_type'], data['event_id'])
