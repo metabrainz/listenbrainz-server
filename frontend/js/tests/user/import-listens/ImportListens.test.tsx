@@ -153,6 +153,31 @@ describe("ImportListensPage", () => {
     });
   });
 
+  it("sends the start and end times in UTC", async () => {
+    renderWithProviders(
+      <RouterProvider router={router} />,
+      {},
+      { wrapper: ReactQueryWrapper },
+      false
+    );
+    await user.click(screen.getByText(/additional options/i));
+
+    // Tests run with TZ=Europe/London, which is UTC+1 in August
+    fireEvent.change(screen.getByLabelText(/start import from/i), {
+      target: { value: "2025-08-11T14:30" },
+    });
+    fireEvent.change(screen.getByLabelText(/end date for import/i), {
+      target: { value: "2025-08-12T09:15" },
+    });
+
+    expect(screen.getByTestId("from-date-utc")).toHaveValue(
+      "2025-08-11T13:30:00.000Z"
+    );
+    expect(screen.getByTestId("to-date-utc")).toHaveValue(
+      "2025-08-12T08:15:00.000Z"
+    );
+  });
+
   it("enables the import button after a file is uploaded", async () => {
     renderWithProviders(<RouterProvider router={router} />, {}, { wrapper: ReactQueryWrapper }, false);
     const importButton = screen.getByRole("button", { name: /import listens/i });
@@ -173,7 +198,7 @@ describe("ImportListensPage", () => {
     renderWithProviders(<RouterProvider router={router} />, {}, { wrapper: ReactQueryWrapper }, false);
     await waitFor(() => {
       expect(screen.getByText("spotify.zip")).toBeInTheDocument();
-      expect(screen.getByText("August 11th, 2025")).toBeInTheDocument();
+      expect(screen.getByText("Aug 11, 2025, 1:00 AM")).toBeInTheDocument();
       expect(screen.getByText("-")).toBeInTheDocument();
       expect(screen.getByText("Imported 100 / 123 listens so far.")).toBeInTheDocument();
     });
