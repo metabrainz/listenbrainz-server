@@ -31,6 +31,7 @@ from flask import current_app, Blueprint, request, redirect
 from werkzeug.exceptions import BadRequest
 from listenbrainz.db.lastfm_session import Session
 from listenbrainz.webserver import db_conn
+from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.models import SubmitListenUserMetadata
 from listenbrainz.webserver.errors import ListenValidationError
 from listenbrainz.webserver.utils import REJECT_LISTENS_WITHOUT_EMAIL_ERROR, REJECT_LISTENS_FROM_PAUSED_USER_ERROR
@@ -40,7 +41,8 @@ from listenbrainz.webserver.views.api_tools import insert_payload, LISTEN_TYPE_P
 api_compat_old_bp = Blueprint('api_compat_old', __name__)
 
 
-@api_compat_old_bp.route('/', methods=['GET', 'POST', 'OPTIONS'])
+@api_compat_old_bp.route('/', methods=['GET', 'POST'])
+@crossdomain
 def handshake():
     """ View to handshake with the client.
 
@@ -79,7 +81,8 @@ def handshake():
     ])
 
 
-@api_compat_old_bp.route('/np_1.2', methods=['POST', 'OPTIONS'])
+@api_compat_old_bp.route('/np_1.2', methods=['POST'])
+@crossdomain
 def submit_now_playing():
     """ Handle now playing notifications sent by clients """
 
@@ -102,7 +105,8 @@ def submit_now_playing():
     return 'OK\n'
 
 
-@api_compat_old_bp.route('/protocol_1.2', methods=['POST', 'OPTIONS'])
+@api_compat_old_bp.route('/protocol_1.2', methods=['POST'])
+@crossdomain
 def submit_listens():
     """ Submit listens received from clients into the listenstore after validating them. """
 

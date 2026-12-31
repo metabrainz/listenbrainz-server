@@ -35,8 +35,8 @@ def _validate_datetime_param(param, default=None):
 
 
 @import_api_bp.post("/")
-@web_listenstore_needed
 @crossdomain
+@web_listenstore_needed
 @ratelimit()
 def create_import_task():
     """ Add a request to upload files and create a background task for the importer """
@@ -142,8 +142,8 @@ def create_import_task():
     
 
 @import_api_bp.get("/<import_id>/")
-@web_listenstore_needed
 @crossdomain
+@web_listenstore_needed
 @ratelimit()
 def get_import_task(import_id):
     """ Retrieve the requested import's data if it belongs to the specified user """
@@ -166,8 +166,8 @@ def get_import_task(import_id):
 
 
 @import_api_bp.get("/list/")
-@web_listenstore_needed
 @crossdomain
+@web_listenstore_needed
 @ratelimit()
 def list_import_tasks():
     """ Retrieve the all import tasks for the current user """
@@ -188,8 +188,8 @@ def list_import_tasks():
 
 
 @import_api_bp.post("/cancel/<import_id>/")
-@web_listenstore_needed
 @crossdomain
+@web_listenstore_needed
 @ratelimit()
 def delete_import_task(import_id):
     """ Cancel the specified import in progress """

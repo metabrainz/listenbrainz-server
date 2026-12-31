@@ -7,6 +7,7 @@ import yattag
 from flask import Blueprint, request, render_template, current_app, Response, jsonify
 from flask_login import login_required, current_user
 from brainzutils.ratelimit import ratelimit
+from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import InvalidAPIUsage, CompatError, ListenValidationError, LastFMError, APIUnauthorized
 import xmltodict
 
@@ -60,6 +61,7 @@ def api_auth_approve():
 
 
 @api_bp.route('/2.0/', methods=['POST', 'GET'])
+@crossdomain
 @ratelimit()
 def api_methods():
     """ Receives both (GET & POST)-API calls and redirects them to appropriate methods.
