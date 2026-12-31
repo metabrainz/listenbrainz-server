@@ -4,7 +4,7 @@ import { faPlay, faHourglass } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { isArray, isString, isUndefined } from "lodash";
 import { Link } from "react-router";
-import { isValid } from "date-fns";
+import { isValid, parseISO } from "date-fns";
 import { formatListenCount, formatReleaseDate } from "../utils";
 import {
   generateAlbumArtThumbnailLink,
@@ -70,8 +70,8 @@ export default function ReleaseCard(props: ReleaseCardProps) {
     !isUndefined(releaseDate) &&
     isString(releaseDate) &&
     Boolean(releaseDate.length) &&
-    isValid(new Date(releaseDate));
-  const futureRelease = hasReleaseDate && new Date(releaseDate) > new Date();
+    isValid(parseISO(releaseDate));
+  const futureRelease = hasReleaseDate && parseISO(releaseDate) > new Date();
   const COVERART_PLACEHOLDER = "/static/img/cover-art-placeholder.jpg";
   const RELEASE_TYPE_UNKNOWN = "Unknown";
 
