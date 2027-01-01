@@ -505,6 +505,11 @@ class FeedAPITestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(1, r.json['payload']['count'])
         self.assertEqual('recording_recommendation', r.json['payload']['events'][0]['event_type'])
 
+        r = self.client.get(url, headers=headers, query_string={'event_types': 'follow,recording_recommendation'})
+        self.assert200(r)
+        event_types = {event['event_type'] for event in r.json['payload']['events']}
+        self.assertEqual({'follow', 'recording_recommendation'}, event_types)
+
         r = self.client.get(url, headers=headers, query_string={'event_types': 'follow, recording_pin'})
         self.assert200(r)
         self.assertGreater(r.json['payload']['count'], 0)
