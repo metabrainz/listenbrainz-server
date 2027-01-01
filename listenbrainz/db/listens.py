@@ -3,7 +3,7 @@
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Callable, Iterator, Optional, Sequence
 
 import psycopg2
@@ -147,6 +147,50 @@ def init_db_connection(connect_str, poolclass=NullPool, **engine_kwargs):
             print("Couldn't establish connection to listens database: {}".format(str(e)))
             print("Sleeping 2 seconds and trying again...")
             time.sleep(2)
+
+
+@dataclass(frozen=True)
+class NavidromeListen:
+    timestamp: int
+    recording_msid: str
+    metadata: dict
+
+    @property
+    def key(self) -> tuple[int, str]:
+        return self.timestamp, self.recording_msid
+
+
+def get_navidrome_listens(user_id: int, timestamps: Sequence[int], radius: int) -> list[NavidromeListen]:
+    """Fetch each nearby Navidrome submission once, in playback order."""
+    if not timestamps:
+        return []
+    if engine is None:
+        raise RuntimeError("Listens database is required to check for Navidrome submissions")
+
+    # Merge overlapping windows without scanning long gaps in a sparse Last.fm page.
+    ranges = []
+    for ts in sorted(timestamps):
+        start = ts - radius
+        if ranges and start <= ranges[-1][1]:
+            start = ranges.pop()[0]
+        ranges.append((start, ts + radius))
+
+    listened_at = sqlalchemy.column("listened_at")
+    windows = [
+        listened_at.between(datetime.fromtimestamp(start, timezone.utc), datetime.fromtimestamp(end, timezone.utc))
+        for start, end in ranges
+    ]
+    recording_msid = sqlalchemy.column("recording_msid")
+    query = (
+        sqlalchemy.select(listened_at, recording_msid, sqlalchemy.column("data"))
+        .select_from(sqlalchemy.table("listen"))
+        .where(sqlalchemy.column("user_id") == user_id, sqlalchemy.or_(*windows),
+               sqlalchemy.text("lower(data->'additional_info'->>'submission_client') = 'navidrome'"))
+        .order_by(listened_at, recording_msid)
+    )
+    with engine.connect() as connection:
+        return [NavidromeListen(int(row.listened_at.timestamp()), str(row.recording_msid), row.data)
+                for row in connection.execute(query)]
 
 
 def insert(rows: Sequence[tuple], user_names: dict[int, str] | None = None) -> list[tuple]:

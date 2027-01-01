@@ -8,7 +8,8 @@ import sqlalchemy
 import json
 
 
-def update_latest_listened_at(db_conn, user_id: int, service: ExternalServiceType, timestamp: Union[int, float]):
+def update_latest_listened_at(db_conn, user_id: int, service: ExternalServiceType, timestamp: Union[int, float],
+                              checkpoint: dict | None = None, *, advance_only: bool = False):
     """ Update the timestamp of the last listen imported for the user with
     specified LB user ID.
 
@@ -17,18 +18,34 @@ def update_latest_listened_at(db_conn, user_id: int, service: ExternalServiceTyp
         user_id (int): the ListenBrainz row ID of the user
         service (data.model.ExternalServiceType): service to update latest listen timestamp for
         timestamp (int): the unix timestamp of the latest listen imported for the user
+        checkpoint: private importer state. Pass {} to clear it. A timestamp-only
+            advance preserves it, while resetting the timestamp clears it.
+        advance_only: ignore equal or older timestamps, including when a concurrent
+            import has just saved a new checkpoint.
     """
     db_conn.execute(sqlalchemy.text("""
-        INSERT INTO listens_importer (user_id, service, last_updated, latest_listened_at)
-             VALUES (:user_id, :service, now(), :timestamp)
+        INSERT INTO listens_importer (user_id, service, last_updated, latest_listened_at, status)
+             VALUES (:user_id, :service, now(), :timestamp, :status)
         ON CONFLICT (user_id, service)
-          DO UPDATE 
+          DO UPDATE
                 SET last_updated = now()
                   , latest_listened_at = :timestamp
+                  , status = CASE
+                        WHEN :timestamp_only AND EXCLUDED.latest_listened_at > listens_importer.latest_listened_at
+                            THEN listens_importer.status
+                        WHEN EXCLUDED.status IS NULL THEN listens_importer.status - '_checkpoint'
+                        ELSE COALESCE(listens_importer.status, '{}'::jsonb) || EXCLUDED.status
+                    END
+              WHERE NOT :advance_only
+                 OR listens_importer.latest_listened_at IS NULL
+                 OR EXCLUDED.latest_listened_at > listens_importer.latest_listened_at
         """), {
             'user_id': user_id,
             'service': service.value,
             'timestamp': datetime.fromtimestamp(timestamp, timezone.utc),
+            'advance_only': advance_only,
+            'timestamp_only': checkpoint is None,
+            'status': json.dumps({"_checkpoint": checkpoint}) if checkpoint else None,
         })
     db_conn.commit()
 
@@ -47,7 +64,7 @@ def get_import_status(db_conn, user_id: int, service: ExternalServiceType) -> di
     """
     result = db_conn.execute(sqlalchemy.text("""
         SELECT latest_listened_at
-             , status
+             , NULLIF(status - '_checkpoint', '{}'::jsonb) AS status
              , error
           FROM listens_importer
          WHERE user_id = :user_id
@@ -144,21 +161,25 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
         UPDATE listens_importer
            SET claimed_at = now()
          WHERE id IN (SELECT id FROM claimable)
-     RETURNING id
+     RETURNING id, claimed_at
     """), {
         "service": service.value,
         "batch_size": batch_size,
         "claim_timeout": claim_timeout,
     })
-    claimed_ids = [row.id for row in result]
+    claims = result.all()
     db_conn.commit()
 
-    if not claimed_ids:
+    if not claims:
         return []
 
     # Phase 2: fetch full user data for claimed rows
     result = db_conn.execute(text("""
         SELECT external_service_oauth.user_id
+             , external_service_oauth.id AS oauth_id
+             , external_service_oauth.last_updated AS oauth_updated
+             , listens_importer.id AS importer_id
+             , listens_importer.claimed_at
              , "user".musicbrainz_id
              , "user".musicbrainz_row_id
              , access_token
@@ -176,17 +197,19 @@ def claim_users_to_process(db_conn, service, batch_size=50, exclude_error=False,
           JOIN listens_importer
             ON listens_importer.external_service_oauth_id = external_service_oauth.id
          WHERE listens_importer.id = ANY(:claimed_ids)
-    """), {"claimed_ids": claimed_ids})
+           AND listens_importer.claimed_at = :claimed_at
+    """), {"claimed_ids": [claim.id for claim in claims], "claimed_at": claims[0].claimed_at})
     users = [dict(row) for row in result.mappings()]
     db_conn.rollback()
     return users
 
 
-def release_user_claims(db_conn, user_ids: list[int], service, touch_last_updated=True):
+def release_user_claims(db_conn, user_ids: list[int], service, touch_last_updated=True, *, claimed_at=None):
     """ Release claims for the given users.
 
     Pass touch_last_updated=False for users released without being processed
     (e.g. on worker shutdown) so they keep their place in the queue.
+    Pass claimed_at to leave rows reclaimed by a different worker alone.
     """
     if not user_ids:
         return
@@ -197,8 +220,37 @@ def release_user_claims(db_conn, user_ids: list[int], service, touch_last_update
              , last_updated = CASE WHEN :touch_last_updated THEN now() ELSE last_updated END
          WHERE user_id = ANY(:user_ids)
            AND service = :service
-    """), {"user_ids": user_ids, "service": service.value, "touch_last_updated": touch_last_updated})
+           AND (:claimed_at IS NULL OR claimed_at = :claimed_at)
+    """), {
+        "user_ids": user_ids,
+        "service": service.value,
+        "touch_last_updated": touch_last_updated,
+        "claimed_at": claimed_at,
+    })
     db_conn.commit()
+
+
+def lock_import(db_conn, user: dict) -> bool:
+    """Lock the claimed account and cursor until the caller saves progress or rolls back."""
+    # Settings saves take the OAuth lock first. A username change keeps the same row ID.
+    return db_conn.execute(text("""
+        WITH account AS (
+            SELECT id
+              FROM external_service_oauth
+             WHERE id = :oauth_id
+               AND user_id = :user_id
+               AND external_user_id = :external_user_id
+               AND last_updated = :oauth_updated
+               FOR UPDATE
+        )
+        SELECT id
+          FROM listens_importer
+         WHERE id = :importer_id
+           AND external_service_oauth_id = (SELECT id FROM account)
+           AND claimed_at = :claimed_at
+           AND latest_listened_at IS NOT DISTINCT FROM :latest_listened_at
+           FOR UPDATE
+    """), user).scalar() is not None
 
 
 def update_status(
@@ -207,7 +259,10 @@ def update_status(
     service: ExternalServiceType,
     state: str,
     listens_count: int,
-    error: dict = None
+    error: dict = None,
+    *,
+    latest_listened_at: datetime | None = None,
+    checkpoint: dict | None = None,
 ):
     """
         Update status information for a user's import.
@@ -219,13 +274,17 @@ def update_status(
         state: Import status of that service
         listens_count: Number of listens imported
         error: optional error dict with 'message' (str) and 'retry' (bool) fields
+        latest_listened_at: optional cursor to commit with this batch
+        checkpoint: private matching state, or None to preserve the current checkpoint
     """
 
+    status = {"state": state, "count": listens_count}
+    if checkpoint:
+        status["_checkpoint"] = checkpoint
     params = {
-        "status": json.dumps({
-            "state": state,
-            "count": listens_count
-        }),
+        "status": json.dumps(status),
+        "keep_checkpoint": checkpoint is None,
+        "latest_listened_at": latest_listened_at,
         "error": json.dumps(error) if error else None,
         "service": service.value,
         "user_id": user_id,
@@ -233,7 +292,9 @@ def update_status(
 
     query = """
         UPDATE listens_importer
-           SET status = :status
+           SET status = CASE WHEN :keep_checkpoint AND status ? '_checkpoint' THEN status || CAST(:status AS jsonb)
+                             ELSE CAST(:status AS jsonb) END
+             , latest_listened_at = COALESCE(:latest_listened_at, latest_listened_at)
              , last_updated = now()
              , error = :error
          WHERE user_id = :user_id

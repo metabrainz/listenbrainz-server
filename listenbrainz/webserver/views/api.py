@@ -467,9 +467,8 @@ def latest_import():
             raise APIBadRequest('Invalid data sent')
 
         try:
-            status = listens_importer.get_import_status(db_conn, user["id"], service)
-            if ts > status["latest_listened_at"]:
-                listens_importer.update_latest_listened_at(db_conn, user["id"], service, ts)
+            if ts > 0:
+                listens_importer.update_latest_listened_at(db_conn, user["id"], service, ts, advance_only=True)
         except DatabaseException:
             current_app.logger.error("Error while updating latest import: ", exc_info=True)
             raise APIInternalServerError('Could not update latest_import, try again')

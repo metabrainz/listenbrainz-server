@@ -34,6 +34,17 @@ def save_token(db_conn, user_id: int, service: ExternalServiceType, access_token
     # to use the new values. any column which does not have a new value to be set should
     # be explicitly set to the default value (which would have been used if the row was
     # inserted instead).
+    # The Last.fm cursor can already include a play held only in the checkpoint.
+    # Check the account before the upsert replaces its external ID.
+    same_lastfm_user = False
+    if record_listens and service == ExternalServiceType.LASTFM and latest_listened_at is not None:
+        same_lastfm_user = db_conn.execute(text("""
+            SELECT external_user_id = :external_user_id
+              FROM external_service_oauth
+             WHERE user_id = :user_id AND service = :service
+               FOR UPDATE
+        """), {"user_id": user_id, "service": service.value, "external_user_id": external_user_id}).scalar()
+
     token_expires = datetime.fromtimestamp(token_expires_ts, timezone.utc) if token_expires_ts else None
     result = db_conn.execute(sqlalchemy.text("""
         INSERT INTO external_service_oauth AS eso
@@ -77,7 +88,11 @@ def save_token(db_conn, user_id: int, service: ExternalServiceType, access_token
                 user_id = EXCLUDED.user_id,
                 service = EXCLUDED.service,
                 last_updated = NULL,
-                status = NULL,
+                status = CASE WHEN :same_lastfm_user
+                               AND listens_importer.latest_listened_at = EXCLUDED.latest_listened_at
+                               AND listens_importer.status ? '_checkpoint'
+                              THEN jsonb_build_object('_checkpoint', listens_importer.status->'_checkpoint')
+                         END,
                 latest_listened_at = EXCLUDED.latest_listened_at,
                 error = NULL
             """), {
@@ -85,6 +100,7 @@ def save_token(db_conn, user_id: int, service: ExternalServiceType, access_token
             "user_id": user_id,
             "service": service.value,
             "latest_listened_at": latest_listened_at,
+            "same_lastfm_user": same_lastfm_user,
         })
 
     db_conn.commit()
