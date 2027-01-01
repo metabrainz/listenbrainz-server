@@ -354,8 +354,8 @@ class CoverArtGenerator:
         if time_range not in StatisticsRange.__members__:
             raise ValueError("Invalid date range given.")
 
-        if entity not in ("artists", "releases", "recordings"):
-            raise ValueError("Stats entity must be one of artist, release or recording.")
+        if entity not in ("artists", "releases", "release_groups", "recordings"):
+            raise ValueError("Stats entity must be one of artist, release, release group or recording.")
 
         user = db_user.get_by_mb_id(db_conn, user_name)
         if user is None:
@@ -371,10 +371,19 @@ class CoverArtGenerator:
         """ Given a user name, stats time_range and a grid layout, return the array of
             images for the grid and the stats that were downloaded for the grid. """
 
-        releases, _ = self.download_user_stats("releases", user_name, time_range)
-        release_mbids = [r.release_mbid for r in releases]
-        listen_counts = {r.release_mbid: r.listen_count for r in releases}
-        images = self.load_images(release_mbids, layout=layout, listen_counts=listen_counts)
+        release_groups, _ = self.download_user_stats("release_groups", user_name, time_range)
+        # The stats already include the cover art ids, so no database lookup is needed.
+        covers = [
+            {
+                "entity_mbid": r.release_group_mbid,
+                "title": r.release_group_name,
+                "artist": r.artist_name,
+                "caa_id": r.caa_id,
+                "caa_release_mbid": r.caa_release_mbid,
+                "listen_count": r.listen_count,
+            } for r in release_groups if r.release_group_mbid
+        ]
+        images = self.generate_from_caa_ids(covers, layout=layout)
         if images is None:
             return None, None
 

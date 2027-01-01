@@ -254,7 +254,7 @@ def cover_art_grid_stats(user_name, time_range, dimension, layout, image_size):
                            images=images,
                            title=title,
                            desc=desc,
-                           entity="release",
+                           entity="album",
                            width=image_size,
                            height=image_size,
                            show_rank=show_rank,
