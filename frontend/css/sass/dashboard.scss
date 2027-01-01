@@ -1,6 +1,11 @@
 @use "sass:map";
 
 #dashboard {
+  .listen-card[aria-current="true"] {
+    outline: 2px solid var(--lb-focus);
+    scroll-margin-top: $navbar-height;
+  }
+
   .side-column > *:not(:last-child) {
     margin-bottom: 15px;
   }
