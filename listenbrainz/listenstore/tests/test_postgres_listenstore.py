@@ -1,5 +1,6 @@
 import logging
 import random
+import uuid
 from datetime import datetime, timedelta, timezone
 from time import time
 
@@ -406,6 +407,68 @@ class TestPostgresListenStore(DatabaseTestCase, ListensDatabaseTestCase):
         min_ts, max_ts = self.logstore.get_timestamps_for_user(self.testuser["id"])
         self.assertEqual(datetime.fromtimestamp(1400000500, timezone.utc), max_ts)
         self.assertEqual(datetime.fromtimestamp(1400000000, timezone.utc), min_ts)
+
+    def _insert_listens_at(self, timestamps):
+        """ Insert one listen per timestamp; repeated timestamps get different recording msids """
+        listens = [
+            Listen(
+                user_name=self.testuser_name,
+                user_id=self.testuser_id,
+                timestamp=datetime.fromtimestamp(ts, timezone.utc),
+                recording_msid=str(uuid.uuid4()),
+                inserted_timestamp=datetime.now(timezone.utc),
+                data={"artist_name": "Portishead", "track_name": f"Track {i}", "additional_info": {}},
+            )
+            for i, ts in enumerate(timestamps)
+        ]
+        self.logstore.insert(listens)
+        return listens
+
+    def test_fetch_listens_includes_all_listens_at_page_boundary(self):
+        """ A page that ends inside a run of equal timestamps includes the rest of that run """
+        self._insert_listens_at([1400000100, 1400000200, 1400000200, 1400000200, 1400000300])
+
+        to_ts = datetime.fromtimestamp(1400000301, timezone.utc)
+        listens = self.logstore.fetch_listens(user=self.testuser, to_ts=to_ts, limit=2)
+        self.assertEqual([listen.ts_since_epoch for listen in listens],
+                         [1400000300, 1400000200, 1400000200, 1400000200])
+
+        from_ts = datetime.fromtimestamp(1400000099, timezone.utc)
+        listens = self.logstore.fetch_listens(user=self.testuser, from_ts=from_ts, limit=2)
+        self.assertEqual([listen.ts_since_epoch for listen in listens],
+                         [1400000200, 1400000200, 1400000200, 1400000100])
+
+    def test_fetch_listens_paging_returns_every_listen_once(self):
+        """ Paging by the last returned timestamp reaches listens that share a timestamp (LB-522) """
+        inserted = self._insert_listens_at([1400000100, 1400000200, 1400000200, 1400000200, 1400000300])
+        expected = sorted(listen.recording_msid for listen in inserted)
+
+        seen = []
+        to_ts = datetime.fromtimestamp(1400000301, timezone.utc)
+        while listens := self.logstore.fetch_listens(user=self.testuser, to_ts=to_ts, limit=1):
+            seen.extend(listen.recording_msid for listen in listens)
+            to_ts = listens[-1].timestamp
+        self.assertEqual(sorted(seen), expected)
+
+        seen = []
+        from_ts = datetime.fromtimestamp(1400000099, timezone.utc)
+        while listens := self.logstore.fetch_listens(user=self.testuser, from_ts=from_ts, limit=1):
+            seen.extend(listen.recording_msid for listen in listens)
+            from_ts = listens[0].timestamp
+        self.assertEqual(sorted(seen), expected)
+
+    def test_fetch_listens_orders_equal_timestamps_consistently(self):
+        """ Listens sharing a timestamp come back in the same order in both directions """
+        self._insert_listens_at([1400000200, 1400000200, 1400000200])
+        to_ts = datetime.fromtimestamp(1400000201, timezone.utc)
+        from_ts = datetime.fromtimestamp(1400000199, timezone.utc)
+
+        descending = self.logstore.fetch_listens(user=self.testuser, to_ts=to_ts)
+        ascending = self.logstore.fetch_listens(user=self.testuser, from_ts=from_ts)
+
+        msids = [listen.recording_msid for listen in descending]
+        self.assertEqual(msids, sorted(msids))
+        self.assertEqual(msids, [listen.recording_msid for listen in ascending])
 
     def test_fetch_listens_after_later_insert(self):
         """ Test listens from a later insert are returned """
