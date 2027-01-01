@@ -287,7 +287,7 @@ const AddAlbumListens = forwardRef(function AddAlbumListens(
               </a>
               {selectedAlbum.date && isValid(new Date(selectedAlbum.date)) && (
                 <span>
-                  &nbsp;({new Date(selectedAlbum.date).getFullYear()})
+                  &nbsp;({new Date(selectedAlbum.date).getUTCFullYear()})
                 </span>
               )}
               &nbsp;–&nbsp;{artistsName}
