@@ -12,6 +12,7 @@ import type {
   filterRangeOption,
 } from "../FreshReleases";
 import { PAGE_TYPE_SITEWIDE, filterRangeOptions } from "../FreshReleases";
+import useFreshReleasesFilters from "../hooks/useFreshReleasesFilters";
 
 const VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377";
 
@@ -39,14 +40,8 @@ type ReleaseFiltersProps = {
   setFilteredList: React.Dispatch<
     React.SetStateAction<Array<FreshReleaseItem>>
   >;
-  range: string;
-  handleRangeChange: (range: filterRangeOption) => void;
   displaySettings: DisplaySettings;
   toggleSettings: (setting: DisplaySettingsPropertiesEnum) => void;
-  showPastReleases: boolean;
-  setShowPastReleases: React.Dispatch<React.SetStateAction<boolean>>;
-  showFutureReleases: boolean;
-  setShowFutureReleases: React.Dispatch<React.SetStateAction<boolean>>;
   releaseCardGridRef: React.RefObject<HTMLDivElement>;
   pageType: string;
 };
@@ -58,37 +53,27 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
     releases,
     filteredList,
     setFilteredList,
-    range,
-    handleRangeChange,
     displaySettings,
     toggleSettings,
-    showPastReleases,
-    setShowPastReleases,
-    showFutureReleases,
-    setShowFutureReleases,
     releaseCardGridRef,
     pageType,
   } = props;
 
-  const [checkedList, setCheckedList] = React.useState<
-    Array<string | undefined>
-  >([]);
-  const [releaseTagsCheckList, setReleaseTagsCheckList] = React.useState<
-    Array<string | undefined>
-  >([]);
-  const [includeVariousArtists, setIncludeVariousArtists] = React.useState<
-    boolean
-  >(false);
-  const [
-    includeSpecialPurposeArtists,
-    setIncludeSpecialPurposeArtists,
-  ] = React.useState<boolean>(false);
-
-  const [
+  const { filters, updateFilters, resetFilters } = useFreshReleasesFilters(
+    pageType
+  );
+  const {
+    range,
+    checkedList,
+    releaseTagsCheckList,
     releaseTagsExcludeCheckList,
-    setReleaseTagsExcludeCheckList,
-  ] = React.useState<Array<string | undefined>>([]);
-  const [coverartOnly, setCoverartOnly] = React.useState<boolean>(false);
+    coverartOnly,
+    includeVariousArtists,
+    includeSpecialPurposeArtists,
+    showPastReleases,
+    showFutureReleases,
+  } = filters;
+
   const [filtersOpen, setFiltersOpen] = React.useState<boolean>(true);
   const [displayOpen, setDisplayOpen] = React.useState<boolean>(true);
 
@@ -106,10 +91,10 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
     const isChecked = event.target.checked;
 
     if (isChecked) {
-      setCheckedList([...checkedList, value]);
+      updateFilters({ checkedList: [...checkedList, value] });
     } else {
       const filtersList = checkedList.filter((item) => item !== value);
-      setCheckedList(filtersList);
+      updateFilters({ checkedList: filtersList });
     }
   };
 
@@ -118,18 +103,18 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
   ) => {
     event.preventDefault();
     const { value } = event.target;
-    setReleaseTagsCheckList([...releaseTagsCheckList, value]);
-
-    // remove from exclude list if it's there
-    const filtersList = releaseTagsExcludeCheckList.filter(
-      (item) => item !== value
-    );
-    setReleaseTagsExcludeCheckList(filtersList);
+    updateFilters({
+      releaseTagsCheckList: [...releaseTagsCheckList, value],
+      // remove from exclude list if it's there
+      releaseTagsExcludeCheckList: releaseTagsExcludeCheckList.filter(
+        (item) => item !== value
+      ),
+    });
   };
 
   const removeFilterTag = (tag: string) => {
     const filtersList = releaseTagsCheckList.filter((item) => item !== tag);
-    setReleaseTagsCheckList(filtersList);
+    updateFilters({ releaseTagsCheckList: filtersList });
   };
 
   const handleExcludeTagChange = (
@@ -137,24 +122,26 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
   ) => {
     event.preventDefault();
     const { value } = event.target;
-    setReleaseTagsExcludeCheckList([...releaseTagsExcludeCheckList, value]);
-
-    // remove from include list if it's there
-    const filtersList = releaseTagsCheckList.filter((item) => item !== value);
-    setReleaseTagsCheckList(filtersList);
+    updateFilters({
+      releaseTagsExcludeCheckList: [...releaseTagsExcludeCheckList, value],
+      // remove from include list if it's there
+      releaseTagsCheckList: releaseTagsCheckList.filter(
+        (item) => item !== value
+      ),
+    });
   };
 
   const removeExcludeTag = (tag: string) => {
     const filtersList = releaseTagsExcludeCheckList.filter(
       (item) => item !== tag
     );
-    setReleaseTagsExcludeCheckList(filtersList);
+    updateFilters({ releaseTagsExcludeCheckList: filtersList });
   };
 
   const handleRangeDropdown = (event: React.ChangeEvent<HTMLSelectElement>) => {
     event.persist();
     const value = event.target.value as filterRangeOption;
-    handleRangeChange(value);
+    updateFilters({ range: value });
   };
 
   const totalListenCount = releases.reduce(
@@ -169,23 +156,24 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
         )
       : Object.values(filterRangeOptions);
 
-  // Reset filters when range changes
-  React.useEffect(() => {
-    setCoverartOnly(false);
-    setCheckedList([]);
-    setIncludeVariousArtists(false);
-    setIncludeSpecialPurposeArtists(false);
-  }, [releaseTags, releaseTypes]);
+  // Keep selected types visible even if no current release matches them,
+  // otherwise there would be no way to unselect them.
+  const availableTypes = _.union(releaseTypes, checkedList);
+  // Likewise, keep the tag filters visible if any tag is selected
+  const showTagFilters =
+    releaseTags.length > 0 ||
+    releaseTagsCheckList.length > 0 ||
+    releaseTagsExcludeCheckList.length > 0;
 
   React.useEffect(() => {
     const filteredReleases = releases.filter((item) => {
       const isCoverArtValid =
         !coverartOnly || (coverartOnly && item.caa_id !== null);
+      const releaseType =
+        item.release_group_secondary_type || item.release_group_primary_type;
       const isReleaseTypeValid =
         checkedList.length === 0 ||
-        checkedList.includes(
-          item.release_group_secondary_type || item.release_group_primary_type
-        );
+        (releaseType !== undefined && checkedList.includes(releaseType));
       const isReleaseTagValid =
         releaseTagsCheckList.length === 0 ||
         item.release_tags?.some((tag) => releaseTagsCheckList.includes(tag));
@@ -291,27 +279,31 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
               id="date-filter-item-past"
               value="past"
               checked={showPastReleases}
-              onChange={(e) => setShowPastReleases(!showPastReleases)}
+              onChange={(e) =>
+                updateFilters({ showPastReleases: !showPastReleases })
+              }
               switchLabel="Past"
             />
             <Switch
               id="date-filter-item-future"
               value="future"
               checked={showFutureReleases}
-              onChange={(e) => setShowFutureReleases(!showFutureReleases)}
+              onChange={(e) =>
+                updateFilters({ showFutureReleases: !showFutureReleases })
+              }
               switchLabel="Future"
             />
-            {releaseTypes.length > 0 && (
+            {availableTypes.length > 0 && (
               <>
                 <label id="types" htmlFor="filters-item-1">
                   Types:
                 </label>
-                {releaseTypes?.map((type, index) => (
+                {availableTypes.map((type, index) => (
                   <Switch
                     id={`filters-item-${index}`}
                     key={`filters-item-${type}`}
                     value={type}
-                    checked={checkedList?.includes(type)}
+                    checked={checkedList.includes(type)}
                     onChange={handleFilterChange}
                     switchLabel={type}
                   />
@@ -319,7 +311,7 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
               </>
             )}
 
-            {releaseTags.length > 0 && (
+            {showTagFilters && (
               <>
                 <label id="tags" htmlFor="include-tags">
                   Include (only):
@@ -390,6 +382,14 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
                 </div>
               </>
             )}
+
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-info"
+              onClick={resetFilters}
+            >
+              Reset filters
+            </button>
           </>
         )}
       </div>
@@ -421,7 +421,7 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
               id="coverart-only"
               value="coverart-only"
               checked={coverartOnly}
-              onChange={(e) => setCoverartOnly(!coverartOnly)}
+              onChange={(e) => updateFilters({ coverartOnly: !coverartOnly })}
               switchLabel="Only Releases with artwork"
             />
 
@@ -430,7 +430,9 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
               key="include-various-artists-switch"
               value="various-artists"
               checked={includeVariousArtists}
-              onChange={(e) => setIncludeVariousArtists(!includeVariousArtists)}
+              onChange={(e) =>
+                updateFilters({ includeVariousArtists: !includeVariousArtists })
+              }
               switchLabel="Releases by Various Artists"
             />
 
@@ -440,7 +442,9 @@ export default function ReleaseFilters(props: ReleaseFiltersProps) {
               value="special-purpose-artists"
               checked={includeSpecialPurposeArtists}
               onChange={(e) =>
-                setIncludeSpecialPurposeArtists(!includeSpecialPurposeArtists)
+                updateFilters({
+                  includeSpecialPurposeArtists: !includeSpecialPurposeArtists,
+                })
               }
               switchLabel="Releases by special-purpose artists"
             />
