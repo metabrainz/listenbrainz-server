@@ -1,7 +1,9 @@
 import * as React from "react";
 import { RouterProvider, createMemoryRouter } from "react-router";
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import NiceModal from "@ebay/nice-modal-react";
+import APIService from "../../src/utils/APIService";
 import PlaylistPage, {
   syncShuffledTracksWithPlaylist,
 } from "../../src/playlists/Playlist";
@@ -16,6 +18,8 @@ import { ReactQueryWrapper } from "../test-react-query";
 jest.mock("../../src/utils/SearchTrackOrMBID");
 
 jest.unmock("react-toastify");
+
+type User = ReturnType<typeof userEvent.setup>;
 
 const { playlist } = playlistPageProps;
 
@@ -201,6 +205,241 @@ describe("PlaylistPage", () => {
     await expectSortedOrder("Artist (A-Z)", ["Mango", "Zoo", "Alpha"]);
 
     await expectSortedOrder("Recently Added", ["Mango", "Alpha", "Zoo"]);
+  });
+
+  describe("move to position", () => {
+    const zoo = "11111111-1111-1111-1111-111111111111";
+    const alpha = "22222222-2222-2222-2222-222222222222";
+    const mango = "33333333-3333-3333-3333-333333333333";
+    const playlistID = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
+    const titles = ["Zoo", "Alpha", "Mango"];
+
+    const makeTrack = (id: string, title: string): JSPFTrack => ({
+      id,
+      identifier: `https://musicbrainz.org/recording/${id}`,
+      title,
+      creator: "Someone",
+    });
+
+    const renderMovePlaylist = (
+      tracks: JSPFTrack[],
+      apiService: APIService,
+      creator = "FNORD"
+    ) => {
+      const moveRouter = createMemoryRouter(
+        [
+          {
+            path: "/playlist/:playlistID/",
+            element: (
+              <NiceModal.Provider>
+                <PlaylistPage />
+              </NiceModal.Provider>
+            ),
+            loader: () => ({
+              playlist: {
+                playlist: {
+                  creator,
+                  identifier: `https://listenbrainz.org/playlist/${playlistID}`,
+                  date: "2026-01-01T00:00:00Z",
+                  title: "Move test playlist",
+                  track: tracks,
+                  extension: {
+                    [MUSICBRAINZ_JSPF_PLAYLIST_EXTENSION]: {
+                      public: true,
+                      collaborators: [],
+                    },
+                  },
+                },
+              },
+              coverArtGridOptions: [],
+              coverArt: null,
+            }),
+          },
+        ],
+        { initialEntries: ["/playlist/move-test/"] }
+      );
+      renderWithProviders(
+        <RouterProvider router={moveRouter} />,
+        { APIService: apiService },
+        { wrapper: ReactQueryWrapper },
+        false
+      );
+    };
+
+    const getRenderedTitles = async () => {
+      const listens = await screen.findAllByTestId("listen");
+      return listens.map(
+        (listen) =>
+          titles.find((title) => within(listen).queryByText(title)) ?? null
+      );
+    };
+
+    const openMoveDialog = async (user: User, trackIndex: number) => {
+      const listens = await screen.findAllByTestId("listen");
+      await user.click(
+        within(listens[trackIndex]).getByRole("button", {
+          name: "More actions",
+        })
+      );
+      await user.click(
+        within(listens[trackIndex]).getByRole("menuitem", {
+          name: "Move to position",
+        })
+      );
+      const dialog = await screen.findByRole("dialog");
+      return { dialog, input: within(dialog).getByRole("spinbutton") };
+    };
+
+    const enterPosition = async (user: User, position: string) => {
+      const { dialog, input } = await openMoveDialog(user, 2);
+      await user.clear(input);
+      await user.type(input, position);
+      return dialog;
+    };
+
+    it("moves a track to a chosen position", async () => {
+      const apiService = new APIService("api.example.org");
+      const moveSpy = jest
+        .spyOn(apiService, "movePlaylistItem")
+        .mockResolvedValue(200);
+      renderMovePlaylist(
+        [
+          makeTrack(zoo, "Zoo"),
+          makeTrack(alpha, "Alpha"),
+          makeTrack(mango, "Mango"),
+        ],
+        apiService
+      );
+      expect(await getRenderedTitles()).toEqual(["Zoo", "Alpha", "Mango"]);
+
+      const user = userEvent.setup();
+      const { dialog, input } = await openMoveDialog(user, 2);
+      expect(input).toHaveValue(3);
+      await user.clear(input);
+      await user.type(input, "1");
+      await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+      await waitFor(() => {
+        expect(moveSpy).toHaveBeenCalledWith(
+          "never_gonna",
+          playlistID,
+          mango,
+          2,
+          0,
+          1
+        );
+      });
+      expect(await getRenderedTitles()).toEqual(["Mango", "Zoo", "Alpha"]);
+    });
+
+    it("moves the right copy when a recording is in the playlist twice", async () => {
+      const apiService = new APIService("api.example.org");
+      const moveSpy = jest
+        .spyOn(apiService, "movePlaylistItem")
+        .mockResolvedValue(200);
+      renderMovePlaylist(
+        [
+          makeTrack(zoo, "Zoo"),
+          makeTrack(alpha, "Alpha"),
+          makeTrack(zoo, "Zoo"),
+        ],
+        apiService
+      );
+      const user = userEvent.setup();
+      const dialog = await enterPosition(user, "2");
+      await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+      await waitFor(() => {
+        expect(moveSpy).toHaveBeenCalledWith(
+          "never_gonna",
+          playlistID,
+          zoo,
+          2,
+          1,
+          1
+        );
+      });
+      expect(await getRenderedTitles()).toEqual(["Zoo", "Zoo", "Alpha"]);
+    });
+
+    it("does not allow invalid positions or call the API for the same position", async () => {
+      const apiService = new APIService("api.example.org");
+      const moveSpy = jest
+        .spyOn(apiService, "movePlaylistItem")
+        .mockResolvedValue(200);
+      renderMovePlaylist(
+        [
+          makeTrack(zoo, "Zoo"),
+          makeTrack(alpha, "Alpha"),
+          makeTrack(mango, "Mango"),
+        ],
+        apiService
+      );
+      const user = userEvent.setup();
+      const { dialog, input } = await openMoveDialog(user, 2);
+      const moveButton = within(dialog).getByRole("button", { name: "Move" });
+      const expectDisabledFor = async (position: string) => {
+        await user.clear(input);
+        if (position) {
+          await user.type(input, position);
+        }
+        expect(moveButton).toBeDisabled();
+      };
+
+      await expectDisabledFor("0");
+      await expectDisabledFor("4");
+      await expectDisabledFor("1.5");
+      await expectDisabledFor("-1");
+      await expectDisabledFor("");
+      await user.clear(input);
+
+      await user.type(input, "3");
+      await user.click(moveButton);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      });
+      expect(moveSpy).not.toHaveBeenCalled();
+      expect(await getRenderedTitles()).toEqual(["Zoo", "Alpha", "Mango"]);
+    });
+
+    it("keeps the order when the move fails", async () => {
+      const apiService = new APIService("api.example.org");
+      jest
+        .spyOn(apiService, "movePlaylistItem")
+        .mockRejectedValue(new Error("Could not move"));
+      renderMovePlaylist(
+        [
+          makeTrack(zoo, "Zoo"),
+          makeTrack(alpha, "Alpha"),
+          makeTrack(mango, "Mango"),
+        ],
+        apiService
+      );
+      const user = userEvent.setup();
+      const dialog = await enterPosition(user, "1");
+      await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+      expect(await screen.findByText("Could not move")).toBeInTheDocument();
+      expect(await getRenderedTitles()).toEqual(["Zoo", "Alpha", "Mango"]);
+    });
+
+    it("only shows the option to people who can edit the playlist", async () => {
+      const user = userEvent.setup();
+      renderMovePlaylist(
+        [makeTrack(zoo, "Zoo"), makeTrack(alpha, "Alpha")],
+        new APIService("api.example.org"),
+        "someone_else"
+      );
+      const listens = await screen.findAllByTestId("listen");
+      await user.click(
+        within(listens[0]).getByRole("button", { name: "More actions" })
+      );
+      expect(
+        within(listens[0]).queryByRole("menuitem", {
+          name: "Move to position",
+        })
+      ).not.toBeInTheDocument();
+    });
   });
 });
 
