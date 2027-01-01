@@ -43,6 +43,7 @@ import {
 import {
   QueueRepeatModes,
   playerPausedAtom,
+  isBufferingAtom,
   setPlaybackTimerAtom,
   durationMsAtom,
   volumeAtom,
@@ -99,6 +100,7 @@ export type DataSourceProps = {
   volume?: number;
   playerPaused: boolean;
   onPlayerPausedChange: (paused: boolean) => void;
+  onBufferingChange?: (buffering: boolean) => void;
   onProgressChange: (progressMs: number) => void;
   onDurationChange: (durationMs: number) => void;
   onTrackInfoChange: (
@@ -217,6 +219,7 @@ export default function BrainzPlayer() {
   const setDurationMs = useSetAtom(durationMsAtom);
 
   const [playerPaused, setPlayerPaused] = useAtom(playerPausedAtom);
+  const setIsBuffering = useSetAtom(isBufferingAtom);
   const [currentDataSourceIndex, setCurrentDataSourceIndex] = useAtom(
     currentDataSourceIndexAtom
   );
@@ -509,6 +512,7 @@ export default function BrainzPlayer() {
   ): Promise<void> => {
     setCurrentListenIndex(nextListenIndex);
     setCurrentListen(listen);
+    setIsBuffering(false);
     resetContinuousPlaybackTime();
     resetListenSubmitted();
 
@@ -700,6 +704,7 @@ export default function BrainzPlayer() {
       return;
     }
     stopPlayerStateTimer();
+    setIsBuffering(false);
     const currDataSourceIndex = getCurrentDataSourceIndex();
     const currentListenFresh = getCurrentListen();
     // Stop playback on the previous datasource, if playing
@@ -907,6 +912,7 @@ export default function BrainzPlayer() {
   const playerPauseChange = (paused: boolean): void => {
     setPlayerPaused(paused);
     if (paused) {
+      setIsBuffering(false);
       stopPlayerStateTimer();
       reinitializeWindowTitle();
     } else {
@@ -918,6 +924,14 @@ export default function BrainzPlayer() {
         ? "paused"
         : "playing";
     }
+  };
+
+  const bufferingChange = (buffering: boolean): void => {
+    if (store.get(isBufferingAtom) === buffering) {
+      return;
+    }
+    setIsBuffering(buffering);
+    setUpdateTime(performance.now());
   };
 
   const durationChange = (newDurationMs: number): void => {
@@ -1168,6 +1182,7 @@ export default function BrainzPlayer() {
                 ref={spotifyPlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
@@ -1187,6 +1202,7 @@ export default function BrainzPlayer() {
                 refreshYoutubeToken={refreshYoutubeToken}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
@@ -1223,6 +1239,7 @@ export default function BrainzPlayer() {
                 refreshFunkwhaleToken={refreshFunkwhaleToken}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
@@ -1240,6 +1257,7 @@ export default function BrainzPlayer() {
                 ref={appleMusicPlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
@@ -1257,6 +1275,7 @@ export default function BrainzPlayer() {
                 ref={navidromePlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}
@@ -1273,6 +1292,7 @@ export default function BrainzPlayer() {
                 ref={internetArchivePlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
+                onBufferingChange={bufferingChange}
                 onProgressChange={progressChange}
                 onDurationChange={durationChange}
                 onTrackInfoChange={throttledTrackInfoChange}

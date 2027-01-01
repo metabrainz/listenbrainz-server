@@ -589,5 +589,42 @@ describe("SpotifyPlayer", () => {
       expect(onProgressChange).toHaveBeenCalledTimes(1);
       expect(onProgressChange).toHaveBeenCalledWith(123);
     });
+
+    it("emits buffering state based on loading and paused flags", async () => {
+      const onBufferingChange = jest.fn();
+      const instance = await setupComponent(
+        { onBufferingChange, playerPaused: false },
+        {
+          spotifyAuth: spotifyUserWithPermissions,
+        }
+      );
+
+      await act(() => {
+        instance.handlePlayerStateChanged({
+          ...spotifyPlayerState,
+          paused: false,
+          loading: true,
+        });
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      await act(() => {
+        instance.handlePlayerStateChanged({
+          ...spotifyPlayerState,
+          paused: false,
+          loading: false,
+        });
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      await act(() => {
+        instance.handlePlayerStateChanged({
+          ...spotifyPlayerState,
+          paused: true,
+          loading: true,
+        });
+      });
+      expect(onBufferingChange).toHaveBeenLastCalledWith(false);
+    });
   });
 });

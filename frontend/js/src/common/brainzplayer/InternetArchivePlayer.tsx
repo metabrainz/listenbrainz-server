@@ -88,12 +88,29 @@ export default class InternetArchivePlayer
     audioElement.addEventListener("durationchange", this.handleLoadedMetadata);
     audioElement.addEventListener("timeupdate", this.handleTimeUpdate);
     audioElement.addEventListener("play", this.onPlay);
+    audioElement.addEventListener("playing", this.onBufferingEnd);
+    audioElement.addEventListener("canplay", this.onBufferingEnd);
+    audioElement.addEventListener("waiting", this.onBufferingStart);
+    audioElement.addEventListener("stalled", this.onBufferingStart);
+    audioElement.addEventListener("seeking", this.onBufferingStart);
     audioElement.addEventListener("pause", this.onPause);
     audioElement.addEventListener("ended", this.handleAudioEnded);
     audioElement.addEventListener("error", (ev) => {
+      const { onBufferingChange } = this.props;
+      onBufferingChange?.(false);
       handleError(ev.error, "Internet Archive audio playback error");
       onTrackNotFound();
     });
+  };
+
+  onBufferingStart = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(true);
+  };
+
+  onBufferingEnd = (): void => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
   };
 
   pause = () => {
@@ -103,11 +120,14 @@ export default class InternetArchivePlayer
   };
 
   stop = () => {
+    const { onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     this.pause();
   };
 
   handleAudioEnded = () => {
-    const { onTrackEnd } = this.props;
+    const { onTrackEnd, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     onTrackEnd();
   };
 
@@ -131,7 +151,8 @@ export default class InternetArchivePlayer
   };
 
   onPause = (): void => {
-    const { onPlayerPausedChange } = this.props;
+    const { onPlayerPausedChange, onBufferingChange } = this.props;
+    onBufferingChange?.(false);
     onPlayerPausedChange(true);
   };
 

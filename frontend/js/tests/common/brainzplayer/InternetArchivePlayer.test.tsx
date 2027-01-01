@@ -51,6 +51,7 @@ const defaultProps = {
   volume: 100,
   playerPaused: false,
   onPlayerPausedChange: jest.fn(),
+  onBufferingChange: jest.fn(),
   onProgressChange: jest.fn(),
   onDurationChange: jest.fn(),
   onTrackInfoChange: jest.fn(),
@@ -448,6 +449,33 @@ describe("InternetArchivePlayer", () => {
       fireEvent.loadedMetadata(audioElement!);
 
       expect(defaultProps.onDurationChange).toHaveBeenCalledWith(120500);
+    });
+
+    it("should emit buffering changes on audio buffering lifecycle events", async () => {
+      const playerRef = await setupComponent();
+      const audioElement = screen
+        .getByTestId("internet-archive-player")
+        .querySelector("audio")!;
+
+      playerRef.setupAudioListeners();
+
+      fireEvent.waiting(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      fireEvent.playing(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      fireEvent.stalled(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      fireEvent.canPlay(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(false);
+
+      fireEvent.seeking(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(true);
+
+      fireEvent.pause(audioElement);
+      expect(defaultProps.onBufferingChange).toHaveBeenLastCalledWith(false);
     });
   });
 

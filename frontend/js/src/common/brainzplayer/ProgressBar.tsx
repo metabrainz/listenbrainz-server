@@ -8,6 +8,7 @@ import {
   durationMsAtom,
   progressMsAtom,
   playerPausedAtom,
+  isBufferingAtom,
   updateTimeAtom,
 } from "./BrainzPlayerAtoms";
 
@@ -69,6 +70,7 @@ function ProgressBar(props: ProgressBarProps) {
   const progressMs = useAtomValue(progressMsAtom);
   const durationMs = useAtomValue(durationMsAtom);
   const playerPaused = useAtomValue(playerPausedAtom);
+  const isBuffering = useAtomValue(isBufferingAtom);
   const updateTime = useAtomValue(updateTimeAtom);
 
   const { seekToPositionMs, showNumbers } = props;
@@ -97,7 +99,8 @@ function ProgressBar(props: ProgressBarProps) {
       if (!isDraggingRef.current) {
         const base =
           pendingSeekMsRef.current >= 0 ? pendingSeekMsRef.current : progressMs;
-        const elapsed = playerPaused ? 0 : performance.now() - updateTime;
+        const elapsed =
+          playerPaused || isBuffering ? 0 : performance.now() - updateTime;
         const liveProgressMs = base + elapsed;
         const ratio = Math.min(liveProgressMs / durationMs, 1) || 0;
         if (progressBarInnerRef.current) {
@@ -113,7 +116,7 @@ function ProgressBar(props: ProgressBarProps) {
     };
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [progressMs, durationMs, playerPaused, updateTime]);
+  }, [progressMs, durationMs, playerPaused, isBuffering, updateTime]);
 
   // Converts a pointer clientX coordinate to a millisecond position using the cached bar rect
   const getMsFromClientX = (clientX: number): number => {
@@ -305,7 +308,7 @@ function ProgressBar(props: ProgressBarProps) {
   return (
     <div className="progress-bar-wrapper">
       <div
-        className="progress"
+        className={`progress${isBuffering ? " buffering" : ""}`}
         onClick={onClickHandler}
         onMouseMove={onMouseMoveHandler}
         onMouseLeave={() => {
@@ -327,6 +330,7 @@ function ProgressBar(props: ProgressBarProps) {
           }
         }}
         aria-label="Audio progress control"
+        aria-busy={isBuffering}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}

@@ -1,8 +1,15 @@
 import { createStore } from "jotai";
 import {
   clearQueuesBeforeListenAndSetQueuesAtom,
+  continuousPlaybackTimeAtom,
   currentListenIndexAtom,
+  durationMsAtom,
+  isBufferingAtom,
+  playerPausedAtom,
+  progressMsAtom,
   queueAtom,
+  setPlaybackTimerAtom,
+  updateTimeAtom,
 } from "../../../src/common/brainzplayer/BrainzPlayerAtoms";
 import { listenOrJSPFTrackToQueueItem } from "../../../src/common/brainzplayer/utils";
 
@@ -47,5 +54,48 @@ describe("clearQueuesBeforeListenAndSetQueuesAtom", () => {
     store.set(currentListenIndexAtom, 1);
     store.set(clearQueuesBeforeListenAndSetQueuesAtom, listenB);
     expect(nextTrackToPlay()?.track_metadata.track_name).toEqual("B");
+  });
+});
+
+describe("setPlaybackTimerAtom buffering", () => {
+  let store: ReturnType<typeof createStore>;
+  let nowSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    store = createStore();
+    nowSpy = jest.spyOn(performance, "now");
+    store.set(playerPausedAtom, false);
+    store.set(durationMsAtom, 180000);
+    store.set(progressMsAtom, 10000);
+    store.set(continuousPlaybackTimeAtom, 5000);
+    store.set(updateTimeAtom, 1000);
+  });
+
+  afterEach(() => {
+    nowSpy.mockRestore();
+  });
+
+  it("does not advance progress or continuousPlaybackTime while buffering", () => {
+    store.set(isBufferingAtom, true);
+    nowSpy.mockReturnValue(6000);
+
+    store.set(setPlaybackTimerAtom);
+
+    expect(store.get(progressMsAtom)).toBe(10000);
+    expect(store.get(continuousPlaybackTimeAtom)).toBe(5000);
+    expect(store.get(updateTimeAtom)).toBe(6000);
+  });
+
+  it("resumes from the frozen position without jumping after buffering ends", () => {
+    store.set(isBufferingAtom, true);
+    nowSpy.mockReturnValue(6000);
+    store.set(setPlaybackTimerAtom);
+
+    store.set(isBufferingAtom, false);
+    nowSpy.mockReturnValue(6500);
+    store.set(setPlaybackTimerAtom);
+
+    expect(store.get(progressMsAtom)).toBe(10500);
+    expect(store.get(continuousPlaybackTimeAtom)).toBe(5500);
   });
 });
