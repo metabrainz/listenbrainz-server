@@ -77,7 +77,7 @@ class LibrefmImporter(BaseLastfmImporter):
             if str(code) == "7":
                 self.service.remove_user(user["user_id"], remove_import_log=False)
                 raise LastfmUserNotRetryableException(
-                    "Libre.fm user with username %s not found" % username
+                    "Libre.fm user with username %s not found" % username, reason="user_not_found"
                 )
             raise ExternalServiceAPIError(
                 "Error while verifying the Libre.fm user: %s" % error

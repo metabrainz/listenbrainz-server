@@ -20,6 +20,7 @@ from listenbrainz.webserver.views.api_tools import LISTEN_TYPE_IMPORT, insert_pa
     LISTEN_TYPE_SINGLE, LISTEN_TYPE_PLAYING_NOW
 
 from listenbrainz.db import user as db_user
+from listenbrainz import synapse_client
 import listenbrainz
 
 METRIC_UPDATE_INTERVAL = 60  # seconds
@@ -27,6 +28,10 @@ BATCH_SIZE = 50
 
 
 class ListensImporter(abc.ABC):
+
+    # If True, users with a retryable error are imported again on the next run.
+    # If False, any error stops the import until the user reconnects.
+    retries_errors = False
 
     def __init__(self, name, user_friendly_name, service):
         self.name = name
@@ -65,22 +70,47 @@ class ListensImporter(abc.ABC):
             from_addr='noreply@' + current_app.config['MAIL_FROM_DOMAIN'],
         )
 
-    def notify_new_error(self, user: dict, error: str, retry: bool):
-        """ Email the user when their import fails, but not again on every retry.
+    def record_error(self, user: dict, listens_count: int, error: str, *, retry: bool, reason: str,
+                     error_reason: str = None):
+        """ Save the error in the user's import status, and notify the user if the error is new.
 
         Args:
-            user: the user as claimed, whose 'error' is the error stored before this attempt
+            user: the claimed user; user['error'] is the error stored before this attempt
+            listens_count: the number of listens imported so far
+            error: a description of the error
+            retry: whether to try the import again on the next run
+            reason: reason code for the notification, e.g. token_revoked
+            error_reason: reason code stored in the import status. See ImporterService.update_status.
+        """
+        previous = user.get('error')
+        # Keep the time of the first error since the import last worked, so repeats don't notify the user again.
+        since = (previous or {}).get('since') or int(time.time())
+        self.service.update_status(user['user_id'], "Error", listens_count, error_message=error, retry=retry,
+                                   error_reason=error_reason, error_since=since)
+        self.notify_new_error(user, error, retry, reason, since)
+
+    def notify_new_error(self, user: dict, error: str, retry: bool, reason: str, since: int):
+        """ Notify the user when their import fails, but not again on every retry.
+
+        Args:
+            user: the claimed user; user['error'] is the error stored before this attempt
             error: a description of the new error
             retry: whether the new error will be retried
+            reason: reason code for the new error
+            since: unix time of the first error since the import last worked
 
-        The user is emailed if they had no error before, or if a retryable error has now
-        turned into one that needs them to act, e.g. turn off privacy mode on Last.fm.
+        The user is emailed if they had no error before, or if a retryable error has
+        become one they must fix, e.g. by turning off privacy mode on Last.fm. Only errors
+        the user must fix go to the bell: we retry the others on our own.
         """
+        previous = user.get('error')
+        if previous is not None and not (previous.get('retry', True) and not retry):
+            return
+        if not (retry and self.retries_errors):
+            synapse_client.publish_sync_error(user, self.service.service.value, reason, since)
         if current_app.config['TESTING']:
             return
-        previous = user.get('error')
-        if previous is None or (previous.get('retry', True) and not retry):
-            self.notify_error(user['musicbrainz_id'], error)
+        self.notify_error(user['musicbrainz_id'], error)
 
     def parse_and_validate_listen_items(self, converter, items):
         """ Converts and validates the listens received from the external service API.

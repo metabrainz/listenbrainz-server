@@ -201,6 +201,33 @@ def release_user_claims(db_conn, user_ids: list[int], service, touch_last_update
     db_conn.commit()
 
 
+def update_progress(db_conn, user_id: int, service: ExternalServiceType, state: str, listens_count: int):
+    """ Update the user's import status during an import, without clearing an earlier error.
+
+    The error is kept until the import succeeds or fails again. Otherwise an attempt that
+    stops early would lose it.
+
+    Args:
+        db_conn: database connection
+        user_id: ListenBrainz row ID of the user
+        service: ExternalServiceType enum of the service
+        state: Import status of that service
+        listens_count: Number of listens imported
+    """
+    db_conn.execute(text("""
+        UPDATE listens_importer
+           SET status = :status
+             , last_updated = now()
+         WHERE user_id = :user_id
+           AND service = :service
+    """), {
+        "status": json.dumps({"state": state, "count": listens_count}),
+        "service": service.value,
+        "user_id": user_id,
+    })
+    db_conn.commit()
+
+
 def update_status(
     db_conn,
     user_id: int,

@@ -93,4 +93,4 @@ class ZipBaseListensImporter(BaseListensImporter, ABC):
                 "failed",
                 f"File {file_info.filename} is too large. Maximum allowed size is {self.file_size_limit} bytes.",
             )
-            raise ImportFailedError(f"File {file_info.filename} is too large")
+            raise ImportFailedError(f"File {file_info.filename} is too large", reason="file_too_large")

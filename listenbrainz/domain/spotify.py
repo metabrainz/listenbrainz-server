@@ -14,6 +14,7 @@ from spotipy import SpotifyOAuth
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import external_service_oauth
 from listenbrainz.db import spotify
+from listenbrainz import synapse_client
 
 from listenbrainz.domain.external_service import ExternalServiceError, \
     ExternalServiceAPIError, ExternalServiceInvalidGrantError
@@ -69,6 +70,11 @@ def notify_refresh_token_expiry(db_conn):
     }
 
     for user in users:
+        expires = user["refresh_token_expires"]
+        # The second reminder is sent in the last week before expiry. See get_users_with_expiring_refresh_tokens.
+        stage = "1w" if expires <= datetime.now(timezone.utc) + timedelta(weeks=1) else "1m"
+        synapse_client.publish_sync_token_expiring(user, ExternalServiceType.SPOTIFY.value,
+                                                   int(expires.timestamp()), stage)
         if not user["email"]:
             stats["skipped"] += 1
             current_app.logger.info("Skipping Spotify refresh-token expiry email for %s: no email address",

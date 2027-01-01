@@ -102,4 +102,8 @@ class ListensImporterUserError(ExternalServiceError):
 
 class LastfmUserNotRetryableException(ListensImporterUserError):
     """ Raised when the last.fm user is not found or has privacy mode enabled. """
-    pass
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        # reason code for the notification, e.g. private_profile
+        self.reason = reason
