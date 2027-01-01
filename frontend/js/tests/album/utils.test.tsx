@@ -3,8 +3,30 @@ import { render, screen } from "@testing-library/react";
 
 import {
   getRelIconLink,
+  getReleaseTypeLabel,
   getStreamingServiceFromURL,
 } from "../../src/album/utils";
+
+describe("getReleaseTypeLabel", () => {
+  it("shows the primary type when there are no secondary types", () => {
+    expect(getReleaseTypeLabel("Album", [])).toEqual("Album");
+    expect(getReleaseTypeLabel("Album", undefined)).toEqual("Album");
+  });
+
+  it("adds every secondary type after the primary type", () => {
+    expect(getReleaseTypeLabel("Album", ["Compilation", "Soundtrack"])).toEqual(
+      "Album + Compilation + Soundtrack"
+    );
+  });
+
+  it("shows only the secondary types when the primary type is missing", () => {
+    expect(getReleaseTypeLabel(null, ["Live"])).toEqual("Live");
+  });
+
+  it("returns an empty string when there is no type at all", () => {
+    expect(getReleaseTypeLabel(undefined, null)).toEqual("");
+  });
+});
 
 describe("getStreamingServiceFromURL", () => {
   it("identifies services that have a custom icon", () => {

@@ -270,6 +270,17 @@ export function getRelIconLink(relName: string, relValue: string) {
   );
 }
 
+/**
+ * Combine a release group's primary and secondary types the way MusicBrainz shows them,
+ * for example "Album + Compilation + Soundtrack".
+ */
+export function getReleaseTypeLabel(
+  primaryType?: string | null,
+  secondaryTypes?: string[] | null
+): string {
+  return [primaryType, ...(secondaryTypes ?? [])].filter(Boolean).join(" + ");
+}
+
 export function noop() {}
 
 export function popularRecordingToListen(recording: PopularRecording): Listen {

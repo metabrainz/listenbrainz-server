@@ -31,6 +31,7 @@ import {
 } from "../utils/utils";
 import {
   getRelIconLink,
+  getReleaseTypeLabel,
   ListeningStats,
   popularRecordingToListen,
 } from "./utils";
@@ -59,6 +60,7 @@ export type AlbumPageProps = {
   release_group_mbid: string;
   release_group_metadata: ReleaseGroupMetadataLookup;
   type: string;
+  secondary_types?: string[];
   caa_id?: string;
   caa_release_mbid?: string;
   listening_stats: ListeningStats;
@@ -83,8 +85,10 @@ export default function AlbumPage(): JSX.Element {
     caa_id,
     caa_release_mbid,
     type,
+    secondary_types,
     listening_stats,
   } = data || {};
+  const releaseTypeLabel = getReleaseTypeLabel(type, secondary_types);
 
   const {
     total_listen_count: listenCount,
@@ -338,8 +342,8 @@ export default function AlbumPage(): JSX.Element {
             )}
 
             <small className="form-text">
-              {type}
-              {type && album?.date ? " - " : ""}
+              {releaseTypeLabel}
+              {releaseTypeLabel && album?.date ? " - " : ""}
               {album?.date}
             </small>
           </div>
