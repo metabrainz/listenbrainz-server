@@ -354,8 +354,8 @@ class CoverArtGenerator:
         if time_range not in StatisticsRange.__members__:
             raise ValueError("Invalid date range given.")
 
-        if entity not in ("artists", "releases", "recordings"):
-            raise ValueError("Stats entity must be one of artist, release or recording.")
+        if entity not in ("artists", "releases", "recordings", "release_groups"):
+            raise ValueError("Stats entity must be one of artist, release, recording or release group.")
 
         user = db_user.get_by_mb_id(db_conn, user_name)
         if user is None:
@@ -371,10 +371,10 @@ class CoverArtGenerator:
         """ Given a user name, stats time_range and a grid layout, return the array of
             images for the grid and the stats that were downloaded for the grid. """
 
-        releases, _ = self.download_user_stats("releases", user_name, time_range)
-        release_mbids = [r.release_mbid for r in releases]
-        listen_counts = {r.release_mbid: r.listen_count for r in releases}
-        images = self.load_images(release_mbids, layout=layout, listen_counts=listen_counts)
+        release_groups, _ = self.download_user_stats("release_groups", user_name, time_range)
+        release_group_mbids = [rg.release_group_mbid for rg in release_groups]
+        listen_counts = {rg.release_group_mbid: rg.listen_count for rg in release_groups}
+        images = self.load_images([], release_group_mbids=release_group_mbids, layout=layout, listen_counts=listen_counts)
         if images is None:
             return None, None
 

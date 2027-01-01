@@ -1,6 +1,7 @@
 from unittest.mock import patch
 
 from data.model.user_artist_stat import ArtistRecord
+from data.model.user_release_group_stat import ReleaseGroupRecord
 from data.model.user_release_stat import ReleaseRecord
 from listenbrainz.art.cover_art_generator import CoverArtGenerator
 from listenbrainz.tests.integration import IntegrationTestCase
@@ -17,24 +18,26 @@ class ArtViewsTestCase(IntegrationTestCase):
     @patch.object(CoverArtGenerator, "download_user_stats")
     def test_cover_art_grid_stats(self, mock_download_user_stats, mock_get_release_caa_ids, mock_get_release_group_caa_ids):
         mock_download_user_stats.return_value = [
-            ReleaseRecord(
-                release_mbid="b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
-                release_name="Release 1",
+            ReleaseGroupRecord(
+                release_group_mbid="b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
+                release_group_name="Release Group 1",
                 listen_count=5,
                 artist_name="Artist 1",
-                artist_mbids=["b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"]
+                artist_mbids=["b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"],
+                caa_id=6945,
+                caa_release_mbid="b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"
             )
         ], 1
-        mock_get_release_caa_ids.return_value = {
+        mock_get_release_caa_ids.return_value = {}
+        mock_get_release_group_caa_ids.return_value = {
             "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6": {
                 "original_mbid": "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
                 "caa_id": 6945,
                 "caa_release_mbid": "b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6",
-                "title": "Release 1",
+                "title": "Release Group 1",
                 "artist": "Artist 1"
             }
         }
-        mock_get_release_group_caa_ids.return_value = {}
         resp = self.client.get(
             self.custom_url_for('art_api_v1.cover_art_grid_stats',
                                 user_name="rob",
@@ -47,6 +50,9 @@ class ArtViewsTestCase(IntegrationTestCase):
 
         # Make sure we find the caa_id in the output SVG
         self.assertNotEqual(resp.text.find("6945"), -1)
+
+        mock_get_release_group_caa_ids.assert_called_once_with(["b757afbf-1b6a-4bd1-9d3f-2ad9cac9c3d6"])
+        mock_get_release_caa_ids.assert_not_called()
 
     @patch.object(CoverArtGenerator, "download_user_stats")
     def test_cover_art_custom_artist_stats(self, mock_download_user_stats):
