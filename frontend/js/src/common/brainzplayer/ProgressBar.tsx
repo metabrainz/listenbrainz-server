@@ -39,8 +39,12 @@ const useThrottle = (callback: any, delay: number | undefined) => {
   React.useEffect(() => {
     callbackRef.current = callback;
   });
-  return React.useCallback(
-    throttle((...args: any) => callbackRef.current(...args), delay, options),
+  return React.useMemo(
+    () =>
+      throttle((...args: any) => callbackRef.current(...args), delay, {
+        leading: true,
+        trailing: false,
+      }),
     [delay]
   );
 };
@@ -116,26 +120,35 @@ function ProgressBar(props: ProgressBarProps) {
   }, [progressMs, durationMs, playerPaused, updateTime]);
 
   // Converts a pointer clientX coordinate to a millisecond position using the cached bar rect
-  const getMsFromClientX = (clientX: number): number => {
-    const rect = rectCacheRef.current;
-    if (!rect || durationMs <= 0) return 0;
-    const ratio = Math.max(0, Math.min((clientX - rect.left) / rect.width, 1));
-    return ratio * durationMs;
-  };
+  const getMsFromClientX = React.useCallback(
+    (clientX: number): number => {
+      const rect = rectCacheRef.current;
+      if (!rect || durationMs <= 0) return 0;
+      const ratio = Math.max(
+        0,
+        Math.min((clientX - rect.left) / rect.width, 1)
+      );
+      return ratio * durationMs;
+    },
+    [durationMs]
+  );
 
   // Synchronously writes progress bar transform and handle position to the DOM during drag
-  const flushVisuals = (msPosition: number): void => {
-    throttledSetTipContent(millisecondsToStr(msPosition));
-    const ratio = Math.min(msPosition / durationMs, 1) || 0;
-    const barWidth = rectCacheRef.current?.width ?? 0;
-    const handleX = ratio * barWidth;
-    if (progressBarInnerRef.current) {
-      progressBarInnerRef.current.style.transform = `scaleX(${ratio})`;
-    }
-    if (handleRef.current) {
-      handleRef.current.style.setProperty("--handle-x", `${handleX}px`);
-    }
-  };
+  const flushVisuals = React.useCallback(
+    (msPosition: number): void => {
+      throttledSetTipContent(millisecondsToStr(msPosition));
+      const ratio = Math.min(msPosition / durationMs, 1) || 0;
+      const barWidth = rectCacheRef.current?.width ?? 0;
+      const handleX = ratio * barWidth;
+      if (progressBarInnerRef.current) {
+        progressBarInnerRef.current.style.transform = `scaleX(${ratio})`;
+      }
+      if (handleRef.current) {
+        handleRef.current.style.setProperty("--handle-x", `${handleX}px`);
+      }
+    },
+    [durationMs, throttledSetTipContent]
+  );
 
   React.useEffect(() => {
     // During drag: update visuals on every pointer move without firing seek
@@ -176,7 +189,7 @@ function ProgressBar(props: ProgressBarProps) {
       document.removeEventListener("pointerup", endDrag);
       document.removeEventListener("pointercancel", endDrag);
     };
-  }, [seekToPositionMs, durationMs]);
+  }, [seekToPositionMs, getMsFromClientX, flushVisuals]);
 
   // Clear pendingSeek once the player atom catches up (within 500ms tolerance)
   React.useEffect(() => {

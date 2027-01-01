@@ -64,7 +64,7 @@ export default function MagicShareButton({
       });
     };
     getSVG().catch(console.error);
-  }, []);
+  }, [svgURL]);
 
   const saveToFile = useCallback(() => {
     if (!svgBlob) {
@@ -124,7 +124,14 @@ export default function MagicShareButton({
       // Fallback to saving the image
       saveToFile();
     }
-  }, [hasShareFunctionality, shareText, shareTitle, shareUrl, fileName]);
+  }, [
+    fileName,
+    hasShareFunctionality,
+    saveToFile,
+    shareText,
+    shareTitle,
+    shareUrl,
+  ]);
 
   const id = `share-modal-${fileName}`;
   return (

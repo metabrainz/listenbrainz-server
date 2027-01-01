@@ -2360,6 +2360,7 @@ export default class APIService {
       }
       return false;
     } catch (err) {
+      // eslint-disable-next-line no-console
       console.error(err);
       return false;
     }

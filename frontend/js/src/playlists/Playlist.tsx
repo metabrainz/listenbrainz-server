@@ -222,7 +222,7 @@ export default function PlaylistPage() {
       default:
         return base;
     }
-  }, [sortKey, tracks]);
+  }, [sortKey, tracks, getTieBreaker]);
 
   const displayedTracks =
     sortKey === "shuffle" && shuffledTracks ? shuffledTracks : sortedTracks;

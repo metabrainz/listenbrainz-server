@@ -57,7 +57,7 @@ export default NiceModal.create(
         .catch((error) => {
           handleError(error, "Error while fetching followers");
         });
-    }, [currentUserName, setFollowers]);
+    }, [APIService, currentUserName, handleError]);
 
     const handleBlurbInputChange = React.useCallback(
       (event: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -137,7 +137,16 @@ export default NiceModal.create(
           }
         }
       },
-      [listenToPersonallyRecommend, blurbContent, users]
+      [
+        APIService,
+        blurbContent,
+        currentUser.auth_token,
+        currentUser.name,
+        handleError,
+        listenToPersonallyRecommend,
+        modal,
+        users,
+      ]
     );
 
     const {

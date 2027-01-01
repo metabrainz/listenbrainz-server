@@ -803,91 +803,80 @@ export default function BrainzPlayer() {
     }
   };
 
-  const handleNumberKeySkip = React.useCallback(
-    (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement;
+  const handleNumberKeySkip = (event: KeyboardEvent) => {
+    const target = event.target as HTMLElement;
 
-      if (
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.isContentEditable
-      ) {
-        return;
+    if (
+      target.tagName === "INPUT" ||
+      target.tagName === "TEXTAREA" ||
+      target.isContentEditable
+    ) {
+      return;
+    }
+    if (event.code === "Space") {
+      event.preventDefault();
+      togglePlay();
+      return;
+    }
+    if (event.key === "m" || event.key === "M") {
+      event.preventDefault();
+      if (volume > 0) {
+        lastVolumeRef.current = volume;
+        setVolume(0);
+      } else {
+        setVolume(lastVolumeRef.current || 100);
       }
-      if (event.code === "Space") {
-        event.preventDefault();
-        togglePlay();
-        return;
-      }
-      if (event.key === "m" || event.key === "M") {
-        event.preventDefault();
-        if (volume > 0) {
-          lastVolumeRef.current = volume;
-          setVolume(0);
-        } else {
-          setVolume(lastVolumeRef.current || 100);
-        }
-        return;
-      }
+      return;
+    }
 
-      const durationMs = store.get(durationMsAtom);
-      if (!durationMs) {
-        return;
-      }
-      if (event.code === "ArrowLeft") {
-        event.preventDefault();
-        seekBackward();
-        return;
-      }
-      if (event.code === "ArrowRight") {
-        event.preventDefault();
-        seekForward();
-        return;
-      }
-      if (event.code === "ArrowUp") {
-        event.preventDefault();
-        increaseVolume();
-        showVolumeBriefly();
-        return;
-      }
-      if (event.code === "ArrowDown") {
-        event.preventDefault();
-        decreaseVolume();
-        showVolumeBriefly();
-        return;
-      }
-      const keyAsNumber = Number(event.key);
-      if (
-        Number.isInteger(keyAsNumber) &&
-        keyAsNumber >= 0 &&
-        keyAsNumber <= 9
-      ) {
-        event.preventDefault();
-        const seekToMs = (durationMs * keyAsNumber * 10) / 100;
-        seekToPositionMs(seekToMs);
-      }
-    },
-    [
-      store,
-      seekToPositionMs,
-      dataSourceRefs,
-      volume,
-      setVolume,
-      togglePlay,
-      seekBackward,
-      seekForward,
-      increaseVolume,
-      decreaseVolume,
-      showVolumeBriefly,
-    ]
-  );
+    const durationMs = store.get(durationMsAtom);
+    if (!durationMs) {
+      return;
+    }
+    if (event.code === "ArrowLeft") {
+      event.preventDefault();
+      seekBackward();
+      return;
+    }
+    if (event.code === "ArrowRight") {
+      event.preventDefault();
+      seekForward();
+      return;
+    }
+    if (event.code === "ArrowUp") {
+      event.preventDefault();
+      increaseVolume();
+      showVolumeBriefly();
+      return;
+    }
+    if (event.code === "ArrowDown") {
+      event.preventDefault();
+      decreaseVolume();
+      showVolumeBriefly();
+      return;
+    }
+    const keyAsNumber = Number(event.key);
+    if (Number.isInteger(keyAsNumber) && keyAsNumber >= 0 && keyAsNumber <= 9) {
+      event.preventDefault();
+      const seekToMs = (durationMs * keyAsNumber * 10) / 100;
+      seekToPositionMs(seekToMs);
+    }
+  };
 
+  // The handler reads current state through many helpers that change on every render;
+  // by keeping a ref to the latest handler, we can simply register the listener just once.
+  const handleNumberKeySkipRef = React.useRef(handleNumberKeySkip);
   React.useEffect(() => {
-    window.addEventListener("keydown", handleNumberKeySkip, true);
+    handleNumberKeySkipRef.current = handleNumberKeySkip;
+  });
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) =>
+      handleNumberKeySkipRef.current(event);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", handleNumberKeySkip, true);
+      window.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [handleNumberKeySkip]);
+  }, []);
 
   const mediaSessionHandlers = [
     { action: "previoustrack", handler: playPreviousTrack },

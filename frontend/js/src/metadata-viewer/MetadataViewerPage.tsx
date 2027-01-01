@@ -42,14 +42,14 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
         );
       }
     },
-    [setCurrentListen, setRecordingData, currentUser?.auth_token]
+    [APIService, currentUser?.auth_token]
   );
 
   /** Websockets connection */
   React.useEffect(() => {
     const socket = io(`${window.location.origin}`, { path: "/socket.io/" });
     socket.on("connect", () => {
-      socket.emit("json", { user: currentUser.name });
+      socket.emit("json", { user: currentUser?.name });
     });
     socket.on("playing_now", async (data: string) => {
       try {
@@ -65,7 +65,7 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
     return () => {
       socket.close();
     };
-  }, []);
+  }, [currentUser?.name, onNewPlayingNow]);
 
   /** On page load, hit the API to get the user's most recent playing-now (if any) */
   React.useEffect(() => {
@@ -93,6 +93,8 @@ export default function PlayingNowPage(props: PlayingNowPageProps) {
       };
       fetchPlayingNow();
     }
+    // Yes, we only run on page load:
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!currentUser) {

@@ -113,7 +113,7 @@ export default function HorizontalScrollContainer({
   React.useEffect(() => {
     // Run once on startup to set up expected CSS classes applied to the container
     onScroll();
-  }, []);
+  }, [onScroll]);
 
   return (
     <div className="horizontal-scroll-container">

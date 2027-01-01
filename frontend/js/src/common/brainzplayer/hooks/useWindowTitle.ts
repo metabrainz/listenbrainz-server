@@ -16,12 +16,10 @@ export default function useWindowTitle() {
     null
   );
 
-  const getCurrentTrackName = () => store.get(currentTrackNameAtom);
-
   const updateWindowTitleWithTrackName = React.useCallback(() => {
-    const trackName = getCurrentTrackName() || "";
+    const trackName = store.get(currentTrackNameAtom) || "";
     setCurrentHTMLTitle(`🎵 ${trackName}`);
-  }, [getCurrentTrackName]);
+  }, [store]);
 
   const reinitializeWindowTitle = React.useCallback(() => {
     setCurrentHTMLTitle(htmlTitle);

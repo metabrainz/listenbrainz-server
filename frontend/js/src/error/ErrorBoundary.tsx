@@ -30,7 +30,7 @@ export function ErrorBoundary() {
     if (!isRouteErrorResponse(error) || errorStatus >= 500) {
       Sentry.captureException(error);
     }
-  }, [error]);
+  }, [error, errorStatus]);
 
   return isRouteErrorResponse(error) ? (
     <>

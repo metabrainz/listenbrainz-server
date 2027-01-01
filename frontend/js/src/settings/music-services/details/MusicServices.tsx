@@ -254,6 +254,7 @@ export default function MusicServices() {
         appleMusic: action,
       }));
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.debug(error);
       toast.error(
         <ToastMsg
@@ -320,6 +321,7 @@ export default function MusicServices() {
         throw Error(`Server error: ${response.status} ${response.statusText}`);
       }
     } catch (error) {
+      // eslint-disable-next-line no-console
       console.error("Funkwhale connection error:", error);
       toast.error(
         <ToastMsg

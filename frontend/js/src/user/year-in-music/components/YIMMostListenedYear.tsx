@@ -2,7 +2,7 @@ import { faQuestionCircle } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import * as React from "react";
 import { ResponsiveBar } from "@nivo/bar";
-// eslint-disable-next-line import/no-extraneous-dependencies
+// eslint-disable-next-line import/no-extraneous-dependencies, prettier/prettier
 import { type AxisLegendPosition } from "@nivo/axes";
 import { isEmpty, range, uniq } from "lodash";
 import Tooltip from "../../../components/Tooltip";
