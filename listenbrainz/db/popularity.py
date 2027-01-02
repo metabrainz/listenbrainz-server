@@ -242,16 +242,17 @@ def get_top_recordings_for_artist(db_conn, listens_conn, artist_mbid, count=None
     if cached is not None:
         return cached
 
-    recordings = get_top_entity_for_artist(listens_conn, "recording", artist_mbid, count)
+    recordings = get_top_entity_for_artist(listens_conn, "recording", artist_mbid, None)
     recording_mbids = [str(r["recording_mbid"]) for r in recordings]
+
     with psycopg2.connect(current_app.config["MB_DATABASE_URI"]) as mb_conn, \
             mb_conn.cursor(cursor_factory=DictCursor) as mb_curs, \
             listens_conn.connection.cursor(cursor_factory=DictCursor) as listens_curs:
-        recordings_data = load_recordings_from_mbids_with_redirects(mb_curs, listens_curs, recording_mbids)
-        release_mbids = [str(r["release_mbid"]) for r in recordings_data if r["release_mbid"] is not None]
-        releases_color = color.fetch_color_for_releases(db_conn, release_mbids)
+        recordings_data = load_recordings_from_mbids_with_redirects(
+            mb_curs, listens_curs, recording_mbids
+        )
 
-        results = []
+        seen = {}
         for recording, data in zip(recordings, recordings_data):
             if data["artist_credit_name"] is None:
                 continue
@@ -259,14 +260,35 @@ def get_top_recordings_for_artist(db_conn, listens_conn, artist_mbid, count=None
             data.pop("artist_credit_id", None)
             data.pop("canonical_recording_mbid", None)
             data.pop("original_recording_mbid", None)
+
+            recording_mbid = data["recording_mbid"]
+            if recording_mbid in seen:
+                seen[recording_mbid]["total_listen_count"] += recording["total_listen_count"]
+                # Listener overlap is unknown, so max avoids double-counting but may undercount.
+                seen[recording_mbid]["total_user_count"] = max(
+                    seen[recording_mbid]["total_user_count"],
+                    recording["total_user_count"]
+                )
+                continue
+
             data.update({
                 "artist_name": data.pop("artist_credit_name"),
                 "artist_mbids": data.pop("artist_credit_mbids"),
                 "total_listen_count": recording["total_listen_count"],
                 "total_user_count": recording["total_user_count"],
-                "release_color": releases_color.get(str(data["release_mbid"]), {})
             })
-            results.append(data)
+            seen[recording_mbid] = data
+
+        results = sorted(seen.values(), key=lambda r: r["total_listen_count"], reverse=True)
+        results = results[:count]
+
+        release_mbids = list(dict.fromkeys(
+            str(r["release_mbid"]) for r in results if r["release_mbid"] is not None
+        ))
+        releases_color = color.fetch_color_for_releases(db_conn, release_mbids)
+
+        for result in results:
+            result["release_color"] = releases_color.get(str(result["release_mbid"]), {})
 
         cache.set(cache_key, results, POPULARITY_CACHE_EXPIRE, namespace=POPULARITY_CACHE_NAMESPACE, encode=True)
         return results
