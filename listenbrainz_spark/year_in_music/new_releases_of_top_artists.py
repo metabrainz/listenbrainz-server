@@ -2,12 +2,13 @@ from datetime import datetime, date, time
 
 from more_itertools import chunked
 
-from listenbrainz_spark.postgres.release_group import create_release_group_metadata_cache, get_release_group_metadata_cache
-
-from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.listens.data import get_listens_from_dump
+from listenbrainz_spark.postgres.release_group import (
+    create_release_group_metadata_cache, get_release_group_metadata_cache
+)
+from listenbrainz_spark.stats import run_query
 
-USERS_PER_MESSAGE = 500
+USERS_PER_MESSAGE = 100
 MAX_RELEASES_PER_ARTIST = 5
 
 
@@ -19,20 +20,12 @@ def get_new_releases_of_top_artists(year):
     create_release_group_metadata_cache()
     cache_table = get_release_group_metadata_cache()
 
-    new_releases = run_query(_get_new_releases_of_top_artists(year, cache_table))
-
-    for rows in chunked(new_releases.toLocalIterator(), USERS_PER_MESSAGE):
-        stats = []
-        for row in rows:
-            data = row.asDict(recursive=True)
-            stats.append({
-                "user_id": data["user_id"],
-                "data": data["new_releases"]
-            })
+    rows = run_query(_get_new_releases_of_top_artists(year, cache_table)).toLocalIterator()
+    for entries in chunked(rows, USERS_PER_MESSAGE):
         yield {
             "type": "year_in_music_new_releases_of_top_artists",
             "year": year,
-            "data": stats
+            "data": [entry.asDict(recursive=True) for entry in entries]
         }
 
 
@@ -134,7 +127,7 @@ def _get_new_releases_of_top_artists(year, cache_table):
                          , caa_id
                          , caa_release_mbid
                         )
-                    ) AS new_releases
+                    ) AS data
               FROM limited_releases
           GROUP BY user_id
     """

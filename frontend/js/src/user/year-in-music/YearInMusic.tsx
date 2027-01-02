@@ -84,6 +84,7 @@ type YearInMusicLoaderData = {
   genreGraphData: YearInMusicProps["genreGraphData"];
 };
 
+const lastColorYear = 2026;
 const colorSequence = [
   "#307750",
   "#A16551",
@@ -97,15 +98,15 @@ const colorSequence = [
   "#8C4D4D",
   "#8C4D89",
   "#EDCE69",
+  "#75063A",
 ];
 
 export const getYearColors = (year: number) => {
-  const index = (year - 2003) % colorSequence.length;
+  const { length } = colorSequence;
+  const offset = year - lastColorYear - 1;
+  const index = ((offset % length) + length) % length;
 
-  return [
-    colorSequence[index],
-    colorSequence[(index + 1) % colorSequence.length],
-  ];
+  return [colorSequence[(index - 1 + length) % length], colorSequence[index]];
 };
 
 export default function YearInMusic() {
@@ -660,12 +661,38 @@ export default function YearInMusic() {
                 <span>A shareable poster in a recognisable style</span>
               </div>
             </a>
+            <a
+              className="outline-card position-relative"
+              href="https://losslesslocker.com/liner-notes"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <FontAwesomeIcon
+                icon={faExternalLink}
+                className="position-absolute"
+                style={{ right: "20px", fontSize: "1.5em" }}
+              />
+              <div className="flex flex-column h-100 small-stat">
+                <span>by Lossless Locker</span>
+                <div className="value" style={{ fontSize: "1.6em" }}>
+                  Liner notes
+                </div>
+                <span>a colourful ListenBrainz wrapped</span>
+              </div>
+            </a>
           </div>
         </div>
 
         <div className="section">
           {userShareBar}
           <div className="closing-remarks">
+            <p className="bold mb-5">
+              ListenBrainz is a non-profit and relies on your generous donations
+              to pay for its running costs.
+              <br />
+              If you like what we do, please consider supporting us through{" "}
+              <Link to="/donate">a donation.</Link>
+            </p>
             <div
               className="overlay-image-container mb-5"
               style={{ width: "50px", height: "50px" }}

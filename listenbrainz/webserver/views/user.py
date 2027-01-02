@@ -24,7 +24,6 @@ from listenbrainz.db.pinned_recording import get_current_pin_for_user, get_pin_c
 from listenbrainz.db.feedback import get_feedback_count_for_user, get_feedback_for_user
 from listenbrainz.db import year_in_music as db_year_in_music
 from listenbrainz.db.genre import get_tag_hierarchy_data
-from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
 from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
 from listenbrainz.webserver.decorators import web_listenstore_needed
 from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
@@ -425,7 +424,7 @@ def year_in_music_get(user_name, year: int):
 @user_bp.post("/<mb_username:user_name>/year-in-music/<int:year>/")
 def year_in_music(user_name, year: int):
     """ Year in Music """
-    if year < LAST_FM_FOUNDING_YEAR or year > MAX_YEAR_IN_MUSIC_YEAR:
+    if not db_year_in_music.is_year_available(year):
         return jsonify({"error": f"Cannot find Year in Music report for year: {year}"}), 404
 
     user = _get_user(user_name)

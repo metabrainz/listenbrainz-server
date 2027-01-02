@@ -1,7 +1,9 @@
 from datetime import date, datetime, time
 
+from more_itertools import chunked
+
 from listenbrainz_spark.recommendations.recording.create_dataframes import calculate_dataframes
-from listenbrainz_spark.similarity.user import get_similar_users_df
+from listenbrainz_spark.similarity.user import USERS_PER_MESSAGE, get_similar_users_df
 
 
 def get_similar_users(year):
@@ -10,17 +12,15 @@ def get_similar_users(year):
     calculate_dataframes(from_date, to_date, "similar_users", 50)
     similar_users_df = get_similar_users_df(25)
 
-    itr = similar_users_df.toLocalIterator()
-    message = {
-        row.user_id: {
-            user.other_user_id: user.similarity
-            for user in row.similar_users
+    for rows in chunked(similar_users_df.toLocalIterator(), USERS_PER_MESSAGE):
+        yield {
+            "type": "year_in_music_similar_users",
+            "year": year,
+            "data": {
+                row.user_id: {
+                    user.other_user_id: user.similarity
+                    for user in row.similar_users
+                }
+                for row in rows
+            }
         }
-        for row in itr
-    }
-
-    yield {
-        "type": "year_in_music_similar_users",
-        "year": year,
-        "data": message
-    }

@@ -32,6 +32,7 @@ from listenbrainz_spark.rabbitmq import create_rabbitmq_connection
 
 
 RABBITMQ_HEARTBEAT_TIME = 2 * 60 * 60  # 2 hours -- a full dump import takes 40 minutes right now
+PUBLISH_TIMEOUT = 60
 
 logger = logging.getLogger(__name__)
 
@@ -83,22 +84,30 @@ class RequestConsumer(ConsumerProducerMixin):
     def push_to_result_queue(self, messages):
         logger.debug("Pushing result to RabbitMQ...")
         num_of_messages = 0
-        avg_size_of_message = 0
+        total_size = 0
         for message in messages:
-            num_of_messages += 1
             body = json.dumps(message)
-            avg_size_of_message += len(body)
-            self.producer.publish(
-                exchange=self.spark_result_exchange,
-                routing_key='',
-                body=body,
-                properties=PERSISTENT_DELIVERY_MODE,
-            )
+            try:
+                self.producer.publish(
+                    exchange=self.spark_result_exchange,
+                    routing_key='',
+                    body=body,
+                    delivery_mode=PERSISTENT_DELIVERY_MODE,
+                    timeout=PUBLISH_TIMEOUT,
+                )
+            except Exception:
+                # A rejected or timed-out publish must not affect the next request.
+                if self._producer_connection is not None:
+                    self._producer_connection.close()
+                    self._producer_connection = None
+                raise
+
+            num_of_messages += 1
+            total_size += len(body)
 
         if num_of_messages:
-            avg_size_of_message //= num_of_messages
             logger.info(f"Number of messages sent: {num_of_messages}")
-            logger.info(f"Average size of message: {avg_size_of_message} bytes")
+            logger.info(f"Average size of message: {total_size // num_of_messages} bytes")
         else:
             logger.info("No messages calculated")
 
@@ -120,7 +129,9 @@ class RequestConsumer(ConsumerProducerMixin):
 
     def init_rabbitmq_connection(self):
         connection_name = "spark-request-consumer-" + socket.gethostname()
-        self.connection = create_rabbitmq_connection(config, connection_name)
+        self.connection = create_rabbitmq_connection(
+            config, connection_name, transport_options={"confirm_publish": True}
+        )
 
     def start(self, app_name):
         while True:

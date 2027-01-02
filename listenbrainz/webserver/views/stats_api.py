@@ -17,7 +17,6 @@ from data.model.user_listening_activity import ListeningActivityRecord
 from data.model.user_era_activity import EraActivityRecord
 from data.model.user_artist_evolution_activity import ArtistEvolutionActivityRecord
 from listenbrainz.db import year_in_music as db_year_in_music
-from listenbrainz.db.year_in_music import LAST_FM_FOUNDING_YEAR, MAX_YEAR_IN_MUSIC_YEAR
 from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import (APIBadRequest,
@@ -614,6 +613,7 @@ def get_era_activity(user_name: str):
                 "to_ts": 1735603200,
                 "range": "week",
                 "last_updated": 1735603200,
+                "source": "clickhouse",
                 "user_id": "John Doe"
             }
         }
@@ -645,6 +645,7 @@ def get_era_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "era_activity": era_activity_list,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
@@ -715,6 +716,7 @@ def get_genre_activity(user_name: str):
     return jsonify({"payload": {
         "user_id": user_name,
         "genre_activity": genre_activity,
+        "source": stats.source,
         "from_ts": stats.from_ts,
         "to_ts": stats.to_ts,
         "range": stats_range,
@@ -745,6 +747,7 @@ def get_artist_evolution_activity(user_name: str):
             "from_ts": 1609459200,
             "to_ts": 1640995200,
             "last_updated": 1640995200,
+            "source": "clickhouse",
             "user_id": "foobar"
           }
         }
@@ -777,6 +780,7 @@ def get_artist_evolution_activity(user_name: str):
         "payload": {
             "user_id": user_name,
             "artist_evolution_activity": stats_unprocessed,
+            "source": stats.source,
             "range": stats_range,
             "from_ts": stats.from_ts,
             "to_ts": stats.to_ts,
@@ -1838,10 +1842,10 @@ def get_sitewide_artist_map():
 @stats_api_bp.get("/user/<mb_username:user_name>/year-in-music/<int:year>")
 @crossdomain
 @ratelimit()
-def year_in_music(user_name: str, year: int = 2025):
+def year_in_music(user_name: str, year: Optional[int] = None):
     """
     Get the Year in Music data for specific user. It returns a JSON object containing all calculated Year in Music
-    statistics for the specified user and year.
+    statistics for the specified user and year. If omitted, the year defaults to the latest published report.
 
     A sample response from the endpoint may look like:
  
@@ -2053,7 +2057,9 @@ def year_in_music(user_name: str, year: int = 2025):
 
     :resheader Content-Type: *application/json*
     """
-    if year < LAST_FM_FOUNDING_YEAR or year > MAX_YEAR_IN_MUSIC_YEAR:
+    if year is None:
+        year = db_year_in_music.get_max_year()
+    if not db_year_in_music.is_year_available(year):
         raise APINotFound(f"Cannot find Year in Music report for year: {year}")
 
     user = db_user.get_by_mb_id(db_conn, user_name)

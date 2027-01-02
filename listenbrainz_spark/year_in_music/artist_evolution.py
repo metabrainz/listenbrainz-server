@@ -1,11 +1,11 @@
 from more_itertools import chunked
 
 from listenbrainz_spark.path import RECORDING_ARTIST_DATAFRAME
-from listenbrainz_spark.year_in_music.utils import setup_listens_for_year
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.utils import read_files_from_HDFS
+from listenbrainz_spark.year_in_music.utils import setup_listens_for_year
 
-USERS_PER_MESSAGE = 500
+USERS_PER_MESSAGE = 50
 
 
 def get_artist_evolution_activity(year):
@@ -14,12 +14,12 @@ def get_artist_evolution_activity(year):
     recording_df = read_files_from_HDFS(RECORDING_ARTIST_DATAFRAME)
     recording_df.createOrReplaceTempView("recording_artist")
 
-    data = run_query(_get_artist_evolution_query()).collect()
-    for entries in chunked(data, USERS_PER_MESSAGE):
+    rows = run_query(_get_artist_evolution_query()).toLocalIterator()
+    for entries in chunked(rows, USERS_PER_MESSAGE):
         yield {
             "type": "year_in_music_artist_evolution_activity",
             "year": year,
-            "data": [e.asDict(recursive=True) for e in entries]
+            "data": [entry.asDict(recursive=True) for entry in entries]
         }
 
 

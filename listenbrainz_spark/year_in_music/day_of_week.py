@@ -1,5 +1,5 @@
 from listenbrainz_spark.stats import run_query
-from listenbrainz_spark.year_in_music.utils import setup_listens_for_year
+from listenbrainz_spark.year_in_music.utils import light_stat_messages, setup_listens_for_year
 
 
 def get_day_of_week(year):
@@ -19,19 +19,9 @@ def get_day_of_week(year):
                    , row_number() OVER(PARTITION BY user_id ORDER BY listen_count DESC) AS row_number
                 FROM listen_weekday
         )
-        SELECT to_json(
-                    map_from_entries(
-                        collect_list(
-                            struct(user_id, weekday)
-                        )
-                    )
-                ) AS all_users_weekday
+        SELECT user_id, weekday AS value
           FROM top_listen_weekday
          WHERE row_number = 1
     """
-    data = run_query(query).collect()
-    yield {
-        "type": "year_in_music_day_of_week",
-        "year": year,
-        "data": data[0]["all_users_weekday"]
-    }
+    rows = run_query(query).toLocalIterator()
+    yield from light_stat_messages("year_in_music_day_of_week", year, rows)

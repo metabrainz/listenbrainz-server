@@ -22,7 +22,7 @@ CACHE_TIME = 60 * 60  # time in seconds we cache the fetched data
 DUMP_CACHE_TIME = 24 * 60 * 60  # time in seconds we cache the dump check
 LISTEN_COUNT_CACHE_TIME = 5 * 60  # time in seconds we cache the listen count
 PLAYLIST_CACHE_TIME = 24 * 30 * 60  # time in seconds we cache latest playlist timestamp
-# See RECOMMENDATION_PATCHES in listenbrainz.db.playlist for a full list of patches
+# See get_recommendation_patches in listenbrainz.db.playlist for a full list of patches
 MONITORED_PLAYLIST_PATCHES = ('daily-jams',
                               'weekly-jams',
                               'weekly-exploration')

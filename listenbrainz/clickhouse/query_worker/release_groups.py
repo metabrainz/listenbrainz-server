@@ -13,7 +13,7 @@ LABELS = """
 """
 
 
-def _release_group_rows(client, users, start, end):
+def _release_group_rows(client, users, start, end, stats_range):
     fields = """title, if(release_group_id.1, toString(release_group_id.2), NULL) AS group_mbid,
                 credit, mbids, credits, cover_id, cover_mbid"""
     tie_breakers = "title DESC, group_mbid DESC NULLS LAST, credit DESC, arrayMap(id -> toString(id), mbids) DESC"
