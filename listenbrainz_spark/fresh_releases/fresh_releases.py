@@ -6,7 +6,7 @@ from more_itertools import chunked
 from pyspark import Row
 
 import listenbrainz_spark
-from listenbrainz_spark.constants import LAST_FM_FOUNDING_YEAR
+from listenbrainz_spark.constants import LAST_FM_FOUNDING_YEAR, PUBLIC_LISTENBRAINZ_API_URL
 from listenbrainz_spark.schema import fresh_releases_schema
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.listens.data import get_listens_from_dump, get_latest_listen_ts
@@ -14,7 +14,7 @@ from listenbrainz_spark.listens.data import get_listens_from_dump, get_latest_li
 USERS_PER_MESSAGE = 5
 
 
-FRESH_RELEASES_ENDPOINT = "https://api.listenbrainz.org/1/explore/fresh-releases/?days=90"
+FRESH_RELEASES_ENDPOINT = f"{PUBLIC_LISTENBRAINZ_API_URL}/1/explore/fresh-releases/?days=90"
 
 
 def load_all_releases():

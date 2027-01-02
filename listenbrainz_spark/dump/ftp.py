@@ -4,6 +4,7 @@ import os
 import time
 
 from listenbrainz_spark import config
+from listenbrainz_spark.constants import PUBLIC_LISTENBRAINZ_API_URL
 from listenbrainz_spark.dump import DumpType, ListenbrainzDumpLoader
 from listenbrainz_spark.exceptions import DumpInvalidException
 
@@ -162,4 +163,4 @@ class ListenBrainzFtpDumpLoader(ListenbrainzDumpLoader):
         return dest_path
 
     def get_api_base_url(self):
-        return "https://api.listenbrainz.org"
+        return PUBLIC_LISTENBRAINZ_API_URL
