@@ -28,6 +28,7 @@ import {
 
 import { ToastMsg } from "../../notifications/Notifications";
 import UserSearch from "../../common/UserSearch";
+import Accordion from "../../common/Accordion";
 import Sidebar from "../../components/Sidebar";
 import SyndicationFeedModal from "../../components/SyndicationFeedModal";
 import { getBaseUrl, getObjectForURLSearchParams } from "../../utils/utils";
@@ -961,147 +962,151 @@ export default function ArtCreator() {
                       checked={skipMissing}
                       onChange={(e) => setSkipMissing(e.target.checked)}
                     />
-                    <small>Choose a grid layout:</small>
-                    <div className="cover-art-grid">
-                      {coverArtGridOptions.map((option) => {
-                        return (
-                          <label className="cover-art-option">
-                            <input
-                              type="radio"
-                              name="artwork"
-                              value={`artwork-${option.dimension}-${option.layout}`}
-                              key={`artwork-${option.dimension}-${option.layout}`}
-                              className="cover-art-radio"
-                              checked={
-                                isEqual(option.dimension, gridSize) &&
-                                isEqual(option.layout, gridLayout)
-                              }
-                              onChange={() => {
-                                setGridSize(option.dimension);
-                                setGridLayout(option.layout);
-                              }}
-                            />
-                            <img
-                              height={80}
-                              width={80}
-                              src={`/static/img/playlist-cover-art/cover-art_${option.dimension}-${option.layout}.svg`}
-                              alt={`Cover art option ${option.dimension}-${option.layout}`}
-                              className="cover-art-image"
-                            />
+                    <Accordion title="Layout selection">
+                      <small>Choose a grid layout:</small>
+                      <div className="cover-art-grid">
+                        {coverArtGridOptions.map((option) => {
+                          return (
+                            <label className="cover-art-option">
+                              <input
+                                type="radio"
+                                name="artwork"
+                                value={`artwork-${option.dimension}-${option.layout}`}
+                                key={`artwork-${option.dimension}-${option.layout}`}
+                                className="cover-art-radio"
+                                checked={
+                                  isEqual(option.dimension, gridSize) &&
+                                  isEqual(option.layout, gridLayout)
+                                }
+                                onChange={() => {
+                                  setGridSize(option.dimension);
+                                  setGridLayout(option.layout);
+                                }}
+                              />
+                              <img
+                                height={80}
+                                width={80}
+                                src={`/static/img/playlist-cover-art/cover-art_${option.dimension}-${option.layout}.svg`}
+                                alt={`Cover art option ${option.dimension}-${option.layout}`}
+                                className="cover-art-image"
+                              />
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </Accordion>
+                    <Accordion title="Caption options">
+                      <div className="sidenav-content-grid">
+                        <Switch
+                          id="show-caption"
+                          value="show-caption"
+                          switchLabel="Show captions"
+                          checked={showCaption}
+                          onChange={(e) => setShowCaption(e.target.checked)}
+                        />
+                        <Switch
+                          id="show-rank"
+                          value="show-rank"
+                          switchLabel="Show rank"
+                          checked={showRank}
+                          disabled={!showCaption}
+                          onChange={(e) => setShowRank(e.target.checked)}
+                        />
+                        <Switch
+                          id="show-release"
+                          value="show-release"
+                          switchLabel="Show album title"
+                          checked={showRelease}
+                          disabled={!showCaption}
+                          onChange={(e) => setShowRelease(e.target.checked)}
+                        />
+                        <Switch
+                          id="show-artist"
+                          value="show-artist"
+                          switchLabel="Show artist"
+                          checked={showArtist}
+                          disabled={!showCaption}
+                          onChange={(e) => setShowArtist(e.target.checked)}
+                        />
+                        <Switch
+                          id="show-listen-count"
+                          value="show-listen-count"
+                          switchLabel="Show listen count"
+                          checked={showListenCount}
+                          disabled={!showCaption}
+                          onChange={(e) => setShowListenCount(e.target.checked)}
+                        />
+                        <div>
+                          <label
+                            className="form-label"
+                            htmlFor="caption-text-color"
+                          >
+                            Caption text color:
                           </label>
-                        );
-                      })}
-                    </div>
-                    <hr />
-                    <div className="sidenav-content-grid">
-                      <h6>Captions</h6>
-                      <Switch
-                        id="show-caption"
-                        value="show-caption"
-                        switchLabel="Show captions"
-                        checked={showCaption}
-                        onChange={(e) => setShowCaption(e.target.checked)}
-                      />
-                      <Switch
-                        id="show-rank"
-                        value="show-rank"
-                        switchLabel="Show rank"
-                        checked={showRank}
-                        disabled={!showCaption}
-                        onChange={(e) => setShowRank(e.target.checked)}
-                      />
-                      <Switch
-                        id="show-release"
-                        value="show-release"
-                        switchLabel="Show album title"
-                        checked={showRelease}
-                        disabled={!showCaption}
-                        onChange={(e) => setShowRelease(e.target.checked)}
-                      />
-                      <Switch
-                        id="show-artist"
-                        value="show-artist"
-                        switchLabel="Show artist"
-                        checked={showArtist}
-                        disabled={!showCaption}
-                        onChange={(e) => setShowArtist(e.target.checked)}
-                      />
-                      <Switch
-                        id="show-listen-count"
-                        value="show-listen-count"
-                        switchLabel="Show listen count"
-                        checked={showListenCount}
-                        disabled={!showCaption}
-                        onChange={(e) => setShowListenCount(e.target.checked)}
-                      />
-                      <div>
-                        <label
-                          className="form-label"
-                          htmlFor="caption-text-color"
-                        >
-                          Caption text color:
-                        </label>
-                        <div className="input-group">
+                          <div className="input-group">
+                            <input
+                              id="caption-text-color"
+                              type="color"
+                              className="form-control form-control-color"
+                              value={captionTextColor}
+                              onChange={(e) =>
+                                setCaptionTextColor(e.target.value)
+                              }
+                            />
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={captionTextColor}
+                              readOnly
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label
+                            className="form-label"
+                            htmlFor="caption-bg-color"
+                          >
+                            Caption background color:
+                          </label>
+                          <div className="input-group">
+                            <input
+                              id="caption-bg-color"
+                              type="color"
+                              className="form-control form-control-color"
+                              value={captionBgColor}
+                              onChange={(e) =>
+                                setCaptionBgColor(e.target.value)
+                              }
+                            />
+                            <input
+                              type="text"
+                              className="form-control"
+                              value={captionBgColor}
+                              readOnly
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label
+                            className="form-label"
+                            htmlFor="caption-bg-opacity"
+                          >
+                            Caption background opacity: {captionBgOpacity}%
+                          </label>
                           <input
-                            id="caption-text-color"
-                            type="color"
-                            className="form-control form-control-color"
-                            value={captionTextColor}
+                            id="caption-bg-opacity"
+                            type="range"
+                            className="form-range"
+                            min="0"
+                            max="100"
+                            value={captionBgOpacity}
                             onChange={(e) =>
-                              setCaptionTextColor(e.target.value)
+                              setCaptionBgOpacity(Number(e.target.value))
                             }
                           />
-                          <input
-                            type="text"
-                            className="form-control"
-                            value={captionTextColor}
-                            readOnly
-                          />
                         </div>
                       </div>
-                      <div>
-                        <label
-                          className="form-label"
-                          htmlFor="caption-bg-color"
-                        >
-                          Caption background color:
-                        </label>
-                        <div className="input-group">
-                          <input
-                            id="caption-bg-color"
-                            type="color"
-                            className="form-control form-control-color"
-                            value={captionBgColor}
-                            onChange={(e) => setCaptionBgColor(e.target.value)}
-                          />
-                          <input
-                            type="text"
-                            className="form-control"
-                            value={captionBgColor}
-                            readOnly
-                          />
-                        </div>
-                      </div>
-                      <div>
-                        <label
-                          className="form-label"
-                          htmlFor="caption-bg-opacity"
-                        >
-                          Caption background opacity: {captionBgOpacity}%
-                        </label>
-                        <input
-                          id="caption-bg-opacity"
-                          type="range"
-                          className="form-range"
-                          min="0"
-                          max="100"
-                          value={captionBgOpacity}
-                          onChange={(e) =>
-                            setCaptionBgOpacity(Number(e.target.value))
-                          }
-                        />
-                      </div>
-                    </div>
+                    </Accordion>
                   </>
                 )}
                 {style.name === TemplateNameEnum.lPsOnTheFloor && (
