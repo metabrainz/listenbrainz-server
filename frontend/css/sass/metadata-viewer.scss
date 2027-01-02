@@ -106,7 +106,7 @@ $outer-padding: $grid-gutter-width * 0.5;
         color: transparent;
         stroke-width: 1.3em;
         &:hover,
-        &.loved {
+        .loved {
           stroke: transparent;
           color: $love;
         }
@@ -117,7 +117,7 @@ $outer-padding: $grid-gutter-width * 0.5;
         color: transparent;
         stroke-width: 1.3em;
         &:hover,
-        &.hated {
+        .hated {
           stroke: transparent;
           color: $hate;
         }
