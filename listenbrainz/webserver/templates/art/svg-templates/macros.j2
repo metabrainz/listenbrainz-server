@@ -48,8 +48,12 @@
 
     {% set text_limit = 18 if show_left else 32 %}
 
+    {% set DIGIT_WIDTH = 6.5 %}
+    {% set COUNT_GAP = 6 %}
+    {% set digit_count = ((image.listen_count|string)|length) if (show_listen_count and image.listen_count) else 1 %}
+
     {% if show_left and show_right %}
-      {% set right_x = (image.x + 48) if show_listen_count else (image.x + 30) %}
+      {% set right_x = (image.x + 15 + digit_count * DIGIT_WIDTH + COUNT_GAP) if show_listen_count else (image.x + 30) %}
       {% set left_x = image.x + 5 %}
     {% elif show_left %}
       {% set left_x = image.x + 5 %}
