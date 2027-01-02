@@ -174,9 +174,12 @@ class SpotifyService(ImporterService):
                 unchanged by Spotify in the callback
         """
         scope = ' '.join(permissions)
+        # show_dialog makes Spotify ask for approval every time, so that users can
+        # switch to another Spotify account instead of silently reconnecting the
+        # account they are logged in to.
         return SpotifyOAuth(self.client_id, self.client_secret,
                             redirect_uri=self.redirect_url,
-                            scope=scope).get_authorize_url(state=state)
+                            scope=scope, show_dialog=True).get_authorize_url(state=state)
 
     def fetch_access_token(self, code: str):
         """ Get a valid Spotify Access token given the code.

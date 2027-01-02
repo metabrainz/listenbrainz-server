@@ -292,6 +292,10 @@ def music_services_details():
         "current_navidrome_permissions": current_navidrome_permissions,
         "current_librefm_permissions": current_librefm_permissions,
     }
+    if spotify_user:
+        data["current_spotify_settings"] = {
+            "external_user_id": spotify_user["external_user_id"],
+        }
     if lastfm_user:
         data["current_lastfm_settings"] = {
             "external_user_id": lastfm_user["external_user_id"],
