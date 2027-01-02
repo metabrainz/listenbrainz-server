@@ -95,6 +95,18 @@ class TopPerArtistPopularityProvider(QueryProvider):
                                           existing_created: Optional[datetime]) -> str:
         inc_where_clause = f"WHERE created >= to_timestamp('{existing_created}')" if existing_created else ""
         entity_id = self.get_entity_id()
+        if self.entity == "recording":
+            return f"""
+                WITH changed_credits AS (
+                    SELECT explode(artist_credit_mbids) AS artist_mbid, recording_mbid
+                      FROM {incremental_aggregate} {inc_where_clause}
+                )
+                SELECT ea.*
+                  FROM {existing_aggregate} ea
+                  LEFT SEMI JOIN changed_credits cc
+                    ON ea.artist_mbid = lower(cc.artist_mbid)
+                   AND ea.recording_mbid = lower(cc.recording_mbid)
+            """
         return f"""
             WITH incremental_artists AS (
                 SELECT DISTINCT artist_mbid, {entity_id} FROM {incremental_aggregate} {inc_where_clause}
