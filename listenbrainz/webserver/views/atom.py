@@ -8,12 +8,14 @@ from brainzutils.ratelimit import ratelimit
 import listenbrainz.db.user as db_user
 from listenbrainz.webserver import db_conn, listens_conn, listenstore_connection, API_PREFIX
 from listenbrainz.webserver.views.api_tools import (
+    _parse_bool_arg,
     _parse_int_arg,
     get_non_negative_param,
     is_valid_uuid,
 )
 from listenbrainz.db.fresh_releases import get_sitewide_fresh_releases
 from listenbrainz.db.fresh_releases import get_fresh_releases as db_get_fresh_releases
+from listenbrainz.db.model.fresh_releases import ReleaseGroupSecondaryType
 from data.model.common_stat import StatisticsRange
 from listenbrainz.webserver.views.playlist_api import fetch_playlist_recording_metadata
 from listenbrainz.webserver.views.stats_api import _is_valid_range
@@ -40,6 +42,17 @@ DEFAULT_MINUTES_OF_LISTENS = 60
 MAX_MINUTES_OF_LISTENS = 7 * 24 * 60  # a week
 DEFAULT_NUMBER_OF_FRESH_RELEASE_DAYS = 3
 MAX_NUMBER_OF_FRESH_RELEASE_DAYS = 30
+VARIOUS_ARTISTS_MBID = "89ad4ac3-39f7-470e-963a-56509c546377"
+# Keep in sync with the Fresh Releases sidebar. Various Artists has its own filter.
+SPECIAL_PURPOSE_ARTIST_MBIDS = {
+    "f731ccc4-e22a-43af-a747-64213329e088",  # [anonymous]
+    "33cf029c-63b0-41a0-9855-be2a3665fb3b",  # [data]
+    "314e1c25-dde7-4e4d-b2f4-0a7b9f7c56dc",  # [dialogue]
+    "eec63d3c-3b81-4ad4-b1e4-7c147d4d2b61",  # [no artist]
+    "9be7f096-97ec-4615-8957-8d40b5dcbc41",  # [traditional]
+    "125ec42a-7229-4250-afc5-e057484327fe",  # [unknown]
+    "7e84f845-ac16-41fe-9ff8-df12eb32af55",  # MusicBrainz Test Artist
+}
 RECOMMENDATION_TYPES = (
     "weekly-jams",
     "weekly-exploration",
@@ -249,6 +262,22 @@ def get_listens(user_name):
     return Response(atomfeed, mimetype="application/atom+xml")
 
 
+def _fresh_release_feed_filter():
+    excluded_artist_mbids = set()
+    if _parse_bool_arg("exclude_various_artists", False):
+        excluded_artist_mbids.add(VARIOUS_ARTISTS_MBID)
+    if _parse_bool_arg("exclude_special_purpose_artists", False):
+        excluded_artist_mbids.update(SPECIAL_PURPOSE_ARTIST_MBIDS)
+    exclude_compilations = _parse_bool_arg("exclude_compilations", False)
+
+    def include_release(artist_mbids, secondary_type):
+        if exclude_compilations and secondary_type == ReleaseGroupSecondaryType.COMPILATION.value:
+            return False
+        return excluded_artist_mbids.isdisjoint(map(str, artist_mbids))
+
+    return include_release
+
+
 @atom_bp.get("/fresh-releases")
 @crossdomain
 @ratelimit()
@@ -258,6 +287,9 @@ def get_fresh_releases():
 
     :param days: The number of days of fresh releases to show.
                  Default `DEFAULT_NUMBER_OF_FRESH_RELEASE_DAYS` days. Max `MAX_NUMBER_OF_FRESH_RELEASE_DAYS` days.
+    :param exclude_various_artists: Exclude releases credited to Various Artists. Defaults to false.
+    :param exclude_special_purpose_artists: Exclude releases credited to placeholder artists. Defaults to false.
+    :param exclude_compilations: Exclude compilation releases. Defaults to false.
     :statuscode 200: The feed was successfully generated.
     :statuscode 400: Bad request.
     :statuscode 500: Server failed to get latest release.
@@ -266,6 +298,7 @@ def get_fresh_releases():
     days = _parse_int_arg("days", DEFAULT_NUMBER_OF_FRESH_RELEASE_DAYS)
     if days < 1 or days > MAX_NUMBER_OF_FRESH_RELEASE_DAYS:
         return BadRequest("Value of days is out of range")
+    include_release = _fresh_release_feed_filter()
 
     try:
         # Get past fresh releases sorted by release date
@@ -283,10 +316,13 @@ def get_fresh_releases():
         this_feed_url,
         "Fresh Releases - ListenBrainz",
         _external_url_for("explore.index", path="fresh-releases"),
-        this_feed_url,
+        request.url,
     )
 
     for r in db_releases:
+        secondary_type = r.release_group_secondary_type
+        if not include_release(r.artist_mbids, secondary_type.value if secondary_type else None):
+            continue
         release_name = r.release_name
         artist_credit_name = r.artist_credit_name
         release_date = r.release_date
@@ -336,7 +372,11 @@ def get_user_fresh_releases(user_name):
     """
     Get fresh releases for a user, sorted by release date.
 
+    :param exclude_various_artists: Exclude releases credited to Various Artists. Defaults to false.
+    :param exclude_special_purpose_artists: Exclude releases credited to placeholder artists. Defaults to false.
+    :param exclude_compilations: Exclude compilation releases. Defaults to false.
     :statuscode 200: The feed was successfully generated.
+    :statuscode 400: Bad request.
     :statuscode 404: The user does not exist.
     :resheader Content-Type: *application/atom+xml*
     """
@@ -344,6 +384,7 @@ def get_user_fresh_releases(user_name):
     if user is None:
         return NotFound("User not found")
 
+    include_release = _fresh_release_feed_filter()
     data = db_get_fresh_releases(user["id"])
     releases = []
     if data and "releases" in data:
@@ -364,10 +405,12 @@ def get_user_fresh_releases(user_name):
         this_feed_url,
         f"Fresh Releases for {user_name} - ListenBrainz",
         _external_url_for("explore.index", path="fresh-releases"),
-        this_feed_url,
+        request.url,
     )
 
     for r in releases:
+        if not include_release(r["artist_mbids"], r.get("release_group_secondary_type")):
+            continue
         release_name = r["release_name"]
         artist_credit_name = r["artist_credit_name"]
         release_date = r["release_date"]
