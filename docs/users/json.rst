@@ -337,6 +337,7 @@ The payload should also include the ``listened_at`` element, which must be an in
 representing the Unix time when the track was listened to. This should be set to
 playback start time of the submitted track. The minimum accepted
 value for this field is :data:`~listenbrainz.webserver.views.api_tools.LISTEN_MINIMUM_TS`.
+The server rejects timestamps three hours or more ahead of its current time.
 ``playing_now`` requests should not have a ``listened_at`` field.
 
 The following optional elements may also be included in the ``track_metadata`` element:
