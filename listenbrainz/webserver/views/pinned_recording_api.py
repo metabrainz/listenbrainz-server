@@ -10,6 +10,7 @@ from listenbrainz.webserver.decorators import crossdomain
 from listenbrainz.webserver.errors import APIInternalServerError, APINotFound, APIForbidden
 from brainzutils.ratelimit import ratelimit
 from listenbrainz.webserver.views.api_tools import (
+    check_for_unicode_null_recursively,
     log_raise_400,
     DEFAULT_ITEMS_PER_GET,
     MAX_ITEMS_PER_GET,
@@ -56,6 +57,8 @@ def pin_recording_for_user():
 
     if "recording_msid" not in data and "recording_mbid" not in data:
         log_raise_400("JSON document must contain either recording_msid or recording_mbid", data)
+
+    check_for_unicode_null_recursively(data)
 
     try:
         recording_to_pin = WritablePinnedRecording(
@@ -440,6 +443,8 @@ def update_blurb_content_pinned_recording(row_id):
 
     if "blurb_content" not in data:
         log_raise_400("JSON document must contain blurb_content", data)
+
+    check_for_unicode_null_recursively(data)
 
     try:
         updated_pin = WritablePinnedRecording(

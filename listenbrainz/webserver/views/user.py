@@ -31,7 +31,8 @@ from listenbrainz.webserver.errors import APIBadRequest
 from listenbrainz.webserver.login import User, api_login_required
 from listenbrainz.webserver.views.api import DEFAULT_NUMBER_OF_PLAYLISTS_PER_CALL
 from listenbrainz.webserver.utils import number_readable
-from listenbrainz.webserver.views.api_tools import get_non_negative_param, _parse_datetime_arg
+from listenbrainz.webserver.views.api_tools import get_non_negative_param, _parse_datetime_arg, \
+    check_for_unicode_null_recursively
 
 from brainzutils import cache
 
@@ -156,6 +157,7 @@ def playlists(user_name: str):
     search_query = (request.args.get("search") or "").strip()
     sort = request.args.get("sort", "relevance")
     tags = request.args.getlist("tag")
+    check_for_unicode_null_recursively({"search": search_query, "tags": tags})
 
     user = _get_user(user_name)
     if not user:

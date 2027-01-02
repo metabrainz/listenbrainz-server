@@ -24,7 +24,7 @@ from listenbrainz.webserver.decorators import crossdomain, api_listens_db_needed
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINotFound, APIForbidden, APIError, PlaylistAPIXMLError, APIUnauthorized, APIServiceUnavailable
 from brainzutils.ratelimit import ratelimit
 from listenbrainz.webserver.views.api_tools import log_raise_400, is_valid_uuid, validate_auth_header, \
-    _filter_description_html, get_non_negative_param
+    _filter_description_html, get_non_negative_param, check_for_unicode_null_recursively
 from listenbrainz.db.model.playlist import Playlist, WritablePlaylist, WritablePlaylistRecording, \
     PLAYLIST_EXTENSION_URI, PLAYLIST_TRACK_URI_PREFIX, PLAYLIST_URI_PREFIX, PLAYLIST_TRACK_EXTENSION_URI, \
     PLAYLIST_ARTIST_URI_PREFIX, PLAYLIST_RELEASE_URI_PREFIX
@@ -93,6 +93,8 @@ def validate_playlist(jspf):
 
     if "playlist" not in jspf:
         log_raise_400("JSPF playlist requires 'playlist' element")
+
+    check_for_unicode_null_recursively(jspf)
 
     if "title" in jspf["playlist"]:
         title = jspf["playlist"]["title"]
@@ -452,6 +454,8 @@ def search_playlist():
 
     if not query or len(query) < 3:
         log_raise_400("Query string must be at least 3 characters long.")
+
+    check_for_unicode_null_recursively({"query": query})
 
     playlists, playlist_count = db_playlist.search_playlist(db_conn, query, count, offset)
 
@@ -922,6 +926,8 @@ def delete_playlist_tag(playlist_mbid, tag):
 
     if playlist.creator_id != user["id"]:
         raise APIForbidden("You are not allowed to edit tags on this playlist.")
+
+    check_for_unicode_null_recursively({"tag": tag})
 
     try:
         db_playlist.remove_tag_from_playlist(db_conn, playlist.id, tag)

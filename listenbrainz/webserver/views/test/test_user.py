@@ -219,6 +219,15 @@ class UserViewsTestCase(IntegrationTestCase):
 
         fetch_listens.assert_not_called()
 
+    def test_playlists_null_character(self):
+        """ Test that a null character in the playlists page search or tag returns 400 """
+        for params in ({"search": "road\x00trip"}, {"tag": "ro\x00ck"}):
+            with self.subTest(params=params):
+                response = self.client.post(self.custom_url_for('user.playlists', user_name=self.user.musicbrainz_id),
+                                            query_string=params)
+                self.assert400(response)
+                self.assertIn("unicode null", response.json["error"])
+
     def test_report_abuse(self):
         # Assert user is not already reported by current user
         already_reported_user = db_user.is_user_reported(self.db_conn, self.user.id, self.abuser.id)
