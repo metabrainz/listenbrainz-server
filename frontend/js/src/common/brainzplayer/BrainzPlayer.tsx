@@ -200,8 +200,6 @@ export default function BrainzPlayer() {
   const queueRepeatMode = useAtomValue(queueRepeatModeAtom);
 
   // Context Atoms - Setters
-  const setUpdateTime = useSetAtom(updateTimeAtom);
-  const setProgressMs = useSetAtom(progressMsAtom);
   const resetListenSubmitted = useResetAtom(listenSubmittedAtom);
   const resetContinuousPlaybackTime = useResetAtom(continuousPlaybackTimeAtom);
   const setCurrentTrackCoverURL = useSetAtom(currentTrackCoverURLAtom);
@@ -754,8 +752,7 @@ export default function BrainzPlayer() {
   };
 
   const progressChange = (newProgressMs: number): void => {
-    setProgressMs(newProgressMs);
-    setUpdateTime(performance.now());
+    updatePlayerProgressBar(newProgressMs);
   };
 
   const seekToPositionMs = (msTimecode: number): void => {
@@ -905,6 +902,10 @@ export default function BrainzPlayer() {
   /* Listeners for datasource events */
 
   const playerPauseChange = (paused: boolean): void => {
+    if (!paused && getPlayerPaused()) {
+      // The next progress event must only count time since playback resumed.
+      store.set(updateTimeAtom, performance.now());
+    }
     setPlayerPaused(paused);
     if (paused) {
       stopPlayerStateTimer();
