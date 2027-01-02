@@ -128,6 +128,9 @@ class SpotifyService(ImporterService):
 
     # a batch of 50 users takes about a minute; re-poll a crashed worker's users before Spotify's 50-play history drops plays
     claim_timeout = timedelta(minutes=30)
+    # a full pass over all users takes a while, so let users who are listening come around before dormant ones
+    dormant_after = timedelta(days=30)
+    dormant_delay = timedelta(hours=3)
 
     def __init__(self):
         super(SpotifyService, self).__init__(ExternalServiceType.SPOTIFY)
