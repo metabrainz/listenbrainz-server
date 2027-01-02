@@ -352,15 +352,17 @@ function BrainzPlayerUI(props: React.PropsWithChildren<BrainzPlayerUIProps>) {
       >
         <Queue clearQueue={clearQueue} onHide={() => setShowQueue(false)} />
       </div>
+      {!showMusicPlayer && (
+        <div className="brainzplayer-progress">
+          <ProgressBar seekToPositionMs={seekToPositionMs} />
+        </div>
+      )}
       <div
         id="brainz-player"
         className={isPlayingATrack ? "playing" : ""}
         aria-label="Playback control"
         data-testid="brainzplayer-ui"
       >
-        {!showMusicPlayer && (
-          <ProgressBar seekToPositionMs={seekToPositionMs} />
-        )}
         <div className="content">
           {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
           <div

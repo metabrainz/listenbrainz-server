@@ -18,14 +18,31 @@ $youtube-button-size: 30px;
 $youtube-resize-transition: width 0.15s ease-in-out, height 0.15s ease-in-out;
 $youtube-expanded-width: 1280px;
 
-#brainz-player {
+// Keep video below the queue, and interactive controls above both.
+$brainzplayer-layer: 110;
+$brainzplayer-expanded-layer: $brainzplayer-layer + 1;
+$brainzplayer-queue-layer: $brainzplayer-layer + 2;
+$brainzplayer-progress-layer: $brainzplayer-layer + 3;
+$brainzplayer-volume-layer: $brainzplayer-layer + 4;
+
+#brainz-player,
+.brainzplayer-progress {
   position: fixed;
-  bottom: 0;
   right: 0;
   width: calc(100% - $sidenav-width);
   @media (max-width: $offscreen-sidenav-breakpoint) {
     width: 100%;
   }
+}
+
+.brainzplayer-progress {
+  bottom: $brainzplayer-height;
+  height: 0;
+  z-index: $brainzplayer-progress-layer;
+}
+
+#brainz-player {
+  bottom: 0;
   height: $brainzplayer-height;
   background: $white-background;
   display: flex;
@@ -33,7 +50,7 @@ $youtube-expanded-width: 1280px;
 
   padding: $brainzplayer-padding;
   border-top: 1px solid $hr-border-color;
-  z-index: 110;
+  z-index: $brainzplayer-layer;
 
   > * {
     flex: 1;
@@ -316,10 +333,6 @@ $youtube-expanded-width: 1280px;
     opacity: 0.3;
   }
 
-  .progress-bar-wrapper {
-    flex: 0;
-  }
-
   /* Mobile device styles */
   @media (max-width: map.get($grid-breakpoints, "sm")) {
     .content .cover-art {
@@ -395,7 +408,7 @@ $youtube-expanded-width: 1280px;
   }
 }
 
-#brainz-player .progress,
+.brainzplayer-progress .progress,
 .music-player .progress {
   position: absolute;
   height: $progress-bar-height;
@@ -467,7 +480,7 @@ $youtube-expanded-width: 1280px;
 
 .volume {
   position: fixed;
-  z-index: 112;
+  z-index: $brainzplayer-volume-layer;
   background-color: #f8f8f8;
   right: 17em;
   bottom: -12em;
@@ -507,7 +520,7 @@ $youtube-expanded-width: 1280px;
   border-top: 1px solid #ccc;
   box-shadow: -6px -1px 10px rgba(0, 0, 0, 0.2);
   overflow-y: auto;
-  z-index: 111;
+  z-index: $brainzplayer-queue-layer;
   right: 0;
   overscroll-behavior: contain;
 
@@ -586,7 +599,7 @@ $youtube-expanded-width: 1280px;
   background: var(--music-player-background);
   color: var(--music-player-text-color-1);
   position: fixed;
-  z-index: 111;
+  z-index: $brainzplayer-expanded-layer;
   height: 100vh;
   height: 100dvh;
   width: 100%;
@@ -601,10 +614,6 @@ $youtube-expanded-width: 1280px;
 
   &.open {
     bottom: 0;
-    + .queue {
-      // When the music player is open, bring queu on top of it
-      z-index: 112;
-    }
   }
 
   > * {
