@@ -443,6 +443,35 @@ class SettingsViewsTestCase(IntegrationTestCase):
 
         self.assertIsNone(db_navidrome.get_user_token(self.db_conn, self.user["id"]))
 
+    @requests_mock.Mocker()
+    def test_navidrome_connect_with_api_key(self, mock_requests):
+        """Test Navidrome connect with an OpenSubsonic API key"""
+        self.app.config["NAVIDROME_ENCRYPTION_KEY"] = "nB9WKue4CGLZjEjV_w75RqRUImbpht2HjMj5spVwiKw="
+        mock_requests.get(
+            "https://demo.navidrome.org/rest/tokenInfo",
+            status_code=200,
+            json={
+                "subsonic-response": {
+                    "status": "ok",
+                    "version": "1.16.1",
+                    "type": "navidrome",
+                    "serverVersion": "0.65.0",
+                    "tokenInfo": {"username": "api_key_user"}
+                }
+            }
+        )
+        self.temporary_login(self.user["login_id"])
+        response = self.client.post(
+            self.custom_url_for("settings.music_services_connect", service_name="navidrome"),
+            json={"host_url": "https://demo.navidrome.org", "api_key": "test_api_key"}
+        )
+        self.assert200(response)
+        self.assertEqual(response.json, {"username": "api_key_user", "auth_method": "api_key"})
+        result = db_navidrome.get_user_token(self.db_conn, self.user["id"])
+        self.assertEqual(result["username"], "api_key_user")
+        self.assertIsNone(result["encrypted_password"])
+        self.assertIsNotNone(result["encrypted_api_key"])
+
     def test_navidrome_connect_missing_params(self):
         """Test Navidrome connect without host_url or username/password"""
         self.temporary_login(self.user["login_id"])
@@ -453,7 +482,7 @@ class SettingsViewsTestCase(IntegrationTestCase):
         self.assert400(response)
         self.assertEqual(
             response.json["error"],
-            "Missing 'host_url', 'username', or 'password' for Navidrome connect."
+            "Missing 'host_url', and either 'api_key' or 'username' and 'password', for Navidrome connect."
         )
 
         self.temporary_login(self.user["login_id"])

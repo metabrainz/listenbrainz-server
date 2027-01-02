@@ -101,3 +101,33 @@ class NavidromeDBTestCase(DatabaseTestCase):
         )
         token = db_navidrome.get_user_token(self.db_conn, user_id=self.user["id"])
         self.assertEqual(token["host_url"], self.host_url)
+
+    def test_save_user_token_with_api_key(self):
+        """Test saving an API key, and that switching to it clears the stored password"""
+        db_navidrome.save_user_token(
+            self.db_conn,
+            user_id=self.user["id"],
+            host_url=self.host_url,
+            username="testuser",
+            encrypted_password="encrypted_test_password"
+        )
+        db_navidrome.save_user_token(
+            self.db_conn,
+            user_id=self.user["id"],
+            host_url=self.host_url,
+            username="testuser",
+            encrypted_api_key="encrypted_test_api_key"
+        )
+        token = db_navidrome.get_user_token(self.db_conn, user_id=self.user["id"])
+        self.assertEqual(token["encrypted_api_key"], "encrypted_test_api_key")
+        self.assertIsNone(token["encrypted_password"])
+
+    def test_save_user_token_needs_exactly_one_credential(self):
+        """Test that a password or an API key must be given, but not both"""
+        with self.assertRaises(ValueError):
+            db_navidrome.save_user_token(self.db_conn, self.user["id"], self.host_url, "testuser")
+        with self.assertRaises(ValueError):
+            db_navidrome.save_user_token(
+                self.db_conn, self.user["id"], self.host_url, "testuser",
+                encrypted_password="pw", encrypted_api_key="key"
+            )

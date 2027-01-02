@@ -28,22 +28,33 @@ def get_server_by_host_url(db_conn, host_url: str) -> Optional[Dict[str, Any]]:
     return dict(row) if row else None
 
 
-def save_user_token(db_conn, user_id: int, host_url: str, username: str, encrypted_password: str) -> int:
-    """Save encrypted password for Navidrome (one connection per user)"""
+def save_user_token(db_conn, user_id: int, host_url: str, username: str,
+                    encrypted_password: Optional[str] = None,
+                    encrypted_api_key: Optional[str] = None) -> int:
+    """Save the user's Navidrome credentials (one connection per user).
+
+    A connection uses either a password or an OpenSubsonic API key, so exactly one of
+    encrypted_password and encrypted_api_key should be given. Saving one clears the other.
+    """
+    if (encrypted_password is None) == (encrypted_api_key is None):
+        raise ValueError("Exactly one of encrypted_password and encrypted_api_key must be given")
+
     server_id = get_or_create_server(db_conn, host_url)
-    
+
     result = db_conn.execute(sqlalchemy.text("""
-        INSERT INTO navidrome_tokens (user_id, navidrome_server_id, username, encrypted_password)
-        VALUES (:user_id, :navidrome_server_id, :username, :encrypted_password)
+        INSERT INTO navidrome_tokens (user_id, navidrome_server_id, username, encrypted_password, encrypted_api_key)
+        VALUES (:user_id, :navidrome_server_id, :username, :encrypted_password, :encrypted_api_key)
         ON CONFLICT (user_id, navidrome_server_id) DO UPDATE SET
             username = EXCLUDED.username,
-            encrypted_password = EXCLUDED.encrypted_password
+            encrypted_password = EXCLUDED.encrypted_password,
+            encrypted_api_key = EXCLUDED.encrypted_api_key
         RETURNING id
     """), {
         'user_id': user_id,
         'navidrome_server_id': server_id,
         'username': username,
-        'encrypted_password': encrypted_password
+        'encrypted_password': encrypted_password,
+        'encrypted_api_key': encrypted_api_key,
     })
     db_conn.commit()
     return result.fetchone().id

@@ -324,9 +324,7 @@ def import_feedback():
             counts = import_starred_tracks(
                 user["id"],
                 nav_user["instance_url"],
-                nav_user["md5_auth_token"],
-                nav_user["salt"],
-                nav_user["username"]
+                NavidromeService.get_subsonic_auth_query_params(nav_user),
             )
         except TypesenseUnavailable as e:
             raise APIServiceUnavailable(TYPESENSE_UNAVAILABLE_MESSAGE) from e

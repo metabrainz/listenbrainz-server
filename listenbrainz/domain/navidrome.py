@@ -48,6 +48,29 @@ class NavidromeService:
         token = hashlib.md5(raw_token.encode("utf-8")).hexdigest()
         return token, salt
 
+    @staticmethod
+    def _parse_subsonic_response(response: requests.Response) -> dict:
+        """Parse a Subsonic API response and raise ExternalServiceError if it reports a failure.
+
+        Returns: the contents of the "subsonic-response" element
+        """
+        try:
+            data = response.json()
+        except (ValueError, requests.exceptions.JSONDecodeError) as e:
+            current_app.logger.error(f"Failed to parse Navidrome JSON response. Response text: {response.text[:1000]}")
+            raise ExternalServiceError(f"Could not parse server response as JSON: {str(e)}")
+
+        if "subsonic-response" not in data:
+            raise ExternalServiceError("Invalid response from Navidrome server: %s" % json.dumps(data))
+
+        subsonic_response = data["subsonic-response"]
+        if subsonic_response.get("status") != "ok":
+            error = subsonic_response.get("error", {})
+            error_message = error.get("message", "Authentication failed")
+            raise ExternalServiceError(error_message)
+
+        return subsonic_response
+
     def authenticate(self, host_url: str, username: str, password: str) -> str:
         """Test provided credentials with Navidrome using Subsonic API and return
            the encrypted password if valid."""
@@ -68,22 +91,7 @@ class NavidromeService:
 
             response = requests.get(ping_url, params=params, timeout=10)
             response.raise_for_status()
-
-            # Try to parse JSON response
-            try:
-                data = response.json()
-            except (ValueError, requests.exceptions.JSONDecodeError) as e:
-                current_app.logger.error(f"Failed to parse Navidrome JSON response. Response text: {response.text[:1000]}")
-                raise ExternalServiceError(f"Could not parse server response as JSON: {str(e)}")
-
-            if "subsonic-response" not in data:
-                raise ExternalServiceError("Invalid response from Navidrome server: %s" % json.dumps(data))
-
-            subsonic_response = data["subsonic-response"]
-            if subsonic_response.get("status") != "ok":
-                error = subsonic_response.get("error", {})
-                error_message = error.get("message", "Authentication failed")
-                raise ExternalServiceError(error_message)
+            self._parse_subsonic_response(response)
 
             return self._encrypt_password(password)
         except ExternalServiceError:
@@ -93,17 +101,69 @@ class NavidromeService:
         except Exception as e:
             raise ExternalServiceError(f"Authentication error: {str(e)}")
 
-    def connect_user(self, user_id: int, host_url: str, username: str, password: str) -> int:
-        """Connect a user to Navidrome (one connection per user)"""
+    def authenticate_api_key(self, host_url: str, api_key: str) -> tuple[str, str]:
+        """Test an OpenSubsonic API key with Navidrome and return the encrypted API key
+           and the username the key belongs to, if valid.
+
+           Uses the tokenInfo endpoint of the OpenSubsonic apiKeyAuthentication extension
+           (Navidrome 0.65.0+): https://opensubsonic.github.io/docs/extensions/apikeyauth/
+        """
+        try:
+            base_url = host_url.rstrip('/')
+            token_info_url = f"{base_url}/rest/tokenInfo"
+            # With an API key, the u, t, s and p parameters must not be sent
+            params = {
+                "apiKey": api_key,
+                "v": "1.16.1",
+                "c": "ListenBrainz",
+                "f": "json"
+            }
+
+            response = requests.get(token_info_url, params=params, timeout=10)
+            if response.status_code == 404:
+                raise ExternalServiceError(
+                    "This server does not support API keys. API keys need Navidrome 0.65.0 or newer."
+                )
+            response.raise_for_status()
+            subsonic_response = self._parse_subsonic_response(response)
+
+            username = subsonic_response.get("tokenInfo", {}).get("username")
+            if not username:
+                raise ExternalServiceError("Navidrome server did not return the username for this API key")
+
+            return self._encrypt_password(api_key), username
+        except ExternalServiceError:
+            raise
+        except requests.exceptions.RequestException as e:
+            raise ExternalServiceAPIError(f"Unable to connect to server: {str(e)}")
+        except Exception as e:
+            raise ExternalServiceError(f"Authentication error: {str(e)}")
+
+    def connect_user(self, user_id: int, host_url: str, username: Optional[str] = None,
+                     password: Optional[str] = None, api_key: Optional[str] = None) -> int:
+        """Connect a user to Navidrome (one connection per user).
+
+        Either an API key, or a username and password, must be given. With an API key,
+        the username is read from the Navidrome server.
+        """
         try:
             normalized_host_url = host_url.rstrip('/')
-            encrypted_password = self.authenticate(normalized_host_url, username, password)
+            if api_key:
+                encrypted_api_key, username = self.authenticate_api_key(normalized_host_url, api_key)
+                encrypted_password = None
+            elif username and password:
+                encrypted_password = self.authenticate(normalized_host_url, username, password)
+                encrypted_api_key = None
+            else:
+                raise ExternalServiceError("Either an API key, or a username and password, are required")
+
             token_id = db_navidrome.save_user_token(
                 db_conn,
                 user_id=user_id,
                 host_url=normalized_host_url,
                 username=username,
-                encrypted_password=encrypted_password
+                encrypted_password=encrypted_password,
+                encrypted_api_key=encrypted_api_key,
             )
             return token_id
         except (ExternalServiceError, ExternalServiceAPIError):
@@ -123,30 +183,53 @@ class NavidromeService:
     def get_auth_params(self, user_id: int, connection: dict, include_token: bool = True) -> Optional[dict[str, str]]:
         """Generate the authentication parameters for an already fetched Navidrome connection.
 
+        For a connection made with an API key, api_key is set and md5_auth_token and salt are None.
+        For a connection made with a password, md5_auth_token and salt are set and api_key is None.
+
         Args:
             user_id: the ListenBrainz row ID of the user, for logging
-            connection: a dict with the connection's encrypted_password, username and host_url
-            include_token: whether to decrypt the password and generate a fresh token and salt
+            connection: a dict with the connection's encrypted_password or encrypted_api_key,
+                username and host_url
+            include_token: whether to decrypt the credentials and generate a fresh token and salt
         """
         try:
+            uses_api_key = bool(connection.get("encrypted_api_key"))
+            token, salt, api_key = None, None, None
             if include_token:
-                encrypted_password = connection["encrypted_password"]
-                password = self._decrypt_password(encrypted_password)
-                token, salt = self.generate_token(password)
-            else:
-                token, salt = None, None
+                if uses_api_key:
+                    api_key = self._decrypt_password(connection["encrypted_api_key"])
+                else:
+                    password = self._decrypt_password(connection["encrypted_password"])
+                    token, salt = self.generate_token(password)
 
             instance_url = connection["host_url"].rstrip('/')
 
             return {
                 "md5_auth_token": token,
                 "salt": salt,
+                "api_key": api_key,
+                "auth_method": "api_key" if uses_api_key else "password",
                 "instance_url": instance_url,
                 "username": connection["username"],
             }
         except Exception as e:
             current_app.logger.error(f"Failed to generate auth params for user {user_id}: {str(e)}")
             return None
+
+    @staticmethod
+    def get_subsonic_auth_query_params(nav_user: dict) -> dict[str, str]:
+        """Build the Subsonic API authentication query parameters for a user returned by get_user.
+
+        An API key is sent as apiKey on its own, because OpenSubsonic servers reject requests
+        that mix it with the u/t/s parameters.
+        """
+        if nav_user.get("api_key"):
+            return {"apiKey": nav_user["api_key"]}
+        return {
+            "u": nav_user["username"],
+            "t": nav_user["md5_auth_token"],
+            "s": nav_user["salt"],
+        }
 
     def remove_user(self, user_id: int):
         """Remove user's Navidrome connection (same as Funkwhale)"""
@@ -157,16 +240,15 @@ class NavidromeService:
             raise
 
 
-def import_starred_tracks(user_id, navidrome_url, auth_token, salt, username):
+def import_starred_tracks(user_id, navidrome_url, auth_params):
     """
     Import starred songs from Navidrome.
     
     Args:
         user_id (int): The ListenBrainz user ID.
         navidrome_url (str): The Navidrome server URL.
-        auth_token (str): The Subsonic auth token (md5(password + salt)).
-        salt (str): The salt used for the auth token.
-        username (str): The Navidrome username.
+        auth_params (dict): The Subsonic authentication query parameters, from
+            NavidromeService.get_subsonic_auth_query_params (either u/t/s or apiKey).
         
     Returns:
         dict: A dictionary containing 'total_found', 'total_mapped', and 'total_imported'.
@@ -175,9 +257,7 @@ def import_starred_tracks(user_id, navidrome_url, auth_token, salt, username):
     
     # Subsonic API parameters
     params = {
-        'u': username,
-        't': auth_token,
-        's': salt,
+        **auth_params,
         'v': '1.16.1',
         'c': 'ListenBrainz',
         'f': 'json'

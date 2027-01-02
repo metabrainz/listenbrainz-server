@@ -28,7 +28,8 @@ export default class NavidromePlayer
   static contextType = GlobalAppContext;
   static hasPermissions = (navidromeUser?: NavidromeUser) => {
     return Boolean(
-      navidromeUser?.md5_auth_token && navidromeUser?.instance_url
+      (navidromeUser?.md5_auth_token || navidromeUser?.api_key) &&
+        navidromeUser?.instance_url
     );
   };
 
@@ -284,6 +285,19 @@ export default class NavidromePlayer
 
   getAuthParams = (): NavidromeAuthParams | null => {
     const { navidromeAuth: navidromeUser } = this.context;
+    const commonParams = {
+      v: "1.16.1",
+      c: "listenbrainz",
+      f: "json",
+    };
+
+    // OpenSubsonic API key auth (Navidrome 0.65.0+). The key must be sent
+    // on its own, without u, t or s, or the server rejects the request.
+    // https://opensubsonic.github.io/docs/extensions/apikeyauth/
+    if (navidromeUser?.api_key) {
+      return { apiKey: navidromeUser.api_key, ...commonParams };
+    }
+
     if (
       !navidromeUser?.username ||
       !navidromeUser?.md5_auth_token ||
@@ -299,9 +313,7 @@ export default class NavidromePlayer
       u: navidromeUser.username,
       t: navidromeUser.md5_auth_token,
       s: navidromeUser.salt,
-      v: "1.16.1",
-      c: "listenbrainz",
-      f: "json",
+      ...commonParams,
     };
   };
 
