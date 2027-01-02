@@ -13,6 +13,12 @@ SKIP_REASONS = [
     None, "fwdbtn", "backbtn", "clickrow", "clickside", "endplay", "playbtn", "remote", "logout",
     "popup", "trackerror", "unexpected-exit", "unexpected-exit-while-paused", "unknown"
 ]
+SHORT_PLAY_THRESHOLD_MS = 30_000
+FOUR_MINUTES_MS = 4 * 60 * 1000
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
 class SpotifyListensImporter(ZipBaseListensImporter):
@@ -23,6 +29,7 @@ class SpotifyListensImporter(ZipBaseListensImporter):
         self.importer_name = "Spotify Extended Streaming History Importer"
         self.skipped_incognito_count = 0
         self.skipped_short_plays_count = 0
+        self.skipped_incomplete_plays_count = 0
 
     def filter_zip_file(self, file: str) -> bool:
         filename = os.path.basename(file).lower()
@@ -37,20 +44,30 @@ class SpotifyListensImporter(ZipBaseListensImporter):
             yield timestamp, entry
 
     def _skip_item(self, item) -> tuple[bool, str]:
-        """ Whether a spotify play should not be imported. """
+        """ Whether a spotify play should be skipped before fetching metadata. """
         if item.get("incognito_mode", False):
             return True, "incognito"
 
-        if (
-            item.get("ms_played", 0) < 30000 and
-            (
-                item.get("skipped", False) or
-                ("reason_end" in item and item["reason_end"] in SKIP_REASONS)
-            )
-        ):
+        ms_played = item.get("ms_played")
+        if _is_number(ms_played) and ms_played <= 0:
             return True, "short_play"
 
         return False, ""
+
+    @staticmethod
+    def _is_short_play_fallback(item: dict[str, Any]) -> bool:
+        """ Fallback short-play filter when track duration_ms is unavailable. """
+        ms_played = item.get("ms_played")
+        if ms_played is None:
+            ms_played = 0
+        return (
+            _is_number(ms_played)
+            and ms_played < SHORT_PLAY_THRESHOLD_MS
+            and (
+                item.get("skipped", False)
+                or ("reason_end" in item and item["reason_end"] in SKIP_REASONS)
+            )
+        )
 
     def parse_listen_batch(self, batch: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Parse Spotify listen batch.
@@ -82,6 +99,7 @@ class SpotifyListensImporter(ZipBaseListensImporter):
                     "spotify_track_id": spotify_track_uri.split(":")[2],
                     "ms_played": item.get("ms_played"),
                     "release_name": item.get("master_metadata_album_name", ""),
+                    "raw_item": item,
                 })
             except Exception:
                 current_app.logger.warning("Failed to parse Spotify listen entry, skipping: %s", item, exc_info=True)
@@ -96,6 +114,17 @@ class SpotifyListensImporter(ZipBaseListensImporter):
         listens = []
         for item in items:
             sp_track = tracks.get(item["spotify_track_id"])
+            duration_ms = sp_track.get("duration_ms") if sp_track else None
+            ms_played = item["ms_played"]
+
+            if _is_number(duration_ms) and duration_ms > 0 and _is_number(ms_played):
+                if ms_played < min(duration_ms / 2, FOUR_MINUTES_MS):
+                    self.skipped_incomplete_plays_count += 1
+                    continue
+            elif self._is_short_play_fallback(item["raw_item"]):
+                self.skipped_short_plays_count += 1
+                continue
+
             if sp_track:
                 track_metadata = {
                     "artist_name": sp_track["artist_name"],
@@ -143,6 +172,8 @@ class SpotifyListensImporter(ZipBaseListensImporter):
         messages = []
         if self.skipped_short_plays_count > 0:
             messages.append(f"{self.skipped_short_plays_count} manually skipped or interrupted")
+        if self.skipped_incomplete_plays_count > 0:
+            messages.append(f"{self.skipped_incomplete_plays_count} incomplete plays")
         if self.skipped_incognito_count > 0:
             messages.append(f"{self.skipped_incognito_count} incognito mode")
         

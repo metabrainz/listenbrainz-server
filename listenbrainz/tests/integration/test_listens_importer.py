@@ -510,6 +510,146 @@ class ImportTestCase(ListenAPIIntegrationTestCase):
         self.assertEqual(metadata["attempted_count"], 15)
         self.assertEqual(metadata["detailed_message"], "Discarded: 12 manually skipped or interrupted, 1 incognito mode")
 
+    def test_spotify_duration_filtering_thresholds(self):
+        from listenbrainz.background.listens_importer.spotify import SpotifyListensImporter
+
+        def make_entry(ts, track_id, ms_played=None, include_ms_played=True, skipped=False, reason_end="trackdone"):
+            entry = {
+                "timestamp": datetime.fromtimestamp(ts, tz=timezone.utc),
+                "spotify_track_uri": f"spotify:track:{track_id}",
+                "master_metadata_track_name": f"Track {track_id}",
+                "master_metadata_album_artist_name": "Artist",
+                "master_metadata_album_album_name": "Album",
+                "skipped": skipped,
+                "reason_end": reason_end,
+            }
+            if include_ms_played:
+                entry["ms_played"] = ms_played
+            return entry
+
+        def make_sp_track(track_id, duration_ms):
+            return {
+                "track_id": track_id,
+                "track_name": f"Track {track_id}",
+                "track_number": 1,
+                "duration_ms": duration_ms,
+                "album_id": "album1",
+                "album_name": "Album",
+                "album_artist_name": "Artist",
+                "album_artist_ids": ["artist1"],
+                "artist_name": "Artist",
+                "artist_ids": ["artist1"],
+            }
+
+        batch = [
+            make_entry(1700000001, "normal", ms_played=87211, reason_end="trackdone"),
+            make_entry(1700000002, "normal", ms_played=87212, reason_end="fwdbtn", skipped=True),
+            make_entry(1700000003, "short", ms_played=25000, reason_end="fwdbtn", skipped=True),
+            make_entry(1700000004, "long", ms_played=239999, reason_end="trackdone"),
+            make_entry(1700000005, "long", ms_played=240000, reason_end="fwdbtn", skipped=True),
+            make_entry(1700000006, "zero_play", ms_played=0, reason_end="trackdone"),
+            make_entry(1700000007, "missing_dur", ms_played=10000, reason_end="fwdbtn"),
+            make_entry(1700000008, "zero_dur", ms_played=10000, reason_end="fwdbtn"),
+            make_entry(1700000009, "bool_dur", ms_played=10000, reason_end="fwdbtn"),
+            make_entry(1700000010, "normal", include_ms_played=False, reason_end="trackdone"),
+            make_entry(1700000011, "missing_dur", ms_played=None, skipped=True, reason_end="fwdbtn"),
+        ]
+        # omit reason_end on the missing ms_played entry, matching spotify_skipped_tracks.json
+        del batch[9]["reason_end"]
+
+        cached_tracks = {
+            "normal": make_sp_track("normal", 174424),
+            "short": make_sp_track("short", 40000),
+            "long": make_sp_track("long", 600000),
+            "zero_dur": make_sp_track("zero_dur", 0),
+            "bool_dur": make_sp_track("bool_dur", False),
+        }
+
+        importer = SpotifyListensImporter(self.db_conn, self.listens_conn)
+        with mock.patch.object(importer, "_get_spotify_data", return_value=cached_tracks) as mock_get_data:
+            listens = importer.parse_listen_batch(batch)
+
+        # zero_play should be skipped before metadata lookup
+        mock_get_data.assert_called_once_with({"normal", "short", "long", "missing_dur", "zero_dur", "bool_dur"})
+        self.assertEqual(
+            [listen["listened_at"] for listen in listens],
+            [1700000002, 1700000003, 1700000005, 1700000010],
+        )
+        self.assertEqual(
+            importer.get_validation_detailed_message(),
+            "Discarded: 5 manually skipped or interrupted, 2 incomplete plays",
+        )
+
+    def test_import_spotify_uses_cache_duration(self):
+        self.insert_sample_spotify_data()
+        entries = [
+            {
+                "ts": "2023-03-19T18:31:37Z",
+                "ms_played": 87211,  # 1 ms under 50% of 174424 ms
+                "master_metadata_track_name": "Monsters (feat. Demi Lovato and blackbear)",
+                "master_metadata_album_artist_name": "All Time Low",
+                "master_metadata_album_album_name": "Monsters (feat. Demi Lovato and blackbear)",
+                "spotify_track_uri": "spotify:track:50DMJJpAeQv4fIpxZvQz2e",
+                "reason_end": "trackdone",
+                "skipped": False,
+                "incognito_mode": False,
+            },
+            {
+                "ts": "2023-03-19T18:35:00Z",
+                "ms_played": 87212,  # exact 50% of 174424 ms
+                "master_metadata_track_name": "Monsters (feat. Demi Lovato and blackbear)",
+                "master_metadata_album_artist_name": "All Time Low",
+                "master_metadata_album_album_name": "Monsters (feat. Demi Lovato and blackbear)",
+                "spotify_track_uri": "spotify:track:50DMJJpAeQv4fIpxZvQz2e",
+                "reason_end": "fwdbtn",
+                "skipped": True,
+                "incognito_mode": False,
+            },
+        ]
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr(
+                "Spotify Extended Streaming History/Streaming_History_Audio_2023.json",
+                json.dumps(entries),
+            )
+        buffer.seek(0)
+        buffer.name = "spotify_duration.zip"
+
+        response = self.client.post(
+            self.custom_url_for("import_listens_api_v1.create_import_task"),
+            data={
+                "service": "spotify",
+                "file": buffer,
+                "from_date": datetime(2023, 1, 1).isoformat(),
+                "to_date": datetime(2024, 1, 1).isoformat(),
+            },
+            headers={"Authorization": f"Token {self.user['auth_token']}"},
+            content_type="multipart/form-data",
+        )
+        self.assert200(response)
+        import_id = response.json["import_id"]
+
+        url = self.custom_url_for("api_v1.get_listens", user_name=self.user["musicbrainz_id"])
+        response = self.wait_for_query_to_have_items(url, num_items=1, attempts=40)
+        listens = response.json["payload"]["listens"]
+        self.assertEqual(len(listens), 1)
+        self.assertEqual(listens[0]["listened_at"], 1679250900)
+
+        for _ in range(20):
+            r = self.client.get(
+                self.custom_url_for("import_listens_api_v1.get_import_task", import_id=import_id),
+                headers={"Authorization": f"Token {self.user['auth_token']}"},
+            )
+            self.assert200(r)
+            metadata = r.json["metadata"]
+            if metadata["status"] == "completed":
+                break
+            time.sleep(0.25)
+
+        self.assertEqual(metadata["status"], "completed")
+        self.assertEqual(metadata["attempted_count"], 2)
+        self.assertEqual(metadata["success_count"], 1)
+        self.assertEqual(metadata["detailed_message"], "Discarded: 1 incomplete plays")
 
     def test_parse_listenbrainz_removes_recording_msids(self):
         with open(self.path_to_data_file("listenbrainz_listens.jsonl")) as f:
