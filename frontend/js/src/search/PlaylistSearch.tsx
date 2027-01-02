@@ -5,6 +5,7 @@ import GlobalAppContext from "../utils/GlobalAppContext";
 import Loader from "../components/Loader";
 import { getObjectForURLSearchParams } from "../utils/utils";
 import Pagination from "../common/Pagination";
+import NoSearchResults from "./NoSearchResults";
 
 const PLAYLIST_COUNT_PER_PAGE = 25;
 
@@ -66,6 +67,10 @@ export default function PlaylistSearch(props: PlayListSearchProps) {
     hasError = false,
     errorMessage = "",
   } = loaderData || {};
+
+  if (rawData.playlist_count === 0) {
+    return <NoSearchResults />;
+  }
 
   const { playlists = [] } = rawData;
   const totalPageCount = Math.ceil(

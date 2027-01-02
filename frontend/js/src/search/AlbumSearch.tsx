@@ -7,6 +7,7 @@ import Loader from "../components/Loader";
 import ReleaseCard from "../explore/fresh-releases/components/ReleaseCard";
 import { getObjectForURLSearchParams } from "../utils/utils";
 import Pagination from "../common/Pagination";
+import NoSearchResults from "./NoSearchResults";
 
 const ALBUM_COUNT_PER_PAGE = 30;
 
@@ -53,6 +54,10 @@ export default function AlbumSearch(props: AlbumSearchProps) {
     hasError = false,
     errorMessage = "",
   } = loaderData || {};
+
+  if (rawData.count === 0) {
+    return <NoSearchResults />;
+  }
 
   const { "release-groups": releaseGroups = [] } = rawData;
 

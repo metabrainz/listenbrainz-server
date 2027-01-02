@@ -11,6 +11,7 @@ import {
   getTrackLink,
 } from "../utils/utils";
 import Pagination from "../common/Pagination";
+import NoSearchResults from "./NoSearchResults";
 import { millisecondsToStr } from "../playlists/utils";
 
 const RECORDING_COUNT_PER_PAGE = 50;
@@ -58,6 +59,10 @@ export default function TrackSearch(props: TrackSearchProps) {
     hasError = false,
     errorMessage = "",
   } = loaderData || {};
+
+  if (rawData.count === 0) {
+    return <NoSearchResults />;
+  }
 
   const { recordings = [] } = rawData;
   const totalPageCount = Math.ceil(rawData.count / RECORDING_COUNT_PER_PAGE);

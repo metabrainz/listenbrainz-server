@@ -6,6 +6,7 @@ import GlobalAppContext from "../utils/GlobalAppContext";
 import Loader from "../components/Loader";
 import { getObjectForURLSearchParams } from "../utils/utils";
 import Pagination from "../common/Pagination";
+import NoSearchResults from "./NoSearchResults";
 
 const ARTIST_COUNT_PER_PAGE = 50;
 
@@ -52,6 +53,10 @@ export default function ArtistSearch(props: ArtistSearchProps) {
     hasError = false,
     errorMessage = "",
   } = loaderData || {};
+
+  if (rawData.count === 0) {
+    return <NoSearchResults />;
+  }
 
   const { artists = [] } = rawData;
   const totalPageCount = Math.ceil(rawData.count / ARTIST_COUNT_PER_PAGE);
