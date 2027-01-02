@@ -330,6 +330,7 @@ def export_user(db_conn, listens_conn, user_id: int, metadata):
                 archive.write(file, arcname=os.path.relpath(file, tmp_dir))
 
         update_export_progress(db_conn, export_id, "Finalizing user data export")
+        filesize = os.path.getsize(archive_path)
         client.upload_file(archive_path, bucket, archive_name, ExtraArgs={"ContentType": "application/zip"})
 
     created = datetime.now()
@@ -338,10 +339,11 @@ def export_user(db_conn, listens_conn, user_id: int, metadata):
         UPDATE user_data_export
            SET progress = :progress
              , available_until = :available_until
+             , filesize = :filesize
              , status = 'completed'
          WHERE id = :export_id
      RETURNING id
-    """), {"export_id": export_id, "available_until": available_until, "progress": "Export completed"})
+    """), {"export_id": export_id, "available_until": available_until, "filesize": filesize, "progress": "Export completed"})
     db_conn.commit()
 
     if result.first() is None:

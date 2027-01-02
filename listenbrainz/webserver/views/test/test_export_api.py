@@ -35,6 +35,8 @@ class ExportAPIIntegrationTestCase(ListenAPIIntegrationTestCase):
         data = json.loads(response.data)
         
         self.assertEqual(data['export_id'], export_id)
+        self.assertIn('filesize', data)
+        self.assertIsNone(data['filesize'])
         # In a test environment without a real background worker, status remains 'waiting'
         self.assertEqual(data['status'], 'waiting')
 
@@ -51,6 +53,8 @@ class ExportAPIIntegrationTestCase(ListenAPIIntegrationTestCase):
         for export in data:
             if export['export_id'] == export_id:
                 found = True
+                self.assertIn('filesize', export)
+                self.assertIsNone(export['filesize'])
                 break
         self.assertTrue(found, "Created export not found in list")
 

@@ -252,6 +252,7 @@ CREATE TABLE user_data_export (
     start_time          BIGINT,
     end_time            BIGINT,
     available_until     TIMESTAMPTZ,
+    filesize            BIGINT,
     created             TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
