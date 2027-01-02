@@ -5,7 +5,7 @@ from listenbrainz.db import popularity
 from listenbrainz.webserver import db_conn, listens_conn
 from listenbrainz.webserver.decorators import cache_public, crossdomain
 from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError
-from listenbrainz.webserver.views.api_tools import is_valid_uuid, MAX_ITEMS_PER_GET, ensure_user_token_for_expensive_endpoint
+from listenbrainz.webserver.views.api_tools import is_valid_uuid, MAX_ITEMS_PER_GET, ensure_user_token_for_expensive_endpoint, _parse_bool_arg
 
 popularity_api_bp = Blueprint('popularity_api_v1', __name__)
 
@@ -42,16 +42,18 @@ def top_recordings_for_artist(artist_mbid):
           }
         ]
 
+    :query mlhd: Whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid artist_mbid
+    :statuscode 400: invalid artist_mbid or mlhd parameter
     """
     if not is_valid_uuid(artist_mbid):
         raise APIBadRequest(f"artist_mbid: '{artist_mbid}' is not a valid uuid")
 
     ensure_user_token_for_expensive_endpoint()
+    include_mlhd = _parse_bool_arg("mlhd", True)
 
     try:
-        recordings = popularity.get_top_recordings_for_artist(db_conn, listens_conn, artist_mbid)
+        recordings = popularity.get_top_recordings_for_artist(db_conn, listens_conn, artist_mbid, include_mlhd=include_mlhd)
         return recordings
     except Exception:
         current_app.logger.error("Error while fetching metadata for recordings: ", exc_info=True)
@@ -104,16 +106,18 @@ def top_release_groups_for_artist(artist_mbid):
 
     :param artist_mbid: the mbid of the artist to get top release groups for
     :type artist_mbid: ``str``
+    :query mlhd: Whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid artist_mbid
+    :statuscode 400: invalid artist_mbid or mlhd parameter
     """
     if not is_valid_uuid(artist_mbid):
         raise APIBadRequest(f"artist_mbid: '{artist_mbid}' is not a valid uuid")
 
     ensure_user_token_for_expensive_endpoint()
+    include_mlhd = _parse_bool_arg("mlhd", True)
 
     try:
-        releases = popularity.get_top_release_groups_for_artist(db_conn, listens_conn, artist_mbid)
+        releases = popularity.get_top_release_groups_for_artist(db_conn, listens_conn, artist_mbid, include_mlhd=include_mlhd)
         return releases
     except Exception:
         current_app.logger.error("Error while fetching metadata for release groups: ", exc_info=True)
@@ -122,6 +126,7 @@ def top_release_groups_for_artist(artist_mbid):
 
 def fetch_entity_popularity_counts(entity):
     """ Validate API request and retrieve popularity counts for the requested entities """
+    include_mlhd = _parse_bool_arg("mlhd", True)
     entity_mbid_key = f"{entity}_mbids"
     try:
         entity_mbids = request.json[entity_mbid_key]
@@ -138,7 +143,7 @@ def fetch_entity_popularity_counts(entity):
     if len(entity_mbids) > MAX_ITEMS_PER_GET:
         raise APIBadRequest(f"Maximum number of {entity_mbid_key} that can be fetched at once is %s" % MAX_ITEMS_PER_GET)
 
-    popularity_data, _ = popularity.get_counts(listens_conn, entity, entity_mbids)
+    popularity_data, _ = popularity.get_counts(listens_conn, entity, entity_mbids, include_mlhd=include_mlhd)
     return popularity_data
 
 
@@ -178,8 +183,9 @@ def popularity_recording():
             }
         ]
 
+    :query mlhd: Query parameter specifying whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid recording_mbid(s)
+    :statuscode 400: invalid recording_mbid(s) or mlhd parameter
     """
     return fetch_entity_popularity_counts("recording")
 
@@ -220,8 +226,9 @@ def popularity_artist():
             }
         ]
 
+    :query mlhd: Query parameter specifying whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid artist_mbid(s)
+    :statuscode 400: invalid artist_mbid(s) or mlhd parameter
     """
     return fetch_entity_popularity_counts("artist")
 
@@ -262,8 +269,9 @@ def popularity_release():
             }
         ]
 
+    :query mlhd: Query parameter specifying whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid release_mbid(s)
+    :statuscode 400: invalid release_mbid(s) or mlhd parameter
     """
     return fetch_entity_popularity_counts("release")
 
@@ -304,7 +312,8 @@ def popularity_release_group():
             }
         ]
 
+    :query mlhd: Query parameter specifying whether to include MLHD+ data in the popularity counts. Set to ``false`` to use only ListenBrainz data. Default ``true``.
     :statuscode 200: you have data!
-    :statuscode 400: invalid release_group_mbid(s)
+    :statuscode 400: invalid release_group_mbid(s) or mlhd parameter
     """
     return fetch_entity_popularity_counts("release_group")
