@@ -346,7 +346,7 @@ declare type UserEraActivityResponse = {
 declare type UserArtistEvolutionActivityResponse = {
   payload: {
     user_id: string;
-    artist_evolution_activity: RawUserArtistEvolutionRow[];
+    artist_evolution_activity: ArtistEvolutionTimeUnitGroup[];
     range: UserStatsAPIRange;
     from_ts: number;
     to_ts: number;
@@ -360,6 +360,11 @@ declare type RawUserArtistEvolutionRow = {
   artist_mbid: string;
   artist_name: string;
   listen_count: number;
+};
+
+declare type ArtistEvolutionTimeUnitGroup = {
+  time_unit: string | number;
+  artists: Array<Omit<RawUserArtistEvolutionRow, "time_unit">>;
 };
 
 declare type GenreHourData = {

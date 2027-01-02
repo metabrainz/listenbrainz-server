@@ -5,6 +5,7 @@ import { http, HttpResponse } from "msw";
 import { ReactQueryWrapper, queryClient } from "../../test-react-query";
 import ArtistEvolutionActivityStreamGraph, {
   UserArtistEvolutionActivityProps,
+  flattenArtistEvolutionGroups,
 } from "../../../src/user/stats/components/UserArtistEvolutionActivity";
 import * as userArtistEvolutionActivityResponse from "../../__mocks__/userArtistEvolutionActivity.json";
 import { renderWithProviders } from "../../test-utils/rtl-test-utils";
@@ -113,5 +114,49 @@ describe("ArtistEvolutionActivityStreamGraph", () => {
           screen.getByText("No artist evolution data available for this time period")
         ).toBeInTheDocument();
     });
+  });
+});
+
+describe("flattenArtistEvolutionGroups", () => {
+  it("flattens grouped rows back into one row per artist", () => {
+    const groups: ArtistEvolutionTimeUnitGroup[] = [
+      {
+        time_unit: "Monday",
+        artists: [
+          { artist_mbid: "a", artist_name: "Taylor Swift", listen_count: 5 },
+          { artist_mbid: "b", artist_name: "Drake", listen_count: 3 },
+        ],
+      },
+      {
+        time_unit: "Sunday",
+        artists: [
+          { artist_mbid: "c", artist_name: "Adele", listen_count: 1 },
+        ],
+      },
+    ];
+    expect(flattenArtistEvolutionGroups(groups)).toEqual([
+      {
+        time_unit: "Monday",
+        artist_mbid: "a",
+        artist_name: "Taylor Swift",
+        listen_count: 5,
+      },
+      {
+        time_unit: "Monday",
+        artist_mbid: "b",
+        artist_name: "Drake",
+        listen_count: 3,
+      },
+      {
+        time_unit: "Sunday",
+        artist_mbid: "c",
+        artist_name: "Adele",
+        listen_count: 1,
+      },
+    ]);
+  });
+
+  it("returns an empty list for no groups", () => {
+    expect(flattenArtistEvolutionGroups([])).toEqual([]);
   });
 });

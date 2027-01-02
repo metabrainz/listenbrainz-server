@@ -321,7 +321,16 @@ class StatsAPITestCase(IntegrationTestCase):
 
         self.assertEqual(0, received['from_ts'])
         self.assertEqual(5, received['to_ts'])
-        self.assertEqual(sent['data'], received['artist_evolution_activity'])
+        expected = []
+        for row in sent['data']:
+            if not expected or expected[-1]['time_unit'] != row['time_unit']:
+                expected.append({'time_unit': row['time_unit'], 'artists': []})
+            expected[-1]['artists'].append({
+                'artist_mbid': row['artist_mbid'],
+                'artist_name': row['artist_name'],
+                'listen_count': row['listen_count'],
+            })
+        self.assertEqual(expected, received['artist_evolution_activity'])
         self.assertEqual(self.user['musicbrainz_id'], received['user_id'])
 
     def assertArtistMapEqual(self, request, response):

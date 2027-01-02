@@ -3,213 +3,213 @@
 		"artist_evolution_activity": [
 			{
 				"time_unit": "Monday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 120
-			},
-			{
-				"time_unit": "Monday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 80
-			},
-			{
-				"time_unit": "Monday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 150
-			},
-			{
-				"time_unit": "Monday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 60
-			},
-			{
-				"time_unit": "Monday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 40
-			},
-			{
-				"time_unit": "Tuesday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 50
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 120
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 80
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 150
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 60
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 40
+					}
+				]
 			},
 			{
 				"time_unit": "Tuesday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 200
-			},
-			{
-				"time_unit": "Tuesday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 90
-			},
-			{
-				"time_unit": "Tuesday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 30
-			},
-			{
-				"time_unit": "Tuesday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 180
-			},
-			{
-				"time_unit": "Wednesday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 300
-			},
-			{
-				"time_unit": "Wednesday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 40
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 50
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 200
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 90
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 30
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 180
+					}
+				]
 			},
 			{
 				"time_unit": "Wednesday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 20
-			},
-			{
-				"time_unit": "Wednesday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 200
-			},
-			{
-				"time_unit": "Wednesday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 60
-			},
-			{
-				"time_unit": "Thursday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 180
-			},
-			{
-				"time_unit": "Thursday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 100
-			},
-			{
-				"time_unit": "Thursday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 300
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 300
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 40
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 20
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 200
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 60
+					}
+				]
 			},
 			{
 				"time_unit": "Thursday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 20
-			},
-			{
-				"time_unit": "Thursday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 250
-			},
-			{
-				"time_unit": "Friday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 400
-			},
-			{
-				"time_unit": "Friday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 50
-			},
-			{
-				"time_unit": "Friday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 280
-			},
-			{
-				"time_unit": "Friday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 150
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 180
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 100
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 300
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 20
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 250
+					}
+				]
 			},
 			{
 				"time_unit": "Friday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 70
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 400
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 50
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 280
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 150
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 70
+					}
+				]
 			},
 			{
 				"time_unit": "Saturday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 90
-			},
-			{
-				"time_unit": "Saturday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 350
-			},
-			{
-				"time_unit": "Saturday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 100
-			},
-			{
-				"time_unit": "Saturday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 80
-			},
-			{
-				"time_unit": "Saturday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 300
-			},
-			{
-				"time_unit": "Sunday",
-				"artist_mbid": "mbid_taylor",
-				"artist_name": "Taylor Swift",
-				"listen_count": 500
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 90
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 350
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 100
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 80
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 300
+					}
+				]
 			},
 			{
 				"time_unit": "Sunday",
-				"artist_mbid": "mbid_drake",
-				"artist_name": "Drake",
-				"listen_count": 120
-			},
-			{
-				"time_unit": "Sunday",
-				"artist_mbid": "mbid_coldplay",
-				"artist_name": "Coldplay",
-				"listen_count": 30
-			},
-			{
-				"time_unit": "Sunday",
-				"artist_mbid": "mbid_adele",
-				"artist_name": "Adele",
-				"listen_count": 200
-			},
-			{
-				"time_unit": "Sunday",
-				"artist_mbid": "mbid_weeknd",
-				"artist_name": "The Weeknd",
-				"listen_count": 400
+				"artists": [
+					{
+						"artist_mbid": "mbid_taylor",
+						"artist_name": "Taylor Swift",
+						"listen_count": 500
+					},
+					{
+						"artist_mbid": "mbid_drake",
+						"artist_name": "Drake",
+						"listen_count": 120
+					},
+					{
+						"artist_mbid": "mbid_coldplay",
+						"artist_name": "Coldplay",
+						"listen_count": 30
+					},
+					{
+						"artist_mbid": "mbid_adele",
+						"artist_name": "Adele",
+						"listen_count": 200
+					},
+					{
+						"artist_mbid": "mbid_weeknd",
+						"artist_name": "The Weeknd",
+						"listen_count": 400
+					}
+				]
 			}
 		],
 		"range": "week",
