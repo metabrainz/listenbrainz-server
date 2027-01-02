@@ -120,7 +120,9 @@ export const sortReleaseGroups = (
     ["desc", "desc", "asc"]
   );
 
-export const getReleaseCard = (rg: ReleaseGroup) => {
+export const getReleaseCard = (
+  rg: ReleaseGroupWithSecondaryTypesAndListenCount
+) => {
   return (
     <ReleaseCard
       key={rg.mbid}
@@ -140,6 +142,7 @@ export const getReleaseCard = (rg: ReleaseGroup) => {
       showArtist
       showReleaseTitle
       showListens
+      listenCount={rg.total_listen_count ?? undefined}
     />
   );
 };

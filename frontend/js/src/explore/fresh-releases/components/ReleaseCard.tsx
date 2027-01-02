@@ -1,6 +1,10 @@
 import * as React from "react";
 import { LazyLoadImage } from "react-lazy-load-image-component";
-import { faPlay, faHourglass } from "@fortawesome/free-solid-svg-icons";
+import {
+  faPlay,
+  faHourglass,
+  faHeadphones,
+} from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { isArray, isString, isUndefined } from "lodash";
 import { Link } from "react-router";
@@ -175,10 +179,10 @@ export default function ReleaseCard(props: ReleaseCardProps) {
           <div className="listen-count">
             <Pill title="Listens" type="secondary" active>
               <>
-                <FontAwesomeIcon icon={faPlay} />
                 <span className="listen-count-number">
                   {formatListenCount(listenCount)}
                 </span>
+                <FontAwesomeIcon icon={faHeadphones} />
               </>
             </Pill>
           </div>
