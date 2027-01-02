@@ -2,6 +2,8 @@ import os
 import unittest
 from unittest.mock import patch, call, mock_open
 
+import requests_mock
+
 from listenbrainz_spark import config
 from listenbrainz_spark.dump import DumpType
 from listenbrainz_spark.dump.ftp import ListenBrainzFtpDumpLoader
@@ -15,6 +17,25 @@ class TestableListenBrainzFTPDownloader(ListenBrainzFtpDumpLoader):
 
 
 class FTPDownloaderTestCase(unittest.TestCase):
+
+    @patch('ftplib.FTP')
+    def test_check_dump_type_identifies_spark(self, _):
+        loader = ListenBrainzFtpDumpLoader()
+        with requests_mock.Mocker() as http:
+            http.get(f"{loader.get_api_base_url()}/1/status/get-dump-info?id=2890",
+                     json={"id": 2890, "dump_type": "incremental"})
+            self.assertEqual(loader.check_dump_type(2890), DumpType.INCREMENTAL)
+            self.assertIn("ListenBrainz-Spark/", http.last_request.headers["User-Agent"])
+
+    @patch('ftplib.FTP')
+    def test_check_dump_type_reports_html_response(self, _):
+        loader = ListenBrainzFtpDumpLoader()
+        with requests_mock.Mocker() as http:
+            http.get(f"{loader.get_api_base_url()}/1/status/get-dump-info?id=2890",
+                     headers={"Content-Type": "text/html; charset=utf-8"},
+                     text="<html>Verifying your browser</html>")
+            with self.assertRaisesRegex(ValueError, "get-dump-info.*2890.*HTTP 200.*text/html"):
+                loader.check_dump_type(2890)
 
     @patch('ftplib.FTP')
     def test_get_dump_name_to_download(self, mock_ftp_cons):

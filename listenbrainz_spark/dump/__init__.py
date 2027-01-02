@@ -115,6 +115,18 @@ class ListenbrainzDumpLoader(ABC):
     def check_dump_type(self, dump_id: int):
         """ Query ListenBrainz dump info API to check the type of the dump with the given dump ID """
         url = f"{self.get_api_base_url()}/1/status/get-dump-info"
-        response = requests.get(url, params={"id": dump_id})
+        response = requests.get(
+            url,
+            params={"id": dump_id},
+            headers={"User-Agent": "ListenBrainz-Spark/1.0 ( https://github.com/metabrainz/listenbrainz-server )"},
+            timeout=10,
+        )
         response.raise_for_status()
-        return DumpType(response.json()["dump_type"])
+        try:
+            data = response.json()
+        except requests.exceptions.JSONDecodeError:
+            content_type = response.headers.get("Content-Type", "unknown content type")
+            raise ValueError(
+                f"Expected JSON from {response.url}, got HTTP {response.status_code} ({content_type})"
+            ) from None
+        return DumpType(data["dump_type"])
