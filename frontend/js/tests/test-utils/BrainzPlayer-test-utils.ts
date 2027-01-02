@@ -10,6 +10,7 @@ export const createBrainzPlayerSettings = (
   appleMusicEnabled: false,
   internetArchiveEnabled: false,
   navidromeEnabled: false,
+  qobuzEnabled: false,
   funkwhaleEnabled: false,
   dataSourcesPriority: [],
   ...overrides,

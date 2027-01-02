@@ -32,6 +32,9 @@ type MusicServicesLoaderData = {
   current_lastfm_permissions: string;
   current_funkwhale_permission: string;
   current_navidrome_permissions: string;
+  current_qobuz_permissions?: string;
+  qobuz_available?: boolean;
+  qobuz_oauth_available?: boolean;
   current_lastfm_settings?: {
     external_user_id?: string;
     latest_listened_at?: string;
@@ -55,6 +58,7 @@ export default function MusicServices() {
     currentUser,
     funkwhaleAuth,
     navidromeAuth,
+    qobuzAuth,
     APIService,
   } = React.useContext(GlobalAppContext);
 
@@ -71,6 +75,7 @@ export default function MusicServices() {
     lastfm: loaderData.current_lastfm_permissions,
     funkwhale: loaderData.current_funkwhale_permission,
     navidrome: loaderData.current_navidrome_permissions,
+    qobuz: loaderData.current_qobuz_permissions ?? "disable",
     librefm: loaderData.current_librefm_permissions,
   } as Record<string, string>);
   const isConnected = (service: string | null | undefined): boolean => {
@@ -176,6 +181,9 @@ export default function MusicServices() {
               navidromeAuth.md5_auth_token = undefined;
               navidromeAuth.salt = undefined;
             }
+            break;
+          case "qobuz":
+            if (qobuzAuth) qobuzAuth.connected = false;
             break;
           default:
             break;
@@ -440,6 +448,54 @@ export default function MusicServices() {
     }
   };
 
+  const handleQobuzLogin = async (evt: React.FormEvent<HTMLFormElement>) => {
+    evt.preventDefault();
+    if (!userHasEmail) {
+      showEmailRequiredError();
+      return;
+    }
+    const form = evt.currentTarget;
+    try {
+      const formData = new FormData(form);
+      const email = formData.get("qobuzEmail") as string;
+      const password = formData.get("qobuzPassword") as string;
+      if (!email || !password) {
+        throw Error("Qobuz email and password are required");
+      }
+      const response = await fetch(`/settings/music-services/qobuz/connect/`, {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Token ${currentUser?.auth_token}`,
+        },
+      });
+      if (!response.ok) {
+        let message = `Server error: ${response.status} ${response.statusText}`;
+        try {
+          const data = await response.json();
+          message = data?.error ?? message;
+        } catch {
+          // keep the generic message
+        }
+        throw Error(message);
+      }
+      form.reset();
+      if (qobuzAuth) qobuzAuth.connected = true;
+      setPermissions((prev) => ({ ...prev, qobuz: "listen" }));
+      toast.success(
+        <ToastMsg title="Success" message="Successfully connected to Qobuz!" />
+      );
+    } catch (error) {
+      toast.error(
+        <ToastMsg
+          title="Failed to connect to Qobuz"
+          message={error.message ?? error.toString()}
+        />
+      );
+    }
+  };
+
   const handleNavidromeEditToggle = () => {
     if (navidromeIsEditing) {
       // If we're saving, submit the form
@@ -504,6 +560,8 @@ export default function MusicServices() {
     const navidromeError = params.get("navidrome_error");
     const navidromeSuccess = params.get("navidrome_success");
     const soundcloudError = params.get("soundcloud_error");
+    const qobuzError = params.get("qobuz_error");
+    const qobuzSuccess = params.get("qobuz_success");
     const serviceError = params.get("service_error");
 
     if (funkwhaleSuccess === "Successfully connected to Funkwhale") {
@@ -540,6 +598,21 @@ export default function MusicServices() {
       );
     }
 
+    if (qobuzSuccess) {
+      toast.success(
+        <ToastMsg title="Success" message="Successfully connected to Qobuz!" />
+      );
+      if (qobuzAuth) qobuzAuth.connected = true;
+      setPermissions((prev) => ({ ...prev, qobuz: "listen" }));
+    } else if (qobuzError) {
+      toast.error(
+        <ToastMsg
+          title="Qobuz Connection Error"
+          message={decodeURIComponent(qobuzError)}
+        />
+      );
+    }
+
     if (soundcloudError) {
       toast.error(
         <ToastMsg
@@ -565,6 +638,8 @@ export default function MusicServices() {
       navidromeSuccess ||
       navidromeError ||
       soundcloudError ||
+      qobuzSuccess ||
+      qobuzError ||
       serviceError
     ) {
       window.history.replaceState(
@@ -573,7 +648,7 @@ export default function MusicServices() {
         window.location.pathname + window.location.hash
       );
     }
-  }, [funkwhaleAuth?.instance_url, navidromeAuth?.instance_url]);
+  }, [funkwhaleAuth?.instance_url, navidromeAuth?.instance_url, qobuzAuth]);
 
   return (
     <>
@@ -1119,6 +1194,94 @@ export default function MusicServices() {
             </div>
           </form>
         </MusicServiceCard>
+
+        {loaderData.qobuz_available && (
+          <MusicServiceCard
+            serviceId="qobuz"
+            icon={
+              <FontAwesomeIcon
+                icon={dataSourcesInfo.qobuz.icon}
+                color={dataSourcesInfo.qobuz.color}
+                className="service-icon"
+              />
+            }
+            title="Qobuz"
+            isConnected={isConnected("qobuz")}
+          >
+            <p>
+              Connect your Qobuz account to play music on ListenBrainz. A Qobuz
+              subscription that allows streaming is required.
+            </p>
+            {!loaderData.qobuz_oauth_available &&
+              permissions.qobuz !== "listen" && (
+                <form id="qobuz-form" onSubmit={handleQobuzLogin}>
+                  <div className="flex flex-wrap" style={{ gap: "1em" }}>
+                    <div>
+                      <label className="form-label" htmlFor="qobuzEmail">
+                        Qobuz email:
+                      </label>
+                      <input
+                        type="email"
+                        className="form-control"
+                        id="qobuzEmail"
+                        name="qobuzEmail"
+                        autoComplete="username"
+                        disabled={!userHasEmail}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="form-label" htmlFor="qobuzPassword">
+                        Password:
+                      </label>
+                      <input
+                        type="password"
+                        className="form-control"
+                        id="qobuzPassword"
+                        name="qobuzPassword"
+                        autoComplete="current-password"
+                        disabled={!userHasEmail}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <small className="form-text">
+                    Your password is only sent to Qobuz to sign in and is not
+                    stored by ListenBrainz.
+                  </small>
+                  <br />
+                  <br />
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={!userHasEmail}
+                  >
+                    Connect to Qobuz
+                  </button>
+                </form>
+              )}
+            <div className="music-service-selection">
+              {loaderData.qobuz_oauth_available && (
+                <ServicePermissionButton
+                  service="qobuz"
+                  current={permissions.qobuz}
+                  value="listen"
+                  title="Play music on ListenBrainz"
+                  details="Sign in with Qobuz to play music from your Qobuz subscription on ListenBrainz."
+                  handlePermissionChange={handlePermissionChange}
+                />
+              )}
+              <ServicePermissionButton
+                service="qobuz"
+                current={permissions.qobuz}
+                value="disable"
+                title="Disable"
+                details="You will not be able to listen to music on ListenBrainz using Qobuz."
+                handlePermissionChange={handlePermissionChange}
+              />
+            </div>
+          </MusicServiceCard>
+        )}
 
         <MusicServiceCard
           serviceId="youtube"

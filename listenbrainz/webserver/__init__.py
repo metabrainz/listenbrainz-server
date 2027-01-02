@@ -519,6 +519,9 @@ def _register_api_blueprints(app):
     from listenbrainz.webserver.views.internet_archive_api import internet_archive_api_bp
     app.register_blueprint(internet_archive_api_bp, url_prefix=API_PREFIX+"/internet_archive")
 
+    from listenbrainz.webserver.views.qobuz_api import qobuz_api_bp
+    app.register_blueprint(qobuz_api_bp, url_prefix=API_PREFIX+"/qobuz")
+
     from listenbrainz.webserver.views.export_api import export_api_bp
     app.register_blueprint(export_api_bp, url_prefix=API_PREFIX+'/export')
 

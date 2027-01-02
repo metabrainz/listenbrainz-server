@@ -9,7 +9,8 @@ type ExternalServiceButtonProps = {
     | "lastfm"
     | "librefm"
     | "funkwhale"
-    | "navidrome";
+    | "navidrome"
+    | "qobuz";
   current: string;
   value: string;
   title: string;

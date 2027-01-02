@@ -34,6 +34,7 @@ import AppleMusicPlayer from "./AppleMusicPlayer";
 import InternetArchivePlayer from "./InternetArchivePlayer";
 import FunkwhalePlayer from "./FunkwhalePlayer";
 import NavidromePlayer from "./NavidromePlayer";
+import QobuzPlayer from "./QobuzPlayer";
 import {
   DataSourceKey,
   defaultDataSourcesPriority,
@@ -93,7 +94,8 @@ export type DataSourceTypes =
   | AppleMusicPlayer
   | InternetArchivePlayer
   | FunkwhalePlayer
-  | NavidromePlayer;
+  | NavidromePlayer
+  | QobuzPlayer;
 
 export type DataSourceProps = {
   volume?: number;
@@ -150,6 +152,9 @@ function isListenFromDatasource(
   if (datasource instanceof NavidromePlayer) {
     return NavidromePlayer.isListenFromThisService(listen);
   }
+  if (datasource instanceof QobuzPlayer) {
+    return QobuzPlayer.isListenFromThisService(listen);
+  }
   if (datasource instanceof InternetArchivePlayer) {
     return InternetArchivePlayer.isListenFromThisService(listen);
   }
@@ -168,6 +173,7 @@ export default function BrainzPlayer() {
     appleAuth,
     funkwhaleAuth,
     navidromeAuth,
+    qobuzAuth,
     userPreferences,
   } = globalAppContext;
 
@@ -301,6 +307,7 @@ export default function BrainzPlayer() {
     appleMusicEnabled = true,
     funkwhaleEnabled = true,
     navidromeEnabled = true,
+    qobuzEnabled = true,
     soundcloudEnabled = true,
     youtubeEnabled = true,
     internetArchiveEnabled = true,
@@ -317,6 +324,7 @@ export default function BrainzPlayer() {
       internetArchiveEnabled === false &&
       funkwhaleEnabled === false &&
       navidromeEnabled === false &&
+      qobuzEnabled === false &&
       appleMusicEnabled === false);
 
   const enabledDataSources = [
@@ -330,6 +338,7 @@ export default function BrainzPlayer() {
     navidromeEnabled &&
       NavidromePlayer.hasPermissions(navidromeAuth) &&
       "navidrome",
+    qobuzEnabled && QobuzPlayer.hasPermissions(qobuzAuth) && "qobuz",
     soundcloudEnabled &&
       SoundcloudPlayer.hasPermissions(soundcloudAuth) &&
       "soundcloud",
@@ -353,6 +362,7 @@ export default function BrainzPlayer() {
   const internetArchivePlayerRef = React.useRef<InternetArchivePlayer>(null);
   const funkwhalePlayerRef = React.useRef<FunkwhalePlayer>(null);
   const navidromePlayerRef = React.useRef<NavidromePlayer>(null);
+  const qobuzPlayerRef = React.useRef<QobuzPlayer>(null);
   const dataSourceRefs: Array<React.RefObject<
     DataSourceTypes
   >> = React.useMemo(() => {
@@ -379,6 +389,9 @@ export default function BrainzPlayer() {
           break;
         case "navidrome":
           dataSources.push(navidromePlayerRef);
+          break;
+        case "qobuz":
+          dataSources.push(qobuzPlayerRef);
           break;
         default:
         // do nothing
@@ -1098,6 +1111,9 @@ export default function BrainzPlayer() {
     ) {
       invalidateDataSource(navidromePlayerRef.current);
     }
+    if (!QobuzPlayer.hasPermissions(qobuzAuth) && qobuzPlayerRef?.current) {
+      invalidateDataSource(qobuzPlayerRef.current);
+    }
     if (
       !AppleMusicPlayer.hasPermissions(appleAuth) &&
       appleMusicPlayerRef?.current
@@ -1116,7 +1132,14 @@ export default function BrainzPlayer() {
       stopPlayerStateTimer();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [spotifyAuth, soundcloudAuth, navidromeAuth, appleAuth, funkwhaleAuth]);
+  }, [
+    spotifyAuth,
+    soundcloudAuth,
+    navidromeAuth,
+    qobuzAuth,
+    appleAuth,
+    funkwhaleAuth,
+  ]);
 
   const { pathname } = useLocation();
 
@@ -1255,6 +1278,23 @@ export default function BrainzPlayer() {
                 volume={volume}
                 onInvalidateDataSource={invalidateDataSource}
                 ref={navidromePlayerRef}
+                playerPaused={playerPaused}
+                onPlayerPausedChange={playerPauseChange}
+                onProgressChange={progressChange}
+                onDurationChange={durationChange}
+                onTrackInfoChange={throttledTrackInfoChange}
+                onTrackEnd={playNextTrack}
+                onTrackNotFound={failedToPlayTrack}
+                handleError={handleError}
+                handleWarning={handleWarning}
+                handleSuccess={handleSuccess}
+              />
+            )}
+            {qobuzEnabled !== false && (
+              <QobuzPlayer
+                volume={volume}
+                onInvalidateDataSource={invalidateDataSource}
+                ref={qobuzPlayerRef}
                 playerPaused={playerPaused}
                 onPlayerPausedChange={playerPauseChange}
                 onProgressChange={progressChange}
