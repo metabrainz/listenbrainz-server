@@ -1839,3 +1839,31 @@ class FeedbackAPITestCase(IntegrationTestCase):
         self.assertEqual(fb_data["total_count"], 1)
         self.assertEqual(fb_data["feedback"][0]["recording_mbid"], GOOD_MBID)
 
+    def test_submit_manual_mapping_updates_feedback(self):
+        msid = "7babc9be-ca2b-4544-b932-7c9ab38770d6"
+        mbid = "e7ebbb99-7346-4323-9541-dffae9e1003b"
+        headers = {"Authorization": "Token {}".format(self.user["auth_token"])}
+
+        response = self.client.post(
+            self.custom_url_for("feedback_api_v1.recording_feedback"),
+            json={"recording_msid": msid, "score": 1},
+            headers=headers,
+        )
+        self.assert200(response)
+
+        response = self.client.post(
+            self.custom_url_for("metadata.submit_manual_mapping"),
+            json={"recording_msid": msid, "recording_mbid": mbid},
+            headers=headers,
+        )
+        self.assert200(response)
+
+        response = self.client.get(
+            self.custom_url_for("feedback_api_v1.get_feedback_for_user", user_name=self.user["musicbrainz_id"])
+        )
+        self.assert200(response)
+        feedback = response.json["feedback"]
+        self.assertEqual(len(feedback), 1)
+        self.assertEqual(feedback[0]["recording_msid"], msid)
+        self.assertEqual(feedback[0]["recording_mbid"], mbid)
+        self.assertEqual(feedback[0]["score"], 1)
