@@ -405,17 +405,13 @@
       );
     }
 
-    // Highlight.js imports its light GitHub palette globally. The inspect
-    // listen modal is the only current use of it, so keep the override scoped
-    // here rather than changing highlighted content on light pages.
-    #ListenPayloadModal {
-      pre {
-        margin: 0;
-        background-color: var(--lb-surface-muted);
-        border: 1px solid var(--lb-border);
-      }
+    // The inspect dialog and manual-entry preview share this dark JSON palette.
+    .listen-payload-preview {
+      margin: 0;
+      background-color: var(--lb-surface-muted);
+      border: 1px solid var(--lb-border);
 
-      pre code.hljs {
+      code.hljs {
         display: block;
         padding: 1rem;
         background-color: transparent;

@@ -1,5 +1,4 @@
 import * as React from "react";
-import { get as _get } from "lodash";
 import NiceModal, { useModal, bootstrapDialog } from "@ebay/nice-modal-react";
 import { Modal } from "react-bootstrap";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -7,13 +6,28 @@ import { faCopy } from "@fortawesome/free-solid-svg-icons";
 import hljs from "highlight.js/lib/core";
 import DOMPurify from "dompurify";
 
-const json = require("highlight.js/lib/languages/json");
+const jsonLanguage = require("highlight.js/lib/languages/json");
 
-hljs.registerLanguage("json", json);
+hljs.registerLanguage("json", jsonLanguage);
 
 export type ListenPayloadModalProps = {
   listen: Listen | JSPFPlaylist;
 };
+
+export function ListenPayloadPreview({ json }: { json: string }) {
+  const highlightedBody = hljs.highlightAuto(json).value;
+  return (
+    <pre className="listen-payload-preview">
+      <code
+        className="hljs"
+        // eslint-disable-next-line react/no-danger
+        dangerouslySetInnerHTML={{
+          __html: DOMPurify.sanitize(highlightedBody),
+        }}
+      />
+    </pre>
+  );
+}
 
 export default NiceModal.create(({ listen }: ListenPayloadModalProps) => {
   const modal = useModal();
@@ -23,8 +37,6 @@ export default NiceModal.create(({ listen }: ListenPayloadModalProps) => {
   const copyToClipboard = async () => {
     await navigator.clipboard.writeText(stringifiedJSON);
   };
-
-  const highlightedBody = hljs.highlightAuto(stringifiedJSON).value;
 
   return (
     <Modal
@@ -37,15 +49,7 @@ export default NiceModal.create(({ listen }: ListenPayloadModalProps) => {
         <Modal.Title id="ListenPayloadModalLabel">Inspect listen</Modal.Title>
       </Modal.Header>
       <Modal.Body>
-        <pre>
-          <code
-            className="hljs"
-            // eslint-disable-next-line react/no-danger
-            dangerouslySetInnerHTML={{
-              __html: DOMPurify.sanitize(highlightedBody),
-            }}
-          />
-        </pre>
+        <ListenPayloadPreview json={stringifiedJSON} />
       </Modal.Body>
       <Modal.Footer>
         <button
