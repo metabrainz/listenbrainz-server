@@ -98,10 +98,12 @@ class MusicBrainzMetadataCache(MusicBrainzEntityMetadataCache):
         artists_rels = []
         artist_mbids = []
         artist_ids = []
-        for mbid, artist_id, ac_name, ac_jp, begin_year, end_year, artist_type, gender, area, rels in row["artist_data"]:
+        for (mbid, artist_id, ac_name, ac_jp, sort_name,
+             begin_year, end_year, artist_type, gender, area, rels) in row["artist_data"]:
             data = {
                 "name": ac_name,
-                "join_phrase": ac_jp
+                "join_phrase": ac_jp,
+                "sort_name": sort_name
             }
             if begin_year is not None:
                 data["begin_year"] = begin_year
@@ -266,6 +268,7 @@ class MusicBrainzMetadataCache(MusicBrainzEntityMetadataCache):
                                       , a.id
                                       , acn.name
                                       , acn.join_phrase
+                                      , a.sort_name
                                       , a.begin_date_year
                                       , a.end_date_year
                                       , at.name

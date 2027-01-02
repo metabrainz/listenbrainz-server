@@ -45,7 +45,7 @@ LISTEN_COLUMNS_QUERY = """
 # Listen.from_db_row arguments resolved by _fetch_mapping_metadata
 MAPPING_METADATA_FIELDS = (
     "recording_mbid", "recording_name", "release_mbid", "release_group_mbid", "artist_mbids",
-    "ac_names", "ac_join_phrases", "caa_id", "caa_release_mbid", "url_rels",
+    "ac_names", "ac_join_phrases", "ac_sort_names", "caa_id", "caa_release_mbid", "url_rels",
 )
 
 
@@ -220,6 +220,7 @@ class PostgresListenStore:
                          , mbc.recording_data->'url_rels' AS url_rels
                          , array_agg(artist->>'name' ORDER BY position) AS ac_names
                          , array_agg(artist->>'join_phrase' ORDER BY position) AS ac_join_phrases
+                         , array_agg(artist->>'sort_name' ORDER BY position) AS ac_sort_names
                          , bool_or(mbc.recording_mbid IS NOT NULL) AS has_metadata
                       FROM selected_listens sl
                  LEFT JOIN mapping.mb_metadata_cache mbc

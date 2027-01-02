@@ -42,6 +42,7 @@ declare type MBIDMappingArtist = {
   artist_mbid: string;
   artist_credit_name: string;
   join_phrase: string;
+  sort_name?: string;
 };
 
 declare type MBIDMappingUrlRel = {

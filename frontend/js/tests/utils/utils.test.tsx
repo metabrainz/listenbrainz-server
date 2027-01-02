@@ -1,6 +1,11 @@
+import * as React from "react";
 import * as timeago from "time-ago";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import {
   formatWSMessageToListen,
+  getArtistSortNameIfDifferent,
+  getMBIDMappingArtistLink,
   preciseTimestamp,
   searchForSoundcloudTrack,
   searchForSpotifyTrack,
@@ -249,5 +254,50 @@ describe("searchForSoundcloudTrack", () => {
     await expect(
       searchForSoundcloudTrack("foobar", "import", "vs", "star")
     ).resolves.toEqual(null);
+  });
+});
+
+describe("getArtistSortNameIfDifferent", () => {
+  it("returns the sort name only when it differs from the name", () => {
+    expect(getArtistSortNameIfDifferent("藤井志帆", "Fujii, Shiho")).toEqual(
+      "Fujii, Shiho"
+    );
+    expect(
+      getArtistSortNameIfDifferent("Portishead", "Portishead")
+    ).toBeUndefined();
+    expect(getArtistSortNameIfDifferent("Portishead")).toBeUndefined();
+    expect(getArtistSortNameIfDifferent("Portishead", "")).toBeUndefined();
+  });
+});
+
+describe("getMBIDMappingArtistLink", () => {
+  it("shows each artist's sort name on hover, or the name without one", () => {
+    render(
+      <MemoryRouter>
+        {getMBIDMappingArtistLink([
+          {
+            artist_mbid: "4c5ab0b4-0a8a-4e5b-9d2b-3b1c4b46b4a1",
+            artist_credit_name: "藤井志帆",
+            join_phrase: " & ",
+            sort_name: "Fujii, Shiho",
+          },
+          {
+            artist_mbid: "5b24fbab-c58f-4c37-a59d-ab232e2d98c4",
+            artist_credit_name: "Danny Elfman",
+            join_phrase: "",
+          },
+        ])}
+      </MemoryRouter>
+    );
+    const shiho = screen.getByRole("link", { name: "藤井志帆" });
+    expect(shiho).toHaveAttribute("title", "Fujii, Shiho");
+    expect(shiho).toHaveAttribute(
+      "href",
+      "/artist/4c5ab0b4-0a8a-4e5b-9d2b-3b1c4b46b4a1/"
+    );
+    expect(screen.getByRole("link", { name: "Danny Elfman" })).toHaveAttribute(
+      "title",
+      "Danny Elfman"
+    );
   });
 });

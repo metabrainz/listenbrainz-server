@@ -73,6 +73,16 @@ $white-gradient: linear-gradient(to bottom, transparent, #fff 65%);
     .details {
       margin-top: 0;
     }
+    // Like MusicBrainz, beside the name but much smaller, as it's only useful
+    // when the name is in an unfamiliar script
+    .artist-sort-name {
+      font-size: 0.45em;
+      font-weight: normal;
+      margin-left: 0.6em;
+      // drops below the name as a whole when there's no room beside it
+      display: inline-block;
+      line-height: 1.2;
+    }
   }
   .lb-radio-button {
     align-self: flex-end;

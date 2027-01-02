@@ -132,7 +132,7 @@ class Listen(object):
     @classmethod
     def from_db_row(cls, listened_at, user_id, created, recording_msid, track_metadata,
                        recording_mbid=None, recording_name=None, release_mbid=None, artist_mbids=None,
-                       ac_names=None, ac_join_phrases=None, user_name=None,
+                       ac_names=None, ac_join_phrases=None, ac_sort_names=None, user_name=None,
                        caa_id=None, caa_release_mbid=None, url_rels=None, release_group_mbid=None):
         """Create a listen from a database row and its mapping metadata."""
         if recording_mbid is not None:
@@ -149,12 +149,17 @@ class Listen(object):
 
             if artist_mbids is not None and ac_names is not None and ac_join_phrases is not None:
                 artists = []
-                for (mbid, name, join_phrase) in zip(artist_mbids, ac_names, ac_join_phrases):
-                    artists.append({
+                # cache rows written before sort names were added don't have them
+                sort_names = ac_sort_names or [None] * len(ac_names)
+                for (mbid, name, join_phrase, sort_name) in zip(artist_mbids, ac_names, ac_join_phrases, sort_names):
+                    artist = {
                         "artist_mbid": mbid,
                         "artist_credit_name": name,
                         "join_phrase": join_phrase
-                    })
+                    }
+                    if sort_name is not None:
+                        artist["sort_name"] = sort_name
+                    artists.append(artist)
 
                 track_metadata["mbid_mapping"]["artists"] = artists
                 track_metadata["mbid_mapping"]["artist_mbids"] = [str(m) for m in artist_mbids]
