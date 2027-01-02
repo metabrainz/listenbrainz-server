@@ -6,6 +6,7 @@ import localforage from "localforage";
 import { Provider as NiceModalProvider } from "@ebay/nice-modal-react";
 import Footer from "../components/Footer";
 import Navbar from "../components/Navbar";
+import NotificationBell from "../inbox/NotificationBell";
 import ProtectedRoutes from "../utils/ProtectedRoutes";
 import type { ServerAlert } from "../utils/utils";
 
@@ -118,6 +119,7 @@ export default function Layout({
       />
       <ScrollRestoration />
       <Navbar />
+      <NotificationBell />
       <div className="container-react">
         <div className="container-react-main">
           {!withProtectedRoutes && <Outlet />}

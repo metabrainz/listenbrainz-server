@@ -1,24 +1,13 @@
 import { IconProp } from "@fortawesome/fontawesome-svg-core";
 import {
-  faBell,
   faCircle,
-  faComments,
   faEye,
   faEyeSlash,
   faHandHoldingHeart,
-  faHeadphones,
-  faHeart,
-  faPaperPlane,
   faPlayCircle,
-  faQuestion,
   faRefresh,
   faRss,
-  faThumbsUp,
-  faThumbtack,
   faTrash,
-  faUserPlus,
-  faUserSecret,
-  faUserSlash,
 } from "@fortawesome/free-solid-svg-icons";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import DOMPurify from "dompurify";
@@ -54,6 +43,7 @@ import {
 import ThanksModal from "./ThanksModal";
 import type { FeedFetchParams } from "./types";
 import { EventType } from "./types";
+import getEventTypeIcon from "./eventTypeIcon";
 import Card from "../components/Card";
 import {
   addMultipleListensToBottomOfAmbientQueueAtom,
@@ -83,35 +73,6 @@ function isEventListenable(event?: TimelineEvent<EventMetadata>): boolean {
     event_type === EventType.REVIEW ||
     event_type === EventType.PERSONAL_RECORDING_RECOMMENDATION
   );
-}
-
-function getEventTypeIcon(eventType: EventTypeT) {
-  switch (eventType) {
-    case EventType.RECORDING_RECOMMENDATION:
-      return faThumbsUp;
-    case EventType.LISTEN:
-      return faHeadphones;
-    case EventType.LIKE:
-      return faHeart;
-    case EventType.FOLLOW:
-      return faUserPlus;
-    case EventType.STOP_FOLLOW:
-      return faUserSlash;
-    case EventType.BLOCK_FOLLOW:
-      return faUserSecret;
-    case EventType.NOTIFICATION:
-      return faBell;
-    case EventType.RECORDING_PIN:
-      return faThumbtack;
-    case EventType.REVIEW:
-      return faComments;
-    case EventType.PERSONAL_RECORDING_RECOMMENDATION:
-      return faPaperPlane;
-    case EventType.THANKS:
-      return faHandHoldingHeart;
-    default:
-      return faQuestion;
-  }
 }
 
 function getReviewEntityName(entity_type: ReviewableEntityType): string {

@@ -11,6 +11,7 @@ from sqlalchemy import text
 import listenbrainz.db.user as db_user
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import external_service_oauth as db_oauth, listens as listens_db
+from listenbrainz.domain.musicbrainz import get_musicbrainz_service_type
 from listenbrainz.listenstore.tests.util import create_test_data_for_listenstore
 from listenbrainz.tests.integration import IntegrationTestCase
 from listenbrainz.webserver import listenstore_connection
@@ -69,6 +70,26 @@ class UserViewsTestCase(IntegrationTestCase):
     def test_user_page(self):
         response = self.client.get(self.custom_url_for('user.index', path="", user_name=self.user.musicbrainz_id))
         self.assert200(response)
+
+    def _synapse_url_for_token_with(self, scopes):
+        db_oauth.save_token(self.db_conn, user_id=self.user.id, service=get_musicbrainz_service_type(),
+                            access_token='token', refresh_token='refresh',
+                            token_expires_ts=int(time.time()) + 1000, record_listens=False, scopes=scopes)
+        self.temporary_login(self.user.login_id)
+        with mock.patch.dict(self.app.config, {"SYNAPSE_URL": "https://synapse.test"}):
+            response = self.client.get(self.custom_url_for('user.index', path="", user_name=self.user.musicbrainz_id))
+        self.assert200(response)
+        return orjson.loads(self.get_context_variable("global_props")).get("synapse_url")
+
+    def test_synapse_url_with_inbox_scope(self):
+        self.assertEqual(self._synapse_url_for_token_with(["profile", "synapse:notifications:inbox"]),
+                         "https://synapse.test")
+
+    def test_synapse_url_without_inbox_scope(self):
+        self.assertIsNone(self._synapse_url_for_token_with(["profile"]))
+
+    def test_synapse_url_for_token_saved_before_scopes(self):
+        self.assertIsNone(self._synapse_url_for_token_with(None))
 
     def test_spotify_token_access_no_login(self):
         db_oauth.save_token(self.db_conn, user_id=self.user.id, service=ExternalServiceType.SPOTIFY,
