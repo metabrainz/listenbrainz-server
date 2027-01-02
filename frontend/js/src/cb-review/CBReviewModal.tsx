@@ -6,6 +6,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import NiceModal, { useModal, bootstrapDialog } from "@ebay/nice-modal-react";
 import { Modal, OverlayTrigger, Popover } from "react-bootstrap";
 import { Link, useNavigate } from "react-router";
+import APIError from "../utils/APIError";
 import GlobalAppContext from "../utils/GlobalAppContext";
 
 import {
@@ -120,28 +121,31 @@ export default NiceModal.create((props: CBReviewModalProps) => {
   );
 
   const getRecordingMBIDFromTrack = React.useCallback(
-    async (mbid: string, track_name: string): Promise<string> => {
+    async (mbid: string, trackName: string): Promise<string> => {
       try {
         const response = await APIService.lookupMBReleaseFromTrack(mbid);
-        // MusicBrainz API returns multiple releases, medias, and tracks, so we need to
-        // search for the track with a name that matches the supplied track_name
-
-        // Select medias from first release
-        const releaseMedias = response.releases[0].media;
-        // Select the first release media that has tracks
-        const mediaWithTracks = releaseMedias.find((res: any) => res.tracks);
-
-        if (mediaWithTracks) {
-          // find track with matching track_name in media
-          const matchingNameTrack = mediaWithTracks.tracks.find(
-            (res: any) =>
-              res.recording.title.toLowerCase() === track_name.toLowerCase()
-          );
-          if (matchingNameTrack) return matchingNameTrack.recording.id;
+        if (!response) {
+          // Some listens supply the recording MBID in the track MBID field.
+          return (await APIService.lookupMBRecording(mbid)).id;
         }
-        return "";
+        const tracks = response.releases
+          .flatMap((release) => release.media ?? [])
+          .flatMap((medium) => [
+            ...(medium.tracks ?? []),
+            ...(medium["data-tracks"] ?? []),
+            ...(medium.pregap ? [medium.pregap] : []),
+          ]);
+        const track =
+          tracks.find(({ id }) => id === mbid) ??
+          tracks.find(
+            ({ recording }) =>
+              recording?.title.toLowerCase() === trackName.toLowerCase()
+          );
+        return track?.recording?.id ?? "";
       } catch (error) {
-        handleError(error, "Could not fetch recording MBID");
+        if (!(error instanceof APIError) || error.response?.status !== 404) {
+          handleError(error, "Could not fetch recording MBID");
+        }
         return "";
       }
     },
