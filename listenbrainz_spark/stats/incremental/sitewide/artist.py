@@ -11,7 +11,6 @@ class AritstSitewideEntity(SitewideEntityStatsQueryProvider):
         return "artists"
 
     def get_aggregate_query(self, table):
-        user_listen_count_limit = self.get_listen_count_limit()
         cache_table = get_artist_country_cache()
         return f"""
             WITH exploded_listens AS (
@@ -26,53 +25,64 @@ class AritstSitewideEntity(SitewideEntityStatsQueryProvider):
                   FROM exploded_listens el
              LEFT JOIN {cache_table} at
                     ON el.artist_mbid = at.artist_mbid
-            ), user_counts as (
+            )
                 SELECT user_id
-                     , first(artist_name) AS any_artist_name
+                     , first(artist_name) AS artist_name
                      , artist_mbid
-                     , LEAST(count(*), {user_listen_count_limit}) as listen_count
+                     , count(*) as listen_count
                   FROM listens_with_mb_data
               GROUP BY user_id
                      , lower(artist_name)
-                     , artist_mbid
-            )
-                SELECT first(any_artist_name) AS artist_name
-                     , artist_mbid
-                     , SUM(listen_count) as listen_count
-                  FROM user_counts
-              GROUP BY lower(any_artist_name)
                      , artist_mbid
         """
 
     def get_combine_aggregates_query(self, existing_aggregate, incremental_aggregate):
         return f"""
             WITH intermediate_table AS (
-                SELECT artist_name
+                SELECT user_id
+                     , artist_name
                      , artist_mbid
                      , listen_count
                   FROM {existing_aggregate}
                  UNION ALL
-                SELECT artist_name
+                SELECT user_id
+                     , artist_name
                      , artist_mbid
                      , listen_count
                   FROM {incremental_aggregate}
             )
-                SELECT first(artist_name) AS artist_name
+                SELECT user_id
+                     , first(artist_name) AS artist_name
                      , artist_mbid
                      , sum(listen_count) as listen_count
                   FROM intermediate_table
-              GROUP BY lower(artist_name)
+              GROUP BY user_id
+                     , lower(artist_name)
                      , artist_mbid
         """
 
     def get_stats_query(self, final_aggregate):
+        user_listen_count_limit = self.get_listen_count_limit()
         return f"""
-            WITH entity_count AS (
-                SELECT count(*) AS total_count
+            WITH capped_user_counts AS (
+                SELECT user_id
+                     , artist_name
+                     , artist_mbid
+                     , LEAST(listen_count, {user_listen_count_limit}) as listen_count
                   FROM {final_aggregate}
+            ), aggregated_stats AS (
+                SELECT first(artist_name) AS artist_name
+                     , artist_mbid
+                     , sum(listen_count) as listen_count
+                  FROM capped_user_counts
+              GROUP BY lower(artist_name)
+                     , artist_mbid
+            ), entity_count AS (
+                SELECT count(*) AS total_count
+                  FROM aggregated_stats
             ), ordered_stats AS (
                 SELECT *
-                  FROM {final_aggregate}
+                  FROM aggregated_stats
               ORDER BY listen_count DESC
                  LIMIT {self.top_entity_limit}
             ), grouped_stats AS (
@@ -93,4 +103,24 @@ class AritstSitewideEntity(SitewideEntityStatsQueryProvider):
                   FROM grouped_stats
                   JOIN entity_count
                     ON TRUE
+        """
+
+    def get_excessive_listens_query(self, final_aggregate):
+        user_listen_count_limit = self.get_listen_count_limit()
+        return f"""
+            SELECT user_id
+                 , artist_name AS entity_name
+                 , artist_mbid AS entity_mbid
+                 , CAST(NULL AS STRING) AS artist_name
+                 , CAST(NULL AS STRING) AS release_name
+                 , sha2(to_json(
+                       named_struct(
+                           'artist_name', lower(artist_name),
+                           'artist_mbid', artist_mbid
+                       ),
+                       map('ignoreNullFields', 'false')
+                   ), 256) AS entity_key
+                 , listen_count
+              FROM {final_aggregate}
+             WHERE listen_count > {user_listen_count_limit}
         """

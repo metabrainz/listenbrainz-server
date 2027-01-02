@@ -39,7 +39,10 @@ from listenbrainz.spark.handlers import (
     handle_yim_playlists_end,
     handle_echo,
     handle_sitewide_artist_map,
-    handle_statistics_generation_complete
+    handle_statistics_generation_complete,
+    handle_excessive_listens_start,
+    handle_excessive_listens,
+    handle_excessive_listens_end
 )
 from listenbrainz.spark.spark_dataset import CouchDbDataset, UserEntityStatsDataset, DailyActivityStatsDataset, \
     ListeningActivityStatsDataset, GenreActivityStatsDataset, EntityListenerStatsDataset, EraStatsDataset, \
@@ -189,6 +192,9 @@ class BackgroundJobProcessor:
             "year_in_music_playlists_end": handle_yim_playlists_end,
             "troi_playlists": handle_troi_playlists,
             "troi_playlists_end": handle_troi_playlists_end,
+            "excessive_listens_start": handle_excessive_listens_start,
+            "excessive_listens": handle_excessive_listens,
+            "excessive_listens_end": handle_excessive_listens_end,
         })
 
     def process_message(self, message):

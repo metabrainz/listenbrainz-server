@@ -91,4 +91,11 @@ CREATE INDEX playlist_description_trgm_gin ON playlist.playlist USING GIN (descr
 CREATE INDEX playlist_tag_playlist_id_idx ON playlist.playlist_tag (playlist_id);
 CREATE INDEX playlist_tag_tag_idx ON playlist.playlist_tag (tag);
 
+CREATE INDEX excessive_listens_runs_slice_idx ON excessive_listens_runs (entity_type, stats_range, generation DESC);
+CREATE INDEX excessive_listens_runs_status_created_idx ON excessive_listens_runs (status, created_at);
+CREATE INDEX excessive_listens_staging_run_id_idx ON excessive_listens_staging (run_id);
+CREATE INDEX excessive_listens_slice_idx ON excessive_listens (entity_type, stats_range);
+CREATE INDEX excessive_listens_user_id_idx ON excessive_listens (user_id);
+CREATE INDEX excessive_listens_count_idx ON excessive_listens (listen_count DESC);
+
 COMMIT;

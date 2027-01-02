@@ -159,6 +159,7 @@ def create_app(
         db.init_db_connection(db_connect["DB_CONNECT"])
         # `manage.py init_listens_db` creates this database
         listens.init_db_connection(listens_connect["DB_CONNECT"])
+        app.config["SQLALCHEMY_DATABASE_URI"] = db_connect["DB_CONNECT"]
         app.config["SQLALCHEMY_LISTENS_URI"] = listens_connect["DB_CONNECT"]
         app.config["SQLALCHEMY_LISTENS_PGBOUNCER_URI"] = listens_connect["DB_CONNECT"]
     elif use_pool:
@@ -314,12 +315,14 @@ def init_admin(app):
     from listenbrainz.model import ReportedUsers as ReportedUsersModel
     from listenbrainz.model import Playlist as PlaylistModel
     from listenbrainz.model import PlaylistRecording as PlaylistRecordingModel
+    from listenbrainz.model import ExcessiveListens as ExcessiveListensModel
     from listenbrainz.model.external_service_oauth import ExternalServiceAdminView
     from listenbrainz.model.user import UserAdminView
     from listenbrainz.model.listens_import import ListensImporterAdminView
     from listenbrainz.model.reported_users import ReportedUserAdminView
     from listenbrainz.model.playlist import PlaylistAdminView
     from listenbrainz.model.playlist_recording import PlaylistRecordingAdminView
+    from listenbrainz.model.excessive_listens import ExcessiveListensAdminView
     admin.add_view(UserAdminView(UserModel, model.db.session, endpoint='user_model'))
     admin.add_view(ExternalServiceAdminView(ExternalServiceModel, model.db.session, endpoint='external_service_model'))
     admin.add_view(ListensImporterAdminView(ListensImporterModel, model.db.session, endpoint='listens_importer_model'))
@@ -327,6 +330,7 @@ def init_admin(app):
     admin.add_view(AdminFlashMessagesView(name='Flash messages', endpoint='flash_messages'))
     admin.add_view(PlaylistAdminView(PlaylistModel, model.db.session, endpoint='playlist_model'))
     admin.add_view(PlaylistRecordingAdminView(PlaylistRecordingModel, model.db.session, endpoint='playlist_recording_model'))
+    admin.add_view(ExcessiveListensAdminView(ExcessiveListensModel, model.db.session, endpoint='excessive_listens_model', name='Excessive Listens'))
 
 
 def create_web_app(debug=None):

@@ -12,13 +12,26 @@ class ArtistMapSitewideEntity(AritstSitewideEntity):
 
     def get_stats_query(self, final_aggregate):
         cache_table = get_artist_country_cache()
+        user_listen_count_limit = self.get_listen_count_limit()
         return f"""
-            WITH ranked_stats AS (
+            WITH capped_user_counts AS (
+                SELECT user_id
+                     , artist_name
+                     , artist_mbid
+                     , LEAST(listen_count, {user_listen_count_limit}) as listen_count
+                  FROM {final_aggregate}
+            ), entity_stats AS (
+                SELECT first(artist_name) AS artist_name
+                     , artist_mbid
+                     , sum(listen_count) as listen_count
+                  FROM capped_user_counts
+                 WHERE artist_mbid IS NOT NULL
+              GROUP BY lower(artist_name), artist_mbid
+            ), ranked_stats AS (
                 SELECT artist_name
                      , artist_mbid
                      , listen_count
-                  FROM {final_aggregate}
-                 WHERE artist_mbid IS NOT NULL
+                  FROM entity_stats
               ORDER BY listen_count DESC
                  LIMIT {self.top_entity_limit}
             ), ranked_countries AS (

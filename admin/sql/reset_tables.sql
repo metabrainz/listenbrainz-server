@@ -43,4 +43,9 @@ DELETE FROM user_data_import               CASCADE;
 
 DELETE FROM playlist.playlist           CASCADE;
 
+DELETE FROM excessive_listens_staging      CASCADE;
+DELETE FROM excessive_listens              CASCADE;
+DELETE FROM excessive_listens_runs         CASCADE;
+DELETE FROM excessive_listens_state        CASCADE;
+
 COMMIT;
