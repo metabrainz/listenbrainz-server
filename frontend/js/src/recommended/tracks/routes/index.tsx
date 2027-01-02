@@ -29,7 +29,7 @@ const getRecommendationsRoutes = (): RouteObject[] => {
               return (await import("../Recommendations")).default;
             },
             loader: async () => {
-              return RouteQueryLoader("recommendation", true);
+              return RouteQueryLoader("recommendation");
             },
           },
         },
