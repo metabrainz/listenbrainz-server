@@ -31,15 +31,19 @@ import { ToastMsg } from "../notifications/Notifications";
 import PinnedRecordingCard from "./components/PinnedRecordingCard";
 import {
   formatWSMessageToListen,
+  getArtistName,
   getBaseUrl,
   getListenablePin,
   getListenCardKey,
   getObjectForURLSearchParams,
+  getRecordingMBID,
   getRecordingMSID,
+  getTrackName,
 } from "../utils/utils";
 import FollowButton from "./components/follow/FollowButton";
 import { RouteQuery } from "../utils/Loader";
 import ReportUserButton from "../report-user/ReportUser";
+import ConfirmationModal from "../components/ConfirmationModal";
 import SyndicationFeedModal from "../components/SyndicationFeedModal";
 import { setAmbientQueueAtom } from "../common/brainzplayer/BrainzPlayerAtoms";
 
@@ -367,24 +371,120 @@ export default function Listen() {
     },
     [APIService, currentUser]
   );
+  const removeListensFromPage = (isDeleted: (listen: Listen) => boolean) => {
+    queryClient.setQueryData<ListenLoaderData>(queryKey, (oldData) => {
+      if (!oldData?.listens?.length) {
+        return oldData;
+      }
+      return {
+        ...oldData,
+        // Keep this page's boundaries when deleting its first or last listen.
+        pageTimestamps: oldData.pageTimestamps ?? {
+          newest: oldData.listens[0].listened_at,
+          oldest: oldData.listens[oldData.listens.length - 1].listened_at,
+        },
+        listens: _.reject(oldData.listens, isDeleted),
+      };
+    });
+  };
   const { mutate: deleteListenMutation } = useMutation({
     mutationFn: deleteListen,
     onSuccess: (newlyDeletedListen) => {
-      queryClient.setQueryData<ListenLoaderData>(queryKey, (oldData) => {
-        if (!oldData?.listens?.length || !newlyDeletedListen) {
-          return oldData;
-        }
-        return {
-          ...oldData,
-          // Keep this page's boundaries when deleting its first or last listen.
-          pageTimestamps: oldData.pageTimestamps ?? {
-            newest: oldData.listens[0].listened_at,
-            oldest: oldData.listens[oldData.listens.length - 1].listened_at,
-          },
-          listens: _.without(oldData.listens, newlyDeletedListen),
-        };
-      });
+      if (newlyDeletedListen) {
+        removeListensFromPage((listen) => listen === newlyDeletedListen);
+      }
     },
+  });
+
+  const isLoadingSongToDelete = React.useRef(false);
+  const deleteSongListens = async (clickedListen: Listen) => {
+    // Ignore other clicks until the confirmation is open, it can only name one song
+    if (!currentUser?.auth_token || isLoadingSongToDelete.current) {
+      return;
+    }
+    const recordingMSID = getRecordingMSID(clickedListen);
+    try {
+      // The link shown on the page can be outdated, for example if the user just changed it.
+      // Get the current one to not delete the listens of another song.
+      isLoadingSongToDelete.current = true;
+      const currentListens = await APIService.getListensForUser(
+        currentUser.name,
+        clickedListen.listened_at - 1
+      ).finally(() => {
+        isLoadingSongToDelete.current = false;
+      });
+      const listenToDelete = currentListens.find(
+        (listen) =>
+          listen.listened_at === clickedListen.listened_at &&
+          getRecordingMSID(listen) === recordingMSID
+      );
+      if (!listenToDelete) {
+        throw new Error(
+          "This listen was not found. It may already be deleted. Please reload the page."
+        );
+      }
+
+      try {
+        await NiceModal.show(ConfirmationModal, {
+          title: "Delete all song listens",
+          body: (
+            <>
+              You are about to delete all of your listens of{" "}
+              <b>{getTrackName(listenToDelete)}</b> by{" "}
+              <b>{getArtistName(listenToDelete)}</b>, not only those on this
+              page.
+              <br />
+              <span className="text-danger">This action cannot be undone.</span>
+            </>
+          ),
+          confirmLabel: "Delete all listens",
+        });
+      } catch (error) {
+        // the user cancelled
+        return;
+      }
+
+      const recordingMBID = getRecordingMBID(listenToDelete);
+      const count = await APIService.deleteRecordingListens(
+        currentUser.auth_token,
+        recordingMBID
+          ? { recording_mbid: recordingMBID }
+          : { recording_msid: recordingMSID }
+      );
+      toast.info(
+        <ToastMsg
+          title="Success"
+          message={
+            count
+              ? `${count} ${
+                  count === 1 ? "listen is" : "listens are"
+                } scheduled for deletion, which usually happens shortly after the hour.`
+              : "There are no more listens of this song to delete."
+          }
+        />,
+        { toastId: "delete-song-listens" }
+      );
+
+      // match the listens like the API does, by MBID if they are linked and otherwise by MSID
+      const isDeleted = (listen: Listen) =>
+        listen === clickedListen ||
+        (recordingMBID
+          ? getRecordingMBID(listen) === recordingMBID
+          : getRecordingMSID(listen) === recordingMSID);
+      removeListensFromPage(isDeleted);
+      setWebSocketListens((prevListens) => _.reject(prevListens, isDeleted));
+    } catch (error) {
+      toast.error(
+        <ToastMsg
+          title="Error while deleting listens"
+          message={typeof error === "object" ? error.message : error.toString()}
+        />,
+        { toastId: "delete-song-listens-error" }
+      );
+    }
+  };
+  const { mutate: deleteSongListensMutation } = useMutation({
+    mutationFn: deleteSongListens,
   });
 
   const getListenCard = React.useCallback(
@@ -407,6 +507,12 @@ export default function Listen() {
             key="Delete Listen"
             icon={faTrashAlt}
             action={() => deleteListenMutation(listen)}
+          />,
+          <ListenControl
+            text="Delete all song listens"
+            key="Delete all song listens"
+            icon={faTrashAlt}
+            action={() => deleteSongListensMutation(listen)}
           />
         );
       }
@@ -424,7 +530,12 @@ export default function Listen() {
         />
       );
     },
-    [currentUser?.name, deletedListen, deleteListenMutation]
+    [
+      currentUser?.name,
+      deletedListen,
+      deleteListenMutation,
+      deleteSongListensMutation,
+    ]
   );
 
   const onChangeDateTimePicker = async (selectedDate: Date) => {

@@ -33,6 +33,9 @@ LISTEN_COUNT_BUCKET_WIDTH = 2592000
 
 EPOCH = datetime.fromtimestamp(0, timezone.utc)
 
+# Taken together with the user id, so that a user can only run one of these deletions at a time
+DELETE_RECORDING_LISTENS_ADVISORY_LOCK = 72419303
+
 LISTEN_COLUMNS_QUERY = """
     SELECT listened_at
          , created
@@ -528,6 +531,76 @@ class PostgresListenStore:
             self.log.error("Cannot delete listen for user: %s" % str(e))
             raise ListenStoreException("Cannot queue listen deletion in the listens database") from e
 
+    def delete_recording_listens(self, user_id: int, recording_mbid: str | None = None,
+                                 recording_msid: str | None = None) -> int:
+        """ Queue the deletion of all of a user's listens of a recording, see delete_listen for how these are processed.
+
+        Listens that are already queued are skipped, so repeating the request does not grow the queue.
+
+        Args:
+            user_id: the listenbrainz row id of the user
+            recording_mbid: delete the listens linked to this MusicBrainz recording
+            recording_msid: delete the listens with this MessyBrainz ID, used if recording_mbid is not specified
+        Returns: the number of listens queued for deletion
+        Raises:
+            RecordingDeletionInProgress if another request of the user is still running
+            ListenStoreException if unable to queue the deletions in the listens DB
+        """
+        if recording_mbid:
+            # keep the order of preference in sync with _fetch_mapping_metadata, so that we delete the
+            # listens that the user sees linked to this recording
+            joins = """
+              LEFT JOIN mapping.mbid_mapping mm
+                     ON l.recording_msid = mm.recording_msid
+              LEFT JOIN mapping.mbid_manual_mapping user_mm
+                     ON l.recording_msid = user_mm.recording_msid
+                    AND user_mm.user_id = l.user_id
+              LEFT JOIN mapping.mbid_manual_mapping_top other_mm
+                     ON l.recording_msid = other_mm.recording_msid
+            """
+            recording_filter = """
+                COALESCE((l.data->'additional_info'->>'recording_mbid')::UUID, user_mm.recording_mbid,
+                         mm.recording_mbid, other_mm.recording_mbid) = :recording_id
+            """
+        else:
+            joins = ""
+            recording_filter = "l.recording_msid = :recording_id"
+
+        query = """
+            INSERT INTO listen_delete_metadata(user_id, listened_at, recording_msid, listen_created)
+                 SELECT l.user_id, l.listened_at, l.recording_msid, l.created
+                   FROM listen l
+                   """ + joins + """
+                  WHERE l.user_id = :user_id
+                    AND """ + recording_filter + """
+                 -- skip the listens that are already queued. unlike NOT EXISTS, this does not scan the
+                 -- queue again for each listen when the planner underestimates its size
+                 EXCEPT
+                 SELECT user_id, listened_at, recording_msid, listen_created
+                   FROM listen_delete_metadata
+                  WHERE user_id = :user_id
+                    AND status = 'pending'
+        """
+        try:
+            with listens_db.engine.begin() as connection:
+                # fail instead of waiting so that repeated requests do not pile up in the web workers
+                if not connection.execute(
+                    sqlalchemy.text("SELECT pg_try_advisory_xact_lock(:lock_key, :user_id)"),
+                    {"lock_key": DELETE_RECORDING_LISTENS_ADVISORY_LOCK, "user_id": user_id}
+                ).scalar():
+                    raise RecordingDeletionInProgress()
+                return connection.execute(
+                    sqlalchemy.text(query),
+                    {"user_id": user_id, "recording_id": recording_mbid or recording_msid}
+                ).rowcount
+        except (psycopg2.OperationalError, sqlalchemy.exc.OperationalError) as e:
+            self.log.error("Cannot delete listens of a recording for user: %s" % str(e))
+            raise ListenStoreException("Cannot queue listen deletions in the listens database") from e
+
 
 class ListenStoreException(Exception):
+    pass
+
+
+class RecordingDeletionInProgress(ListenStoreException):
     pass

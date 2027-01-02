@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime, timezone
 
 import psycopg2
@@ -13,11 +14,11 @@ from listenbrainz.db.lb_radio_artist import lb_radio_artist
 from data.model.external_service import ExternalServiceType
 from listenbrainz.db import listens_importer, tags
 from listenbrainz.db.exceptions import DatabaseException
-from listenbrainz.listenstore.postgres_listenstore import ListenStoreException
+from listenbrainz.listenstore.postgres_listenstore import ListenStoreException, RecordingDeletionInProgress
 from listenbrainz.webserver import listenstore_connection, db_conn, listens_conn
 from listenbrainz.webserver.decorators import api_listenstore_needed
 from listenbrainz.webserver.decorators import crossdomain
-from listenbrainz.webserver.errors import APIBadRequest, APIInternalServerError, APINoContent, APINotFound, APIServiceUnavailable, \
+from listenbrainz.webserver.errors import APIBadRequest, APIError, APIInternalServerError, APINoContent, APINotFound, APIServiceUnavailable, \
     APIUnauthorized, ListenValidationError, APIForbidden
 from listenbrainz.webserver.listens_cache import invalidate_user_listen_caches
 from listenbrainz.webserver.models import SubmitListenUserMetadata
@@ -607,6 +608,85 @@ def delete_listen():
             "We couldn't delete the listen. Please try again later.")
 
     return jsonify({'status': 'ok'})
+
+
+@api_bp.post("/delete-recording-listens")
+@crossdomain
+@ratelimit()
+@api_listenstore_needed
+def delete_recording_listens():
+    """
+    Delete all listens of a recording from a user's listen history.
+
+    With a ``recording_mbid``, this deletes every listen that ListenBrainz links to that MusicBrainz
+    recording, no matter which client submitted it. With a ``recording_msid``, it deletes only the
+    listens with that exact MSID. Use the MSID for listens that are not linked to a MusicBrainz recording.
+
+    .. note::
+
+        The listens are not deleted immediately, but are scheduled for deletion, which
+        usually happens shortly after the hour. This cannot be undone.
+
+    The format of the JSON to be POSTed to this endpoint is one of:
+
+    .. code-block:: json
+
+        {
+            "recording_mbid": "2f3d422f-8890-41a1-9762-fbe16f107c31"
+        }
+
+    .. code-block:: json
+
+        {
+            "recording_msid": "d23f4719-9212-49f0-ad08-ddbfbfc50d6f"
+        }
+
+    The response contains the number of listens that this request scheduled for deletion. Listens
+    that were already scheduled are not counted again:
+
+    .. code-block:: json
+
+        {
+            "status": "ok",
+            "count": 42
+        }
+
+    :reqheader Authorization: Token <user token>
+    :reqheader Content-Type: *application/json*
+    :statuscode 200: listens scheduled for deletion.
+    :statuscode 400: invalid JSON sent, see error message for details.
+    :statuscode 401: invalid authorization. See error message for details.
+    :statuscode 429: another request of this user is still being processed, try again later.
+    :resheader Content-Type: *application/json*
+    """
+    user = validate_auth_header()
+
+    data = request.json
+
+    # be strict about the keys, so that a request meant for /delete-listen does not delete the whole song
+    if not isinstance(data, dict) or set(data) not in ({"recording_mbid"}, {"recording_msid"}):
+        log_raise_400("JSON document must contain exactly one key, either recording_mbid or recording_msid.")
+
+    [(id_type, recording_id)] = data.items()
+    if not is_valid_uuid(recording_id):
+        log_raise_400("%s: %s format invalid." % (recording_id, id_type))
+
+    try:
+        # Python accepts more UUID notations than PostgreSQL does
+        count = listenstore_connection.store.delete_recording_listens(user["id"], **{id_type: str(uuid.UUID(recording_id))})
+        invalidate_user_listen_caches(user["id"])
+    except RecordingDeletionInProgress:
+        raise APIError("Your previous request is still being processed. Please try again later.", 429)
+    except ListenStoreException as e:
+        current_app.logger.error("Cannot delete listens of a recording for user: %s" % str(e))
+        raise APIServiceUnavailable(
+            "We couldn't delete the listens. Please try again later.")
+    except Exception as e:
+        current_app.logger.error("Cannot delete listens of a recording for user: %s" % str(e))
+        raise APIInternalServerError(
+            "We couldn't delete the listens. Please try again later.")
+
+    return jsonify({"status": "ok", "count": count})
 
 
 def serialize_playlists(playlists, playlist_count, count, offset):

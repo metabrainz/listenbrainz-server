@@ -1062,6 +1062,25 @@ export default class APIService {
     return response.status;
   };
 
+  /** Schedule the deletion of all of the user's listens of a recording, returns the number of listens */
+  deleteRecordingListens = async (
+    userToken: string,
+    recording: { recording_mbid: string } | { recording_msid: string }
+  ): Promise<number> => {
+    const url = `${this.APIBaseURI}/delete-recording-listens`;
+    const response = await this.fetchWithRetry(url, {
+      method: "POST",
+      headers: {
+        Authorization: `Token ${userToken}`,
+        "Content-Type": "application/json;charset=UTF-8",
+      },
+      body: JSON.stringify(recording),
+    });
+    await this.checkStatus(response);
+    const { count } = await response.json();
+    return count;
+  };
+
   createPlaylist = async (
     userToken: string,
     playlistObject: JSPFObject
