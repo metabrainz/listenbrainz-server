@@ -1,11 +1,12 @@
 import hashlib
+import unittest
 from unittest.mock import patch
 
 import requests_mock
 
 from listenbrainz.db import user as db_user
 from listenbrainz.db import navidrome as db_navidrome
-from listenbrainz.domain.navidrome import NavidromeService
+from listenbrainz.domain.navidrome import NavidromeService, import_starred_tracks
 from listenbrainz.domain.external_service import ExternalServiceError, ExternalServiceAPIError
 from listenbrainz.tests.integration import IntegrationTestCase
 from listenbrainz.webserver import create_app
@@ -196,3 +197,17 @@ class NavidromeServiceTestCase(IntegrationTestCase):
             
             db_result = db_navidrome.get_user_token(self.db_conn, user_id=self.user["id"])
             self.assertEqual(db_result["host_url"], "https://demo.navidrome.org")  # No trailing slash
+
+
+class NavidromeSubsonicTest(unittest.TestCase):
+    @patch('listenbrainz.domain.navidrome.db_feedback.bulk_insert_loved_tracks')
+    @patch('listenbrainz.domain.navidrome.MBIDMapper')
+    def test_failed_starred_response_does_not_silently_report_empty_import(self, mapper, insert):
+        with requests_mock.Mocker() as mock_requests:
+            mock_requests.get('https://example.test/rest/getStarred', json={
+                'subsonic-response': {'status': 'failed', 'error': {'code': 40}},
+            })
+            with self.assertRaises(ExternalServiceAPIError):
+                import_starred_tracks(123, 'https://example.test', 'token', 'salt', 'fan')
+        insert.assert_not_called()
+        mapper.return_value.search.assert_not_called()

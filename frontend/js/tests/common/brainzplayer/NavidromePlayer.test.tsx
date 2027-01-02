@@ -608,14 +608,8 @@ describe("NavidromePlayer", () => {
         },
       };
 
-      const abortController = new AbortController();
-
       await act(async () => {
-        await playerRef.current?.searchAndPlayTrack(
-          listen,
-          abortController.signal,
-          abortController
-        );
+        await playerRef.current?.playListen(listen);
       });
 
       expect(onInvalidateDataSource).toHaveBeenCalled();

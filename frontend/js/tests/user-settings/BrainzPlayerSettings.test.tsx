@@ -19,7 +19,9 @@ describe("BrainzPlayerSettings", () => {
   it("requests notification permission when notifications are turned on", async () => {
     renderWithProviders(<BrainzPlayerSettings />, {
       userPreferences: {
-        brainzplayer: createBrainzPlayerSettings({ notificationsEnabled: false }),
+        brainzplayer: createBrainzPlayerSettings({
+          notificationsEnabled: false,
+        }),
       },
     });
     const toggle = screen.getByRole<HTMLInputElement>("checkbox", {
@@ -36,7 +38,9 @@ describe("BrainzPlayerSettings", () => {
   it("does not request permission when notifications are turned off", async () => {
     renderWithProviders(<BrainzPlayerSettings />, {
       userPreferences: {
-        brainzplayer: createBrainzPlayerSettings({ notificationsEnabled: true }),
+        brainzplayer: createBrainzPlayerSettings({
+          notificationsEnabled: true,
+        }),
       },
     });
     const toggle = screen.getByRole<HTMLInputElement>("checkbox", {
@@ -49,4 +53,26 @@ describe("BrainzPlayerSettings", () => {
     expect(toggle.checked).toBe(false);
     expect(hasNotificationPermission).not.toHaveBeenCalled();
   });
+});
+
+it("enables connected Bandcamp by default and lets the user disable it", async () => {
+  renderWithProviders(<BrainzPlayerSettings />, {
+    bandcampAuth: { username: "fan", md5_auth_token: "token", salt: "salt" },
+    userPreferences: { brainzplayer: createBrainzPlayerSettings() },
+  });
+  const toggle = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: /bandcamp/i,
+  });
+  expect(toggle).toBeEnabled();
+  expect(toggle).toBeChecked();
+  await userEvent.click(toggle);
+  expect(toggle).not.toBeChecked();
+});
+
+it("requires a Bandcamp connection before enabling playback", () => {
+  renderWithProviders(<BrainzPlayerSettings />, {
+    bandcampAuth: {},
+    userPreferences: { brainzplayer: createBrainzPlayerSettings() },
+  });
+  expect(screen.getByRole("checkbox", { name: /bandcamp/i })).toBeDisabled();
 });

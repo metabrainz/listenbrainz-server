@@ -1,17 +1,13 @@
-import hashlib
-import json
-import time
 from typing import Optional
 from datetime import datetime
 from cryptography.fernet import Fernet
-
-import requests
 from flask import current_app
 
 from listenbrainz.db import navidrome as db_navidrome
 from listenbrainz.webserver import db_conn
 import listenbrainz.db.feedback as db_feedback
 from listenbrainz.domain.external_service import ExternalServiceError, ExternalServiceAPIError
+from listenbrainz.domain.subsonic import SubsonicClient, SubsonicError
 from listenbrainz.mbid_mapping_writer.mbid_mapper import MBIDMapper, MATCH_TYPE_MED_QUALITY, MATCH_TYPE_HIGH_QUALITY, MATCH_TYPE_EXACT_MATCH
 from listenbrainz.mbid_mapping_writer.typesense_utils import TypesenseUnavailable
 
@@ -43,55 +39,19 @@ class NavidromeService:
 
             Returns: tuple of token and salt
         """
-        salt = str(int(time.time() * 1000))
-        raw_token = password + salt
-        token = hashlib.md5(raw_token.encode("utf-8")).hexdigest()
-        return token, salt
+        return SubsonicClient.generate_token(password)
 
     def authenticate(self, host_url: str, username: str, password: str) -> str:
-        """Test provided credentials with Navidrome using Subsonic API and return
-           the encrypted password if valid."""
+        """Verify Subsonic credentials before encrypting the password for storage."""
+        token, salt = self.generate_token(password)
+        client = SubsonicClient(host_url, "Navidrome", version="1.16.0", client_name="ListenBrainz")
         try:
-            token, salt = self.generate_token(password)
-
-            # Test authentication with a ping request
-            base_url = host_url.rstrip('/')
-            ping_url = f"{base_url}/rest/ping"
-            params = {
-                "u": username,
-                "t": token,
-                "s": salt,
-                "v": "1.16.0",
-                "c": "ListenBrainz",
-                "f": "json"
-            }
-
-            response = requests.get(ping_url, params=params, timeout=10)
-            response.raise_for_status()
-
-            # Try to parse JSON response
-            try:
-                data = response.json()
-            except (ValueError, requests.exceptions.JSONDecodeError) as e:
-                current_app.logger.error(f"Failed to parse Navidrome JSON response. Response text: {response.text[:1000]}")
-                raise ExternalServiceError(f"Could not parse server response as JSON: {str(e)}")
-
-            if "subsonic-response" not in data:
-                raise ExternalServiceError("Invalid response from Navidrome server: %s" % json.dumps(data))
-
-            subsonic_response = data["subsonic-response"]
-            if subsonic_response.get("status") != "ok":
-                error = subsonic_response.get("error", {})
-                error_message = error.get("message", "Authentication failed")
-                raise ExternalServiceError(error_message)
-
-            return self._encrypt_password(password)
-        except ExternalServiceError:
-            raise
-        except requests.exceptions.RequestException as e:
-            raise ExternalServiceAPIError(f"Unable to connect to server: {str(e)}")
-        except Exception as e:
-            raise ExternalServiceError(f"Authentication error: {str(e)}")
+            client.request("ping", {"username": username, "md5_auth_token": token, "salt": salt})
+        except SubsonicError as error:
+            if error.is_authentication_error:
+                raise ExternalServiceError("Wrong username or password. Please check your Navidrome credentials.") from None
+            raise ExternalServiceAPIError(str(error)) from None
+        return self._encrypt_password(password)
 
     def connect_user(self, user_id: int, host_url: str, username: str, password: str) -> int:
         """Connect a user to Navidrome (one connection per user)"""
@@ -173,31 +133,12 @@ def import_starred_tracks(user_id, navidrome_url, auth_token, salt, username):
     """
     mapper = MBIDMapper()
     
-    # Subsonic API parameters
-    params = {
-        'u': username,
-        't': auth_token,
-        's': salt,
-        'v': '1.16.1',
-        'c': 'ListenBrainz',
-        'f': 'json'
-    }
-    
-    api_url = f"{navidrome_url.rstrip('/')}/rest/getStarred"
-    
-    try:
-        response = requests.get(api_url, params=params, timeout=30)
-        response.raise_for_status()
-    except requests.exceptions.ConnectionError:
-        raise ExternalServiceError(f"Failed to connect to the Navidrome server at {navidrome_url}. Please ensure it is running and accessible over the internet.")
-    except requests.exceptions.Timeout:
-        raise ExternalServiceError(f"Connection to Navidrome server timed out.")
-    except requests.RequestException as e:
-        raise ExternalServiceError(f"Failed to fetch starred songs from Navidrome: {str(e)}")
-        
-    data = response.json()
-    subsonic_response = data.get("subsonic-response", {})
-    
+    client = SubsonicClient(navidrome_url, "Navidrome", client_name="ListenBrainz")
+    subsonic_response = client.request(
+        "getStarred", {"username": username, "md5_auth_token": auth_token, "salt": salt},
+        timeout=30, user_id=user_id,
+    )
+
     # Navidrome might return starred tracks under starred2 or starred
     starred_data = subsonic_response.get("starred2") or subsonic_response.get("starred") or {}
     songs = starred_data.get("song", [])
