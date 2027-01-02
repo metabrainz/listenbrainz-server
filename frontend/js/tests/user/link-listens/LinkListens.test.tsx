@@ -6,6 +6,7 @@ import { SetupServerApi, setupServer } from "msw/node";
 import { screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import userEvent from "@testing-library/user-event";
+import NiceModal from "@ebay/nice-modal-react";
 import * as missingDataProps from "../../__mocks__/missingMBDataProps.json";
 import {
   renderWithProviders,
@@ -118,5 +119,42 @@ describe("LinkListensPage", () => {
         screen.queryByText("Broadchurch (Music From The Original TV Series)")
       ).toBeNull();
     });
+  });
+  it("keeps the release order after linking tracks", async () => {
+    const pahardaListens = missingDataProps.missingData
+      .filter((listen) => listen.release_name === "Paharda (Remixes)")
+      .slice(0, 5);
+    expect(pahardaListens).toHaveLength(5);
+    const fakeMatched = Object.fromEntries(
+      pahardaListens.map((listen) => [
+        listen.recording_msid,
+        { recording_mbid: "fake" },
+      ])
+    );
+    const showSpy = jest
+      .spyOn(NiceModal, "show")
+      .mockResolvedValue(fakeMatched);
+
+    renderLinkListensPage();
+    const groupsBefore = await screen.findAllByRole("heading", { level: 3 });
+    expect(groupsBefore.at(0)).toHaveTextContent(
+      "Paharda (Remixes) (10 tracks)"
+    );
+    expect(groupsBefore.at(1)).toHaveTextContent("Trip to California");
+
+    const linkButton = within(groupsBefore.at(0)!)
+      .getAllByRole("button")
+      .at(-1)!;
+    await user.click(linkButton);
+
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("heading", { level: 3 }).at(0)
+      ).toHaveTextContent("Paharda (Remixes) (5 tracks)");
+    });
+    const groupsAfter = screen.getAllByRole("heading", { level: 3 });
+    expect(groupsAfter.at(1)).toHaveTextContent("Trip to California");
+
+    showSpy.mockRestore();
   });
 });
