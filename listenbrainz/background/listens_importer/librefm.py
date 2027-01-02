@@ -21,7 +21,9 @@ class LibrefmListensImporter(BaseListensImporter):
         self._from_date = import_task["from_date"]
         self._to_date = import_task["to_date"]
 
-        with open(import_task["file_path"], mode="r", newline="", encoding="utf-8") as file:
+        # utf-8-sig drops the byte order mark that e.g. Excel adds when saving a CSV,
+        # which would otherwise hide the header row
+        with open(import_task["file_path"], mode="r", newline="", encoding="utf-8-sig") as file:
             header_line = self._read_header_line(file)
             reader = csv.DictReader(file, fieldnames=header_line)
             yield from chunked(reader, self.batch_size)
