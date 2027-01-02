@@ -1,10 +1,10 @@
 import logging
 from typing import Iterator
 
-from listenbrainz_spark.listens.data import get_listens_from_dump
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.stats.incremental.message_creator import MessageCreator
 from listenbrainz_spark.stats.incremental.query_provider import QueryProvider
+from listenbrainz_spark.year_in_music.utils import get_yim_listens
 
 logger = logging.getLogger(__name__)
 
@@ -20,14 +20,9 @@ class YIMStatsEngine:
         prefix = self.provider.get_table_prefix()
 
         table = f"{prefix}_listens"
-        listens_df = get_listens_from_dump(
-            self.provider.from_date,
-            self.provider.to_date,
-            include_incremental=False,
-            remove_deleted=True
-        )
+        listens_df = get_yim_listens(self.provider.from_date, self.provider.to_date)
         if listens_df.isEmpty():
-            logger.info("No full dump listens found to create partial aggregate from.")
+            logger.info("No listens found for Year in Music.")
             return
         listens_df.createOrReplaceTempView(table)
 

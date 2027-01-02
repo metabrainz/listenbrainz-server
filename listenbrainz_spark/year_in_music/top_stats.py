@@ -1,11 +1,10 @@
-from datetime import datetime, date, time
-
 from listenbrainz_spark.stats import run_query
 from listenbrainz_spark.stats.incremental.range_selector import FromToRangeListenRangeSelector
 from listenbrainz_spark.stats.incremental.user.artist_map import ArtistMapUserEntity, ArtistMapStatsMessageCreator
 from listenbrainz_spark.stats.incremental.user.entity import UserStatsMessageCreator
 from listenbrainz_spark.stats.user.entity import incremental_entity_map
 from listenbrainz_spark.year_in_music.stats_engine import YIMStatsEngine
+from listenbrainz_spark.year_in_music.utils import get_yim_date_range
 
 NUMBER_OF_YIM_ENTITIES = 50
 
@@ -31,9 +30,7 @@ class YIMArtistMapMessageCreator(ArtistMapStatsMessageCreator):
 
 
 def calculate_top_entity_stats(year):
-    from_date = datetime(year, 1, 1)
-    to_date = datetime.combine(date(year, 12, 31), time.max)
-    selector = FromToRangeListenRangeSelector(from_date, to_date)
+    selector = FromToRangeListenRangeSelector(*get_yim_date_range(year))
 
     for entity in ["artists", "recordings", "release_groups"]:
         entity_cls = incremental_entity_map[entity]
@@ -43,6 +40,9 @@ def calculate_top_entity_stats(year):
         for message in engine.run():
             message["year"] = year
             yield message
+
+        if engine.aggregate_table is None:
+            return
 
         if entity == "artists":
             artist_map_entity = ArtistMapUserEntity(selector, NUMBER_OF_YIM_ENTITIES)

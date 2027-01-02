@@ -268,7 +268,7 @@ def get_users_dataframe(mapped_listens_df, metadata, save_path):
     return users_df
 
 
-def calculate_dataframes(from_date, to_date, job_type, minimum_listens_threshold):
+def calculate_dataframes(from_date, to_date, job_type, minimum_listens_threshold, *, complete_listens_df=None):
     if job_type == "recommendation_recording":
         paths = {
             "mapped_listens": path.RECOMMENDATION_RECORDING_MAPPED_LISTENS,
@@ -294,7 +294,8 @@ def calculate_dataframes(from_date, to_date, job_type, minimum_listens_threshold
     # "updated" should always be set to False in this script.
     metadata = {'updated': False, 'to_date': to_date, 'from_date': from_date}
 
-    complete_listens_df = get_listens_from_dump(from_date, to_date)
+    if complete_listens_df is None:
+        complete_listens_df = get_listens_from_dump(from_date, to_date)
     logger.info(f'Listen count from {from_date} to {to_date}: {complete_listens_df.count()}')
 
     logger.info('Discarding listens without mbids...')

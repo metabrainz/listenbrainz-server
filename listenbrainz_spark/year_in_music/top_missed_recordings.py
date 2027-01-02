@@ -1,14 +1,11 @@
-from datetime import datetime, date, time
-
 from more_itertools import chunked
 from pyspark.sql.types import StructType, StructField, IntegerType
 
 import listenbrainz_spark
 from listenbrainz_spark.path import RECORDING_ARTIST_DATAFRAME
-from listenbrainz_spark.recommendations.recording.create_dataframes import calculate_dataframes
 from listenbrainz_spark.similarity.user import get_similar_users_df
 from listenbrainz_spark.stats import run_query
-from listenbrainz_spark.listens.data import get_listens_from_dump
+from listenbrainz_spark.year_in_music.similar_users import prepare_similarity_data
 
 USERS_PER_MESSAGE = 250
 MAX_ARTIST_OCCURRENCE = 2
@@ -16,8 +13,8 @@ MAX_TRACKS_PER_PLAYLIST = 50
 TOP_MISSED_TRACKS_COUNT = 200
 
 
-def get_similar_users(from_date, to_date):
-    calculate_dataframes(from_date, to_date, "similar_users", 50)
+def get_similar_users(year):
+    prepare_similarity_data(year).createOrReplaceTempView("all_listens")
     similar_users_df = get_similar_users_df(3)
 
     users = []
@@ -33,12 +30,7 @@ def get_similar_users(from_date, to_date):
 
 
 def generate_top_missed_recordings(year, export_to_spotify):
-    time_filter = datetime(year, 1, 1)
-    from_date = datetime(year, 1, 1)
-    to_date = datetime.combine(date(year, 12, 31), time.max)
-
-    get_listens_from_dump(from_date, to_date).createOrReplaceTempView("all_listens")
-    get_similar_users(from_date, to_date)
+    get_similar_users(year)
 
     query = f"""
         WITH intermediate AS (
@@ -48,7 +40,6 @@ def generate_top_missed_recordings(year, export_to_spotify):
               FROM similar_users_for_missed_recordings s
               JOIN all_listens l
                 ON s.other_user_id = l.user_id
-             WHERE l.listened_at >= to_timestamp('{time_filter}')
           GROUP BY s.user_id
                  , l.recording_mbid
         ), remove_listened AS (

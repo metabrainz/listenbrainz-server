@@ -7,6 +7,7 @@ from dateutil.relativedelta import relativedelta, MO
 import listenbrainz_spark
 from listenbrainz_spark.constants import LAST_FM_FOUNDING_YEAR
 from listenbrainz_spark.listens.data import get_latest_listen_ts
+from listenbrainz_spark.year_in_music.utils import get_yim_date_range
 from pyspark.sql.types import (StringType, StructField, StructType, TimestampType)
 
 time_range_schema = StructType([
@@ -72,18 +73,16 @@ def get_time_range_bounds(stats_range: str, year: int = None) -> Tuple[datetime,
         other stats uses a different function (get_dates_for_stats_range) to calculate
         time ranges. if making modifications here, remember to check and update that as well
     """
-    latest_listen_ts = get_latest_listen_ts()
-
     if stats_range == "year_in_music":
         if year is None:
             raise ValueError("year is required when stats_range is set to year_in_music")
-        from_date = datetime(year, 1, 1)
-        to_date = datetime.combine(date(year, 12, 31), time.max)
+        from_date, to_date = get_yim_date_range(year)
         step = relativedelta(days=+1)
         date_format = "%d %B %Y"
         spark_date_format = "dd MMMM y"
         return from_date, to_date, step, date_format, spark_date_format
 
+    latest_listen_ts = get_latest_listen_ts()
     if stats_range == "all_time":
         # all_time stats range is easy, just return time from LASTFM founding
         # to the latest listen we have in spark

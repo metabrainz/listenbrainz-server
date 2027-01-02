@@ -16,12 +16,7 @@ class ArtistMapUserEntity(ArtistUserEntity):
         cache_table = get_artist_country_cache()
         return f"""
             WITH ranked_stats AS (
-                SELECT user_id
-                     , artist_name
-                     , artist_mbid
-                     , listen_count
-                     , row_number() OVER (PARTITION BY user_id ORDER BY listen_count DESC) AS rank
-                  FROM {final_aggregate}
+                {self.get_ranked_artists_query(final_aggregate)}
             ), ranked_countries AS (
                 SELECT user_id
                      , country_code AS country

@@ -1,16 +1,10 @@
-from datetime import datetime, date, time
-
-from listenbrainz_spark.constants import LAST_FM_FOUNDING_YEAR
 from listenbrainz_spark.stats import run_query
-from listenbrainz_spark.listens.data import get_listens_from_dump
-from listenbrainz_spark.year_in_music.utils import light_stat_messages
+from listenbrainz_spark.year_in_music.utils import light_stat_messages, setup_listens_for_year
 
 
 def get_new_artists_discovered_count(year):
     """ Count the number of artists a user has listened to for the first time in the given year. """
-    start = datetime.combine(date(LAST_FM_FOUNDING_YEAR, 1, 1), time.min)
-    end = datetime.combine(date(year, 12, 31), time.max)
-    get_listens_from_dump(start, end).createOrReplaceTempView("artists_discovery_listens")
+    setup_listens_for_year(year, "artists_discovery_listens", include_history=True)
 
     rows = run_query(_get_new_discovered_artists_count(year)).toLocalIterator()
     yield from light_stat_messages("year_in_music_new_artists_discovered_count", year, rows)

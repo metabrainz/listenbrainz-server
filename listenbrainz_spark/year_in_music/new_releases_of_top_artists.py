@@ -1,21 +1,17 @@
-from datetime import datetime, date, time
-
 from more_itertools import chunked
 
-from listenbrainz_spark.listens.data import get_listens_from_dump
 from listenbrainz_spark.postgres.release_group import (
     create_release_group_metadata_cache, get_release_group_metadata_cache
 )
 from listenbrainz_spark.stats import run_query
+from listenbrainz_spark.year_in_music.utils import setup_listens_for_year
 
 USERS_PER_MESSAGE = 100
 MAX_RELEASES_PER_ARTIST = 5
 
 
 def get_new_releases_of_top_artists(year):
-    from_date = datetime(year, 1, 1)
-    to_date = datetime.combine(date(year, 12, 31), time.max)
-    get_listens_from_dump(from_date, to_date).createOrReplaceTempView("listens")
+    setup_listens_for_year(year)
 
     create_release_group_metadata_cache()
     cache_table = get_release_group_metadata_cache()
@@ -38,7 +34,7 @@ def _get_new_releases_of_top_artists(year, cache_table):
             SELECT user_id
                  , artist_credit_mbids
                  , count(*) as listen_count
-              FROM listens
+              FROM listens_of_year
              WHERE artist_credit_mbids IS NOT NULL
           GROUP BY user_id
                  , artist_credit_mbids
