@@ -29,6 +29,8 @@ interface TimelineMark {
 }
 
 const HORIZONTAL_DATE_MARK_WIDTH_PX = 25;
+const VERTICAL_MARK_HEIGHT_PX = 18;
+const DEFAULT_VERTICAL_MIN_GAP = 1.5;
 const HORIZONTAL_BREAKPOINT_PX = 992; // equivalent to the Bootstrap "lg" breakpoint
 const COMPACT_HORIZONTAL_RATIO = 0.45;
 const LANDSCAPE_HORIZONTAL_RATIO = 1.4;
@@ -58,50 +60,68 @@ function isMonthNameDateMark(mark: TimelineMark) {
   return typeof mark.label === "string" && mark.label.includes(" ");
 }
 
-function calculateMapping(marks: TimelineMark[], minGap: number) {
+function deduplicateMarksByPercent(marks: TimelineMark[]): TimelineMark[] {
   const marksByPercent = new Map<number, TimelineMark>();
   marks
     .slice()
     .sort((a, b) => a.percent - b.percent)
-    .forEach((mark) => marksByPercent.set(mark.percent, mark));
+    .forEach((mark) => {
+      const existing = marksByPercent.get(mark.percent);
+      if (!existing || !React.isValidElement(existing.label)) {
+        marksByPercent.set(mark.percent, mark);
+      }
+    });
 
-  const sortedMarks = Array.from(marksByPercent.values()).sort(
+  return Array.from(marksByPercent.values()).sort(
     (a, b) => a.percent - b.percent
   );
+}
+
+function calculateMapping(marks: TimelineMark[], minGap: number) {
+  const sortedMarks = deduplicateMarksByPercent(marks);
 
   if (sortedMarks.length === 0) return [];
 
-  // Ensure 0 and 100 are in the mapping for better interpolation
-  if (sortedMarks[0].percent !== 0)
-    sortedMarks.unshift({ percent: 0, label: null });
-  if (sortedMarks[sortedMarks.length - 1].percent !== 100)
-    sortedMarks.push({ percent: 100, label: null });
-
   let lastShiftedPercent = -minGap;
-  const mappedMarks: MappedMark[] = [];
-
-  sortedMarks.forEach((mark) => {
-    const { percent } = mark;
-    const shiftedPercent = Math.max(percent, lastShiftedPercent + minGap);
-    mappedMarks.push({
-      percent,
+  const mappedMarks: MappedMark[] = sortedMarks.map((mark) => {
+    const shiftedPercent = Math.max(mark.percent, lastShiftedPercent + minGap);
+    lastShiftedPercent = shiftedPercent;
+    return {
+      percent: mark.percent,
       shiftedPercent,
       label: mark.label,
       groupKey: mark.groupKey,
-    });
-    lastShiftedPercent = shiftedPercent;
+    };
   });
 
-  const maxShifted = mappedMarks[mappedMarks.length - 1].shiftedPercent;
-  if (maxShifted > 100) {
-    const scale = 100 / maxShifted;
-    mappedMarks.forEach((m) => {
-      /* eslint-disable no-param-reassign */
-      m.shiftedPercent *= scale;
-      // Ensure we don't accidentally shift things before 0
-      m.shiftedPercent = Math.max(0, m.shiftedPercent);
-      /* eslint-enable no-param-reassign */
-    });
+  if (mappedMarks[mappedMarks.length - 1].shiftedPercent > 100) {
+    // Push overflowing marks back inside [0, 100] while preserving minGap
+    // between adjacent labeled marks whenever they can all fit.
+    mappedMarks[mappedMarks.length - 1].shiftedPercent = 100;
+    for (let i = mappedMarks.length - 2; i >= 0; i -= 1) {
+      mappedMarks[i].shiftedPercent = Math.min(
+        mappedMarks[i].shiftedPercent,
+        mappedMarks[i + 1].shiftedPercent - minGap
+      );
+    }
+
+    if (mappedMarks[0].shiftedPercent < 0) {
+      const step = mappedMarks.length > 1 ? 100 / (mappedMarks.length - 1) : 0;
+      mappedMarks.forEach((m, index) => {
+        /* eslint-disable no-param-reassign */
+        m.shiftedPercent = index * step;
+        /* eslint-enable no-param-reassign */
+      });
+    }
+  }
+
+  // Ensure 0 and 100 are in the mapping for interpolation without consuming
+  // minGap space reserved for visible marks.
+  if (mappedMarks[0].percent !== 0) {
+    mappedMarks.unshift({ percent: 0, shiftedPercent: 0, label: null });
+  }
+  if (mappedMarks[mappedMarks.length - 1].percent !== 100) {
+    mappedMarks.push({ percent: 100, shiftedPercent: 100, label: null });
   }
 
   return mappedMarks;
@@ -311,6 +331,47 @@ function filterHorizontalDateMarks(
   );
 }
 
+function filterVerticalMarks(marks: TimelineMark[], trackHeight: number) {
+  if (trackHeight <= 0) {
+    return marks;
+  }
+
+  const dedupedMarks = deduplicateMarksByPercent(marks);
+  const maxVisibleMarks = Math.floor(trackHeight / VERTICAL_MARK_HEIGHT_PX) + 1;
+  if (dedupedMarks.length <= maxVisibleMarks) {
+    return dedupedMarks;
+  }
+
+  const selected = new Set<TimelineMark>();
+  dedupedMarks.forEach((mark) => {
+    if (React.isValidElement(mark.label) && selected.size < maxVisibleMarks) {
+      selected.add(mark);
+    }
+  });
+
+  const regularMarks = dedupedMarks.filter(
+    (mark) => !React.isValidElement(mark.label)
+  );
+  const remaining = maxVisibleMarks - selected.size;
+
+  if (remaining > 0 && regularMarks.length > 0) {
+    if (remaining === 1) {
+      selected.add(regularMarks[0]);
+    } else {
+      selected.add(regularMarks[0]);
+      selected.add(regularMarks[regularMarks.length - 1]);
+      const middleBudget = maxVisibleMarks - selected.size;
+      const lastIndex = regularMarks.length - 1;
+      for (let i = 1; i <= middleBudget; i += 1) {
+        const idx = Math.round((i * lastIndex) / (middleBudget + 1));
+        selected.add(regularMarks[idx]);
+      }
+    }
+  }
+
+  return dedupedMarks.filter((mark) => selected.has(mark));
+}
+
 /** Returns the page-level Y position; use non-sticky elements as scroll targets. */
 function getAbsoluteTop(el: HTMLElement): number {
   return el.getBoundingClientRect().top + window.scrollY;
@@ -333,6 +394,9 @@ export default function ReleaseTimeline(props: ReleaseTimelineProps) {
     horizontalDateMarkCapacity,
     setHorizontalDateMarkCapacity,
   ] = React.useState(getHorizontalDateMarkCapacity);
+  const [verticalTrackHeight, setVerticalTrackHeight] = React.useState<number>(
+    0
+  );
   const [orientation, setOrientation] = React.useState<TimelineOrientation>(
     getTimelineOrientation
   );
@@ -346,7 +410,15 @@ export default function ReleaseTimeline(props: ReleaseTimelineProps) {
 
   const isHorizontal = orientation === "horizontal";
 
-  const minGap = isHorizontal ? 2.5 : 1.5;
+  let minGap = DEFAULT_VERTICAL_MIN_GAP;
+  if (isHorizontal) {
+    minGap = 2.5;
+  } else if (verticalTrackHeight > 0) {
+    minGap = Math.min(
+      100,
+      (VERTICAL_MARK_HEIGHT_PX / verticalTrackHeight) * 100
+    );
+  }
 
   const allMarks = React.useMemo(
     () =>
@@ -357,14 +429,23 @@ export default function ReleaseTimeline(props: ReleaseTimelineProps) {
   );
 
   React.useEffect(() => {
-    const visibleMarks = filterHorizontalDateMarks(
-      allMarks,
-      isHorizontal,
-      order,
-      horizontalDateMarkCapacity
-    );
+    const visibleMarks = isHorizontal
+      ? filterHorizontalDateMarks(
+          allMarks,
+          isHorizontal,
+          order,
+          horizontalDateMarkCapacity
+        )
+      : filterVerticalMarks(allMarks, verticalTrackHeight);
     setMappedMarks(calculateMapping(visibleMarks, minGap));
-  }, [allMarks, order, isHorizontal, horizontalDateMarkCapacity, minGap]);
+  }, [
+    allMarks,
+    order,
+    isHorizontal,
+    horizontalDateMarkCapacity,
+    verticalTrackHeight,
+    minGap,
+  ]);
 
   React.useEffect(() => {
     const updateTimelineLayout = () => {
@@ -373,6 +454,10 @@ export default function ReleaseTimeline(props: ReleaseTimelineProps) {
       const nextIsHorizontal = nextOrientation === "horizontal";
       if (nextIsHorizontal) {
         setHorizontalDateMarkCapacity(getHorizontalDateMarkCapacity());
+      }
+
+      if (trackRef.current && !nextIsHorizontal) {
+        setVerticalTrackHeight(trackRef.current.offsetHeight);
       }
 
       const container =
@@ -396,8 +481,14 @@ export default function ReleaseTimeline(props: ReleaseTimelineProps) {
 
     updateTimelineLayout();
     window.addEventListener("resize", debouncedUpdateTimelineLayout);
+    let resizeObserver: ResizeObserver | undefined;
+    if (trackRef.current && typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(debouncedUpdateTimelineLayout);
+      resizeObserver.observe(trackRef.current);
+    }
     return () => {
       debouncedUpdateTimelineLayout.cancel();
+      resizeObserver?.disconnect();
       window.removeEventListener("resize", debouncedUpdateTimelineLayout);
     };
   }, [releases, releaseCardGridRef]);
